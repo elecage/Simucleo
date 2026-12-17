@@ -257,4 +257,9 @@ export const APP: Record<string, string> = {
   "카드 비우기": "Erase card",
   "{name}을(를) 카드에 넣었습니다.": "Loaded {name} onto the card.",
   "카드 내용은 이 브라우저에 프로젝트별로 저장되어, 다시 열면 그대로 들어 있습니다.": "Card contents are saved in this browser per project, and are still there when you reopen it.",
+  "부품 목록 너비 조절": "Resize the parts list",
+  "속성 창 너비 조절": "Resize the properties panel",
+  "실습 창 너비 조절": "Resize the lesson panel",
+  "아래 창 높이 조절": "Resize the bottom panel",
+  "끌어서 크기 조절 · 두 번 클릭하면 원래 크기": "Drag to resize · double-click for the default size",
 };

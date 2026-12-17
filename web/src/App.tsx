@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { LangSelect } from "./i18n/LangSelect";
 import { t, tr } from "./i18n";
 import { DATA } from "./i18n/en/data";
@@ -38,6 +38,8 @@ import { ShareDialog, type ShareFirmware } from "./share/ShareDialog";
 import { useSourceUpload } from "./upload/useSourceUpload";
 import { fromDataTransfer } from "./upload/folder";
 import { ReceiveDialog } from "./share/ReceiveDialog";
+import { Splitter } from "./layout/Splitter";
+import { parseSizes, sizeVars, SIZES_KEY, type PanelKey, type PanelSizes } from "./layout/panelSizes";
 import { decodeShare, findFragment, type Received } from "./share/link";
 import { elfKey, type Attached } from "./upload/attach";
 import { lessonStarter, type CodeProject } from "./code/project";
@@ -812,6 +814,28 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [deleteSelected]);
 
+  // Panel sizes the user dragged (src/layout), kept in this browser.
+  const [panelSizes, setPanelSizes] = useState<PanelSizes>(() => {
+    try {
+      return parseSizes(localStorage.getItem(SIZES_KEY));
+    } catch {
+      return {};
+    }
+  });
+  const resizePanel = useCallback((key: PanelKey, size: number | undefined) => {
+    setPanelSizes((s) => {
+      const next = { ...s, [key]: size };
+      if (size === undefined) delete next[key];
+      try {
+        localStorage.setItem(SIZES_KEY, JSON.stringify(next));
+      } catch {
+        // storage blocked or full: the sizes last until the page is closed
+      }
+      return next;
+    });
+  }, []);
+  const panelStyle = useMemo(() => sizeVars(panelSizes) as CSSProperties, [panelSizes]);
+
   const selectedPart = project.parts.find((p) => p.id === selected);
   const selectedWire = project.wires.find((w) => w.id === selected);
   const selectedDef = selectedPart && PART_BY_KIND[selectedPart.kind];
@@ -820,7 +844,7 @@ export function App() {
   return (
     // data-restored: the last session is back (or there was none); until then
     // a load the user starts may still meet the restored circuit.
-    <div className={(lessonOpen ? "app with-lesson" : "app") + (lite ? " perf-lite" : "")} data-restored={restoredDone ? "yes" : "no"}>
+    <div className={(lessonOpen ? "app with-lesson" : "app") + (lite ? " perf-lite" : "")} data-restored={restoredDone ? "yes" : "no"} style={panelStyle}>
       <header className="toolbar">
         <strong>Simucleo</strong>
         {/* M30: the share button sits inside the name field's box, so the
@@ -897,6 +921,11 @@ export function App() {
           </div>
         </section>
       </aside>
+
+      <Splitter panel="lib" onResize={(v) => resizePanel("lib", v)} />
+      <Splitter panel="insp" onResize={(v) => resizePanel("insp", v)} />
+      <Splitter panel="bottom" onResize={(v) => resizePanel("bottom", v)} />
+      {lessonOpen && <Splitter panel="lesson" onResize={(v) => resizePanel("lesson", v)} />}
 
       <main className={view === "schematic" ? "schematic-on" : undefined}>
         <div className="view-toggle" role="group" aria-label={t("보기")}>

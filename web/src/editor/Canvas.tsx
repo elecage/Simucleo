@@ -202,6 +202,17 @@ export function Canvas({
   const lite = usePerfLite();
   const svgRef = useRef<SVGSVGElement>(null);
   const [view, setView] = useState({ x: 0, y: 0, scale: BASE_SCALE });
+  // The viewBox is worked out from the canvas's size when it renders, so a
+  // new size (a panel dragged wider, the window resized) must render again
+  // — otherwise the old viewBox is stretched and the pointer misses.
+  const [, setBox] = useState("");
+  useEffect(() => {
+    const el = svgRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setBox(`${el.clientWidth}x${el.clientHeight}`));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const [drag, setDrag] = useState<Drag | null>(null);
   /** The pointer the current drag follows (one gesture at a time). */
   const dragPointer = useRef<number | null>(null);

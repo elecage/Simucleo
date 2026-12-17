@@ -33,14 +33,25 @@ button:disabled { opacity: 0.5; cursor: default; }
 /* Resizable panels: a handle overlaps the edge of the panel it resizes
    (src/layout/Splitter.tsx); sizes come in as --lib-size, --insp-size,
    --lesson-size and --bottom-size. */
-.splitter { z-index: 3; touch-action: none; background: transparent; transition: background 0.12s; }
-.splitter.col { align-self: stretch; width: 7px; cursor: col-resize; }
-.splitter.row { justify-self: stretch; height: 7px; cursor: row-resize; align-self: start; margin-top: -4px; }
-.splitter-lib { grid-area: lib; justify-self: end; margin-right: -4px; }
-.splitter-insp { grid-area: insp; justify-self: start; margin-left: -4px; }
-.splitter-lesson { grid-area: lesson; justify-self: start; margin-left: -4px; }
+.app { --split: #c5cad2; --split-grip: #7b828d; }
+@media (prefers-color-scheme: dark) { .app { --split: #3d434b; --split-grip: #8a929d; } }
+/* Always visible: a 6 px bar over the panels' shared edge, with a grip in the
+   middle; it turns the accent colour under the pointer, focused or dragged. */
+.splitter { position: relative; z-index: 3; touch-action: none; background: var(--split); transition: background 0.12s; }
+.splitter.col { align-self: stretch; width: 6px; cursor: col-resize; }
+.splitter.row { justify-self: stretch; height: 6px; margin-top: -3px; cursor: row-resize; align-self: start; }
+.splitter::after {
+  content: ""; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  background: radial-gradient(circle, var(--split-grip) 1.2px, transparent 1.6px);
+}
+.splitter.col::after { width: 6px; height: 30px; background-size: 6px 6px; }
+.splitter.row::after { width: 30px; height: 6px; background-size: 6px 6px; }
+.splitter-lib { grid-area: lib; justify-self: end; margin-right: -3px; }
+.splitter-insp { grid-area: insp; justify-self: start; margin-left: -3px; }
+.splitter-lesson { grid-area: lesson; justify-self: start; margin-left: -3px; }
 .splitter-bottom { grid-area: bottom; }
-.splitter:hover, .splitter:focus-visible { background: color-mix(in srgb, var(--accent) 45%, transparent); outline: none; }
+.splitter:hover, .splitter:focus-visible, .splitter:active { background: var(--accent); outline: none; }
+.splitter:hover::after, .splitter:focus-visible::after, .splitter:active::after { --split-grip: #fff; }
 body.resizing-col, body.resizing-col * { cursor: col-resize !important; user-select: none; }
 body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-select: none; }
 .toolbar { grid-area: bar; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--border); }

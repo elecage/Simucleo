@@ -16,6 +16,8 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { APPS } from "./catalog-apps.mjs";
+import { CATALOG } from "./catalog.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "firmware");
 const out = join(dirname(fileURLToPath(import.meta.url)), "..", "public", "examples");
@@ -87,6 +89,8 @@ const EXAMPLES = [
     },
   ],
   ["bare-blinky", "bare-blinky.elf", "Bare metal: toggle PA5 with register writes"],
+  // The application examples: described in catalog-apps.mjs.
+  ...Object.entries(APPS).map(([name, a]) => [name, `${name}.elf`, `Application: ${a.en.summary}`]),
 ];
 
 /** Every firmware directory the examples and their files to send come from. */
@@ -129,7 +133,9 @@ for (const [project, file, description, opt] of EXAMPLES) {
     continue;
   }
   copyFileSync(src, join(out, file));
-  const entry = { name: file.replace(/\.elf$/, ""), file, description };
+  const name = file.replace(/\.elf$/, "");
+  // Category, level, titles and hints of the example window (scripts/catalog.mjs).
+  const entry = { name, file, description, ...CATALOG[name] };
   const code = editable(project, file);
   if (code) entry.code = code;
   // A project with the wiring the firmware expects (web/examples/<name>.simucleo.json).

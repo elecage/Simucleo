@@ -2,6 +2,7 @@
 // PCB) and the 2.4"/2.8" 240×320 ILI9341 module. The controller model is
 // `simucleo_circuit::tft`; the picture comes as RGB565 bytes only when it
 // changed (`sim/tftStore.ts`) and is drawn on a <canvas> in the part.
+import { Lit } from "./light";
 import { useEffect, useRef } from "react";
 import { rgb565ToRgba, tftPicture } from "../sim/tftStore";
 import { PITCH, type PartDef, type VisualState } from "./types";
@@ -83,7 +84,9 @@ function TftBody({ visual, l }: { visual: VisualState; l: Layout }) {
         </g>
       ))}
       <rect x={(s.x - 0.4) * P} y={(s.y - 0.4) * P} width={(s.w + 0.8) * P} height={(s.h + 0.8) * P} rx={0.6} className="oled-glass" />
-      <TftScreen visual={visual} x={s.x * P} y={s.y * P} w={s.w * P} h={s.h * P} px={s.px} py={s.py} />
+      <Lit on={(visual.tft?.backlight ?? 0) > 0.05}>
+        <TftScreen visual={visual} x={s.x * P} y={s.y * P} w={s.w * P} h={s.h * P} px={s.px} py={s.py} />
+      </Lit>
       <text x={(l.w / 2) * P} y={(l.h - 0.5) * P} textAnchor="middle" className="silk module-label">
         {l.label}
       </text>

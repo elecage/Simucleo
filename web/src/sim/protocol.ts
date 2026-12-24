@@ -40,6 +40,9 @@ export interface PartFrame {
   digits?: import("../parts/types").DigitsView;
   motor?: import("../parts/types").MotorView;
   /** M35: colour TFT display; `pixels` (RGB565 LE) only in a frame where `version` moved (see tftStore). */
+  /** M40: what a part measures or holds; the robot car. */
+  value?: number;
+  robot?: import("../parts/types").RobotView;
   tft?: import("../parts/types").TftView & { pixels?: Uint8Array };
 }
 
@@ -263,6 +266,8 @@ export interface SimFrame {
 
 export type ToWorker =
   | { type: "load"; name: string; bytes: ArrayBuffer }
+  /** Take the firmware out; answered by `loaded` with an empty name. */
+  | { type: "unload" }
   | { type: "run" }
   /** Pause; `reason` (default "pause") is what the `paused` message says. */
   | { type: "pause"; reason?: string }

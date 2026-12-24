@@ -75,6 +75,7 @@ const SHAPE_OF: Record<string, Shape> = {
   "buzzer-passive": "buzzer",
   ldr: "resistor",
   thermistor: "resistor",
+  "reed-switch": "switch",
 };
 
 /** The two terminals of a 2-terminal symbol, left then right. */
@@ -86,6 +87,7 @@ const TWO_TERMINALS: Record<string, [string[], string[]]> = {
   "buzzer-passive": [["+"], ["-"]],
   ldr: [["1"], ["2"]],
   thermistor: [["1"], ["2"]],
+  "reed-switch": [["1"], ["2"]],
 };
 
 /** Pin ids drawn under another name (74HC595 Q7' is the pin `Q7S`). */

@@ -1,10 +1,14 @@
 import { colorCode, formatOhms, parseOhms, TEMPCOS, TOLERANCES, type BandCount } from "./ohms";
+import { LED_R, Light, lightColor } from "./light";
 import { PITCH, type PartDef } from "./types";
 import { t } from "../i18n";
 
 const LED_COLORS: Record<string, string> = {
   red: "#ff2a2a", green: "#2aff5a", yellow: "#ffe02a", blue: "#3a7bff", white: "#ffffff",
 };
+
+/** What shines: the white LED slightly bluish, so it shows on white. */
+const LED_LIGHT: Record<string, string> = { yellow: "#ffc400", white: "#cfe4ff" };
 
 /** Red ring that blinks while a part carries too much current. */
 const Overcurrent = ({ cx, cy, r }: { cx: number; cy: number; r: number }) => (
@@ -39,7 +43,6 @@ export const led5mm: PartDef = {
           className="lead"
           fill="none"
         />
-        {b > 0 && <circle cx={0.5 * PITCH} cy={0.6 * PITCH} r={PITCH * (1 + b)} fill={color} opacity={0.35 * b} />}
         <path
           d={`M ${-0.3 * PITCH} ${1.3 * PITCH} V ${0.3 * PITCH} A ${0.8 * PITCH} ${0.8 * PITCH} 0 0 1 ${1.3 * PITCH} ${0.3 * PITCH} V ${1.3 * PITCH} Z`}
           fill={color}
@@ -56,6 +59,7 @@ export const led5mm: PartDef = {
         <line x1={-0.3 * PITCH} y1={1.25 * PITCH} x2={-0.3 * PITCH} y2={1.6 * PITCH} className="led-flat" />
         <text x={1.6 * PITCH} y={2.95 * PITCH} className="polarity plus">+</text>
         <text x={-0.75 * PITCH} y={2.95 * PITCH} className="polarity minus">−</text>
+        <Light x={0.5 * PITCH} y={0.45 * PITCH} r={LED_R} color={LED_LIGHT[String(props.color)] ?? color} level={b} rays />
       </g>
     );
   },
@@ -164,7 +168,6 @@ export const rgbLed: PartDef = {
     const [r, g, b] = visual.channels ?? [0, 0, 0];
     const max = Math.max(r, g, b);
     const mix = `rgb(${Math.round(255 * (0.35 + 0.65 * r))}, ${Math.round(255 * (0.35 + 0.65 * g))}, ${Math.round(255 * (0.35 + 0.65 * b))})`;
-    const glow = `rgb(${Math.round(255 * r)}, ${Math.round(255 * g)}, ${Math.round(255 * b)})`;
     return (
       <g data-rgb={[r, g, b].map((x) => x.toFixed(2)).join(",")}>
         {[0, 1, 2, 3].map((i) => (
@@ -175,7 +178,6 @@ export const rgbLed: PartDef = {
             {t}
           </text>
         ))}
-        {max > 0 && <circle cx={1.5 * PITCH} cy={0.6 * PITCH} r={PITCH * (1.4 + max)} fill={glow} opacity={0.35 * max} />}
         {visual.overcurrent && <Overcurrent cx={1.5 * PITCH} cy={0.6 * PITCH} r={1.8 * PITCH} />}
         <path
           d={`M ${0.4 * PITCH} ${1.5 * PITCH} V ${0.4 * PITCH} A ${1.1 * PITCH} ${1.1 * PITCH} 0 0 1 ${2.6 * PITCH} ${0.4 * PITCH} V ${1.5 * PITCH} Z`}
@@ -183,6 +185,7 @@ export const rgbLed: PartDef = {
           className="led-body"
           style={{ opacity: 0.6 + 0.4 * max }}
         />
+        <Light x={1.5 * PITCH} y={0.55 * PITCH} r={1.2 * LED_R} color={lightColor(r, g, b)} level={max} rays />
       </g>
     );
   },

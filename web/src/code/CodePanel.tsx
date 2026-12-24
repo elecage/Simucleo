@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { Runner } from "../sim/useRunner";
-import type { Example } from "../run/RunControls";
+import { exampleText, groupExamples, type Example } from "../run/examples";
 import { extensions, setBuildDiagnostics } from "./cm.ts";
 import { localSymbols, makeTable, withLocal, type SymbolTable } from "./complete.ts";
 import { compiler, useCompiler, type BuildOutput } from "./compiler.ts";
@@ -503,6 +503,11 @@ export default function CodePanel({ runner, code, onCode, examples, codeSeq, aut
           <code>main.c</code>
           {intro[1]}
         </p>
+        {runner.firmwareExample && examples.some((e) => e.file === runner.firmwareExample && !e.code) && (
+          <p className="hint" data-testid="not-editable">
+            {t("지금 불러온 예제({name})는 파일이 여럿이라 여기서 고칠 수 없습니다. 소스는 디버그 탭에서 볼 수 있습니다.", { name: exampleText(examples.find((e) => e.file === runner.firmwareExample)!).title })}
+          </p>
+        )}
         <label>
           {t("예제에서 시작")}{" "}
           <select aria-label={t("코드를 시작할 예제")} defaultValue="" onChange={(e) => e.target.value && void startFrom(e.target.value)}>
@@ -510,10 +515,14 @@ export default function CodePanel({ runner, code, onCode, examples, codeSeq, aut
             {runner.firmwareExample && editable.some((e) => e.file === runner.firmwareExample) && (
               <option value={runner.firmwareExample}>{t("지금 펌웨어: {name}", { name: runner.firmwareExample })}</option>
             )}
-            {editable.map((e) => (
-              <option key={e.file} value={e.file}>
-                {e.name}
-              </option>
+            {groupExamples(editable).map(([label, list]) => (
+              <optgroup key={label} label={label}>
+                {list.map((e) => (
+                  <option key={e.file} value={e.file}>
+                    {exampleText(e).title}
+                  </option>
+                ))}
+              </optgroup>
             ))}
           </select>
         </label>

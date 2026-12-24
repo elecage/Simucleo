@@ -1,0 +1,129 @@
+{
+  "format": "simucleo-project",
+  "version": 1,
+  "name": "명령어로 부품 시험하기",
+  "parts": [
+    { "id": "nucleo", "kind": "nucleo-f401re", "x": 4, "y": 2, "props": {} },
+    { "id": "bb1", "kind": "breadboard-half", "x": 42, "y": 4, "props": {} },
+    { "id": "led", "kind": "led-5mm", "x": 54, "y": 12, "props": { "color": "red" } },
+    { "id": "r_led", "kind": "resistor", "x": 51, "y": 16, "props": { "ohms": "330" } },
+    { "id": "sv", "kind": "servo", "x": 80, "y": 2, "props": {} },
+    { "id": "bz", "kind": "buzzer-passive", "x": 59, "y": 12, "props": {} },
+    { "id": "pot", "kind": "potentiometer", "x": 64, "y": 12, "props": { "position": 0.5 } },
+    { "id": "sw1", "kind": "tact-switch", "x": 45, "y": 12, "props": {} }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "a": { "part": "bb1", "pin": "g18" },
+      "b": { "part": "bb1", "pin": "g21" },
+      "color": "#212121",
+      "points": [{ "x": 63, "y": 16 }]
+    },
+    {
+      "id": "w2",
+      "a": { "part": "bb1", "pin": "j23" },
+      "b": { "part": "bb1", "pin": "bp23" },
+      "color": "#e53935",
+      "points": [{ "x": 66, "y": 21 }]
+    },
+    {
+      "id": "w3",
+      "a": { "part": "bb1", "pin": "j11" },
+      "b": { "part": "bb1", "pin": "bn11" },
+      "color": "#212121",
+      "points": [{ "x": 54, "y": 21 }]
+    },
+    {
+      "id": "w4",
+      "a": { "part": "bb1", "pin": "j21" },
+      "b": { "part": "bb1", "pin": "bn21" },
+      "color": "#212121",
+      "points": [{ "x": 64, "y": 21 }]
+    },
+    {
+      "id": "w5",
+      "a": { "part": "bb1", "pin": "j2" },
+      "b": { "part": "bb1", "pin": "bn2" },
+      "color": "#212121",
+      "points": [{ "x": 45, "y": 21 }]
+    },
+    {
+      "id": "w6",
+      "a": { "part": "sv", "pin": "GND" },
+      "b": { "part": "bb1", "pin": "tn29" },
+      "color": "#212121",
+      "points": [{ "x": 81, "y": 8 }, { "x": 72, "y": 8 }]
+    },
+    {
+      "id": "w7",
+      "a": { "part": "bb1", "pin": "h21" },
+      "b": { "part": "bb1", "pin": "tn21" },
+      "color": "#212121",
+      "points": [{ "x": 63, "y": 17 }, { "x": 63, "y": 6 }]
+    },
+    {
+      "id": "w8",
+      "a": { "part": "sv", "pin": "V+" },
+      "b": { "part": "bb1", "pin": "tp29" },
+      "color": "#e53935",
+      "points": [{ "x": 82, "y": 9 }, { "x": 74, "y": 9 }, { "x": 74, "y": 5 }]
+    },
+    {
+      "id": "w9",
+      "a": { "part": "nucleo", "pin": "D4" },
+      "b": { "part": "bb1", "pin": "a2" },
+      "color": "#1e88e5",
+      "points": [{ "x": 29, "y": 0 }, { "x": 45, "y": 0 }]
+    },
+    {
+      "id": "w10",
+      "a": { "part": "nucleo", "pin": "GND_P2" },
+      "b": { "part": "bb1", "pin": "bn1" },
+      "color": "#212121",
+      "points": [{ "x": 25, "y": 36 }, { "x": 44, "y": 36 }]
+    },
+    {
+      "id": "w11",
+      "a": { "part": "nucleo", "pin": "3V3" },
+      "b": { "part": "bb1", "pin": "bp1" },
+      "color": "#e53935",
+      "points": [{ "x": 22, "y": 37 }, { "x": 43, "y": 37 }, { "x": 43, "y": 22 }]
+    },
+    {
+      "id": "w12",
+      "a": { "part": "nucleo", "pin": "D6" },
+      "b": { "part": "bb1", "pin": "f8" },
+      "color": "#43a047",
+      "points": [{ "x": 27, "y": -1 }, { "x": 51, "y": -1 }]
+    },
+    {
+      "id": "w13",
+      "a": { "part": "bb1", "pin": "g16" },
+      "b": { "part": "nucleo", "pin": "D8" },
+      "color": "#fb8c00",
+      "points": [{ "x": 57, "y": 16 }, { "x": 57, "y": -2 }, { "x": 25, "y": -2 }]
+    },
+    {
+      "id": "w14",
+      "a": { "part": "nucleo", "pin": "5V" },
+      "b": { "part": "bb1", "pin": "tp1" },
+      "color": "#e53935",
+      "points": [{ "x": 23, "y": 38 }, { "x": 42, "y": 38 }, { "x": 42, "y": 5 }]
+    },
+    {
+      "id": "w15",
+      "a": { "part": "nucleo", "pin": "A0" },
+      "b": { "part": "bb1", "pin": "j22" },
+      "color": "#8e24aa",
+      "points": [{ "x": 28, "y": 35 }, { "x": 65, "y": 35 }]
+    },
+    {
+      "id": "w16",
+      "a": { "part": "nucleo", "pin": "D9" },
+      "b": { "part": "sv", "pin": "SIG" },
+      "color": "#fdd835",
+      "points": [{ "x": 24, "y": -3 }, { "x": 86, "y": -3 }, { "x": 86, "y": 8 }, { "x": 83, "y": 8 }]
+    }
+  ]
+}

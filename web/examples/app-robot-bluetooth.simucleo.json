@@ -1,0 +1,125 @@
+{
+  "format": "simucleo-project",
+  "version": 1,
+  "name": "블루투스 조종 자동차",
+  "parts": [
+    { "id": "nucleo", "kind": "nucleo-f401re", "x": 4, "y": 2, "props": {} },
+    { "id": "bb1", "kind": "breadboard-half", "x": 42, "y": 4, "props": {} },
+    { "id": "car", "kind": "robot-car", "x": 80, "y": 19, "props": { "track": "room", "boxX": 90, "boxY": 30 } },
+    { "id": "bt", "kind": "hc05", "x": 80, "y": 2, "props": {} }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "a": { "part": "bt", "pin": "GND" },
+      "b": { "part": "bb1", "pin": "bn29" },
+      "color": "#212121",
+      "points": [{ "x": 84, "y": 17 }, { "x": 74, "y": 17 }, { "x": 74, "y": 23 }]
+    },
+    {
+      "id": "w2",
+      "a": { "part": "bt", "pin": "VCC" },
+      "b": { "part": "bb1", "pin": "bp29" },
+      "color": "#e53935",
+      "points": [{ "x": 85, "y": 16 }, { "x": 72, "y": 16 }]
+    },
+    {
+      "id": "w3",
+      "a": { "part": "nucleo", "pin": "GND_P2" },
+      "b": { "part": "bb1", "pin": "bn1" },
+      "color": "#212121",
+      "points": [{ "x": 25, "y": 36 }, { "x": 44, "y": 36 }]
+    },
+    {
+      "id": "w4",
+      "a": { "part": "nucleo", "pin": "5V" },
+      "b": { "part": "bb1", "pin": "bp1" },
+      "color": "#e53935",
+      "points": [{ "x": 23, "y": 37 }, { "x": 43, "y": 37 }, { "x": 43, "y": 22 }]
+    },
+    {
+      "id": "w5",
+      "a": { "part": "bt", "pin": "VCC" },
+      "b": { "part": "car", "pin": "VCC" },
+      "color": "#e53935",
+      "points": [
+        { "x": 85, "y": 15 },
+        { "x": 86, "y": 15 },
+        { "x": 86, "y": 18 },
+        { "x": 78, "y": 18 },
+        { "x": 78, "y": 44 },
+        { "x": 87, "y": 44 }
+      ]
+    },
+    {
+      "id": "w6",
+      "a": { "part": "bt", "pin": "GND" },
+      "b": { "part": "car", "pin": "GND" },
+      "color": "#212121",
+      "points": [{ "x": 84, "y": 17 }, { "x": 112, "y": 17 }, { "x": 112, "y": 44 }, { "x": 88, "y": 44 }]
+    },
+    {
+      "id": "w7",
+      "a": { "part": "bt", "pin": "TXD" },
+      "b": { "part": "nucleo", "pin": "D2" },
+      "color": "#1e88e5",
+      "points": [
+        { "x": 83, "y": 16 },
+        { "x": 81, "y": 16 },
+        { "x": 81, "y": 15 },
+        { "x": 74, "y": 15 },
+        { "x": 74, "y": 0 },
+        { "x": 31, "y": 0 }
+      ]
+    },
+    {
+      "id": "w8",
+      "a": { "part": "bt", "pin": "RXD" },
+      "b": { "part": "nucleo", "pin": "D8" },
+      "color": "#43a047",
+      "points": [{ "x": 82, "y": 15 }, { "x": 79, "y": 15 }, { "x": 79, "y": -1 }, { "x": 25, "y": -1 }]
+    },
+    {
+      "id": "w9",
+      "a": { "part": "car", "pin": "R_IB" },
+      "b": { "part": "nucleo", "pin": "A3" },
+      "color": "#fb8c00",
+      "points": [{ "x": 92, "y": 45 }, { "x": 31, "y": 45 }]
+    },
+    {
+      "id": "w10",
+      "a": { "part": "car", "pin": "L_IA" },
+      "b": { "part": "nucleo", "pin": "D3" },
+      "color": "#8e24aa",
+      "points": [{ "x": 89, "y": 46 }, { "x": 49, "y": 46 }, { "x": 49, "y": -2 }, { "x": 30, "y": -2 }]
+    },
+    {
+      "id": "w11",
+      "a": { "part": "car", "pin": "L_IB" },
+      "b": { "part": "nucleo", "pin": "D6" },
+      "color": "#fdd835",
+      "points": [{ "x": 90, "y": 47 }, { "x": 55, "y": 47 }, { "x": 55, "y": -3 }, { "x": 27, "y": -3 }]
+    },
+    {
+      "id": "w12",
+      "a": { "part": "car", "pin": "R_IA" },
+      "b": { "part": "nucleo", "pin": "D5" },
+      "color": "#00897b",
+      "points": [{ "x": 91, "y": 48 }, { "x": 61, "y": 48 }, { "x": 61, "y": -4 }, { "x": 28, "y": -4 }]
+    },
+    {
+      "id": "w13",
+      "a": { "part": "car", "pin": "ECHO" },
+      "b": { "part": "nucleo", "pin": "D4" },
+      "color": "#ec407a",
+      "points": [{ "x": 94, "y": 49 }, { "x": 67, "y": 49 }, { "x": 67, "y": -5 }, { "x": 29, "y": -5 }]
+    },
+    {
+      "id": "w14",
+      "a": { "part": "car", "pin": "TRIG" },
+      "b": { "part": "nucleo", "pin": "D12" },
+      "color": "#6d4c41",
+      "points": [{ "x": 93, "y": 50 }, { "x": 2, "y": 50 }, { "x": 2, "y": 0 }, { "x": 21, "y": 0 }]
+    }
+  ]
+}

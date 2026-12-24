@@ -1,0 +1,216 @@
+{
+  "format": "simucleo-project",
+  "version": 1,
+  "name": "카드로 여는 도어락",
+  "parts": [
+    { "id": "nucleo", "kind": "nucleo-f401re", "x": 4, "y": 2, "props": {} },
+    { "id": "bb1", "kind": "breadboard-half", "x": 42, "y": 4, "props": {} },
+    { "id": "rfid", "kind": "rfid-rc522", "x": 80, "y": 14, "props": {} },
+    { "id": "k1", "kind": "relay", "x": 83, "y": 2, "props": { "trigger": "low" } },
+    { "id": "lock", "kind": "solenoid-lock", "x": 107, "y": 2, "props": {} },
+    { "id": "ok", "kind": "led-5mm", "x": 53, "y": 12, "props": { "color": "green" } },
+    { "id": "r_ok", "kind": "resistor", "x": 50, "y": 16, "props": { "ohms": "330" } },
+    { "id": "no", "kind": "led-5mm", "x": 61, "y": 12, "props": { "color": "red" } },
+    { "id": "r_no", "kind": "resistor", "x": 58, "y": 16, "props": { "ohms": "330" } },
+    { "id": "bz", "kind": "buzzer-passive", "x": 45, "y": 12, "props": {} },
+    { "id": "mem", "kind": "eeprom-24c32", "x": 97, "y": 2, "props": {} }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "a": { "part": "bb1", "pin": "j4" },
+      "b": { "part": "bb1", "pin": "bn4" },
+      "color": "#212121",
+      "points": [{ "x": 47, "y": 21 }]
+    },
+    {
+      "id": "w2",
+      "a": { "part": "bb1", "pin": "j10" },
+      "b": { "part": "bb1", "pin": "bn10" },
+      "color": "#212121",
+      "points": [{ "x": 53, "y": 21 }]
+    },
+    {
+      "id": "w3",
+      "a": { "part": "bb1", "pin": "j18" },
+      "b": { "part": "bb1", "pin": "bn17" },
+      "color": "#212121",
+      "points": [{ "x": 61, "y": 23 }]
+    },
+    {
+      "id": "w4",
+      "a": { "part": "bb1", "pin": "g4" },
+      "b": { "part": "bb1", "pin": "tn4" },
+      "color": "#212121",
+      "points": [{ "x": 48, "y": 16 }, { "x": 48, "y": 6 }]
+    },
+    {
+      "id": "w5",
+      "a": { "part": "k1", "pin": "COM" },
+      "b": { "part": "k1", "pin": "VCC" },
+      "color": "#e53935",
+      "points": [{ "x": 95, "y": 5 }, { "x": 95, "y": 0 }, { "x": 82, "y": 0 }, { "x": 82, "y": 4 }]
+    },
+    {
+      "id": "w6",
+      "a": { "part": "k1", "pin": "GND" },
+      "b": { "part": "bb1", "pin": "tn29" },
+      "color": "#212121",
+      "points": [{ "x": 73, "y": 5 }, { "x": 73, "y": 6 }]
+    },
+    {
+      "id": "w7",
+      "a": { "part": "lock", "pin": "-" },
+      "b": { "part": "mem", "pin": "GND" },
+      "color": "#212121",
+      "points": [{ "x": 111, "y": 11 }, { "x": 99, "y": 11 }]
+    },
+    {
+      "id": "w8",
+      "a": { "part": "rfid", "pin": "GND" },
+      "b": { "part": "bb1", "pin": "bn29" },
+      "color": "#212121",
+      "points": [{ "x": 86, "y": 28 }, { "x": 72, "y": 28 }]
+    },
+    {
+      "id": "w9",
+      "a": { "part": "rfid", "pin": "3V3" },
+      "b": { "part": "bb1", "pin": "bp29" },
+      "color": "#e53935",
+      "points": [{ "x": 88, "y": 29 }, { "x": 73, "y": 29 }, { "x": 73, "y": 22 }]
+    },
+    {
+      "id": "w10",
+      "a": { "part": "k1", "pin": "NO" },
+      "b": { "part": "lock", "pin": "+" },
+      "color": "#1e88e5",
+      "points": [{ "x": 96, "y": 4 }, { "x": 96, "y": 10 }, { "x": 109, "y": 10 }]
+    },
+    {
+      "id": "w11",
+      "a": { "part": "nucleo", "pin": "GND_P2" },
+      "b": { "part": "bb1", "pin": "bn1" },
+      "color": "#212121",
+      "points": [{ "x": 25, "y": 36 }, { "x": 44, "y": 36 }]
+    },
+    {
+      "id": "w12",
+      "a": { "part": "bb1", "pin": "g2" },
+      "b": { "part": "nucleo", "pin": "D8" },
+      "color": "#43a047",
+      "points": [{ "x": 40, "y": 16 }, { "x": 40, "y": 0 }, { "x": 25, "y": 0 }]
+    },
+    {
+      "id": "w13",
+      "a": { "part": "nucleo", "pin": "3V3" },
+      "b": { "part": "bb1", "pin": "bp1" },
+      "color": "#e53935",
+      "points": [{ "x": 22, "y": 37 }, { "x": 43, "y": 37 }, { "x": 43, "y": 22 }]
+    },
+    {
+      "id": "w14",
+      "a": { "part": "nucleo", "pin": "D5" },
+      "b": { "part": "bb1", "pin": "f7" },
+      "color": "#fb8c00",
+      "points": [{ "x": 28, "y": -1 }, { "x": 50, "y": -1 }]
+    },
+    {
+      "id": "w15",
+      "a": { "part": "k1", "pin": "VCC" },
+      "b": { "part": "bb1", "pin": "tp29" },
+      "color": "#e53935",
+      "points": [{ "x": 72, "y": 4 }]
+    },
+    {
+      "id": "w16",
+      "a": { "part": "nucleo", "pin": "D6" },
+      "b": { "part": "bb1", "pin": "f15" },
+      "color": "#8e24aa",
+      "points": [{ "x": 27, "y": -2 }, { "x": 58, "y": -2 }]
+    },
+    {
+      "id": "w17",
+      "a": { "part": "nucleo", "pin": "5V" },
+      "b": { "part": "bb1", "pin": "tp1" },
+      "color": "#e53935",
+      "points": [{ "x": 23, "y": 38 }, { "x": 42, "y": 38 }, { "x": 42, "y": 5 }]
+    },
+    {
+      "id": "w18",
+      "a": { "part": "mem", "pin": "VCC" },
+      "b": { "part": "rfid", "pin": "3V3" },
+      "color": "#e53935",
+      "points": [{ "x": 98, "y": 27 }, { "x": 88, "y": 27 }]
+    },
+    {
+      "id": "w19",
+      "a": { "part": "k1", "pin": "GND" },
+      "b": { "part": "mem", "pin": "GND" },
+      "color": "#212121",
+      "points": [{ "x": 81, "y": 5 }, { "x": 81, "y": 12 }, { "x": 100, "y": 12 }, { "x": 100, "y": 10 }, { "x": 99, "y": 10 }]
+    },
+    {
+      "id": "w20",
+      "a": { "part": "k1", "pin": "IN" },
+      "b": { "part": "nucleo", "pin": "D7" },
+      "color": "#fdd835",
+      "points": [{ "x": 74, "y": 6 }, { "x": 74, "y": -3 }, { "x": 26, "y": -3 }]
+    },
+    {
+      "id": "w21",
+      "a": { "part": "nucleo", "pin": "D10" },
+      "b": { "part": "rfid", "pin": "SDA" },
+      "color": "#00897b",
+      "points": [{ "x": 23, "y": -4 }, { "x": 78, "y": -4 }, { "x": 78, "y": 27 }, { "x": 81, "y": 27 }]
+    },
+    {
+      "id": "w22",
+      "a": { "part": "nucleo", "pin": "D11" },
+      "b": { "part": "rfid", "pin": "MOSI" },
+      "color": "#ec407a",
+      "points": [{ "x": 22, "y": -5 }, { "x": 67, "y": -5 }, { "x": 67, "y": 30 }, { "x": 83, "y": 30 }]
+    },
+    {
+      "id": "w23",
+      "a": { "part": "nucleo", "pin": "D13" },
+      "b": { "part": "rfid", "pin": "SCK" },
+      "color": "#6d4c41",
+      "points": [{ "x": 20, "y": -6 }, { "x": 71, "y": -6 }, { "x": 71, "y": 31 }, { "x": 82, "y": 31 }]
+    },
+    {
+      "id": "w24",
+      "a": { "part": "nucleo", "pin": "D12" },
+      "b": { "part": "rfid", "pin": "MISO" },
+      "color": "#00acc1",
+      "points": [{ "x": 21, "y": -7 }, { "x": 70, "y": -7 }, { "x": 70, "y": 32 }, { "x": 84, "y": 32 }]
+    },
+    {
+      "id": "w25",
+      "a": { "part": "nucleo", "pin": "D9" },
+      "b": { "part": "rfid", "pin": "RST" },
+      "color": "#757575",
+      "points": [{ "x": 24, "y": -8 }, { "x": 69, "y": -8 }, { "x": 69, "y": 33 }, { "x": 87, "y": 33 }]
+    },
+    {
+      "id": "w26",
+      "a": { "part": "mem", "pin": "SCL" },
+      "b": { "part": "nucleo", "pin": "D15" },
+      "color": "#1e88e5",
+      "points": [
+        { "x": 100, "y": 10 },
+        { "x": 101, "y": 10 },
+        { "x": 101, "y": 12 },
+        { "x": 105, "y": 12 },
+        { "x": 105, "y": -9 },
+        { "x": 16, "y": -9 }
+      ]
+    },
+    {
+      "id": "w27",
+      "a": { "part": "mem", "pin": "SDA" },
+      "b": { "part": "nucleo", "pin": "D14" },
+      "color": "#43a047",
+      "points": [{ "x": 101, "y": 9 }, { "x": 104, "y": 9 }, { "x": 104, "y": -10 }, { "x": 17, "y": -10 }]
+    }
+  ]
+}

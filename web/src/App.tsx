@@ -12,6 +12,8 @@ import { nucleoSignal } from "./parts/nucleo";
 import { BottomPanel } from "./run/BottomPanel";
 import type { ScopeSettings } from "./run/scopeSettings";
 import { RunControls, useExamples, type Example } from "./run/RunControls";
+import { exampleText } from "./run/examples";
+import { circuitKey, useCircuitHistory } from "./editor/history";
 import { ProjectMenu, saveProjectFile } from "./run/ProjectMenu";
 import { fromBase64, idbGet, idbSet, parse, serialize, toBase64, type Loaded } from "./editor/project";
 import { createSimulator, type Netlist, type SimHandle } from "./sim/simulator";
@@ -75,6 +77,28 @@ const PROP_LABEL: Record<string, string> = {
   layout: t("모양"),
   count: t("LED 수"),
   beta: t("B 상수"),
+  serial: t("ROM 번호 (비우면 자동)"),
+  baud: t("통신 속도 (baud)"),
+  trigger: t("켜지는 신호"),
+  mode: t("모드 (H 다시 감지하면 연장 · L 한 번만)"),
+  person: t("사람 위치 (0–1)"),
+  jumpers: t("ENA·ENB 점퍼"),
+  tab: t("보호 필름 색 (모델 구분)"),
+  unplugged: t("열전대 뽑힘 (0 꽂힘 · 1 뽑힘)"),
+  reversed: t("극성 뒤바뀜 (0 바름 · 1 뒤바뀜)"),
+  short: t("단락"),
+  term: t("종단 저항 120 Ω"),
+  osc: t("수정 발진자"),
+  track: t("트랙 (oval·curves 선, room·corridor 벽, empty 빈 탁자)"),
+};
+
+/** " (D7)" for a board pin that has an Arduino name, whichever header it is on. */
+const ARDUINO = new Map(
+  (PART_BY_KIND["nucleo-f401re"]?.pins ?? []).filter((p) => /^[AD]\d+$/.test(p.id)).map((p) => [nucleoSignal(p.id), p.id]),
+);
+const arduinoOf = (pin: string) => {
+  const name = ARDUINO.get(nucleoSignal(pin));
+  return name ? ` (${name})` : "";
 };
 
 const BAND_KO: Record<string, string> = {
@@ -128,6 +152,7 @@ export function App() {
   const [sim, setSim] = useState<SimHandle | null>(null);
   const [simError, setSimError] = useState<string | null>(null);
   const [project, setProject] = useState<Project>(defaultProject);
+  const { undo, redo, clearHistory, canUndo, canRedo } = useCircuitHistory(project, setProject);
   const [selected, setSelected] = useState<string | null>(null);
   // Breadboard (where wires go) or schematic (what connects to what).
   const [view, setView] = useState<"board" | "schematic">("board");
@@ -139,8 +164,10 @@ export function App() {
   const [wireColor, setWireColor] = useState(WIRE_COLORS[0]);
   const runner = useRunner();
   const lite = usePerfLite();
+  const [dark, setDark] = useState(false);
   const examples = useExamples();
   const [projectName, setProjectName] = useState(() => t("새 프로젝트"));
+  const [partQuery, setPartQuery] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [fitKey, setFitKey] = useState(0);
   // The editor fits the circuit into its viewport: not while hidden (it has
@@ -174,23 +201,16 @@ export function App() {
   const [codeSeq, setCodeSeq] = useState(0);
   const [codeTabSeq, setCodeTabSeq] = useState(0);
   const [autoBuild, setAutoBuild] = useState(false);
-  const applyLoaded = useCallback(
-    async (l: Loaded) => {
-      ++loadGen.current;
-      schOrder.current = [];
-      setProject(l.project);
-      setCodeSeq((k) => k + 1);
-      setScopeSeq((k) => k + 1);
-      setFitKey((k) => k + 1);
-      setSelected(null);
-      setProjectName(l.name ? localName(l.name) : t("프로젝트"));
-      setNotice(l.notes.length ? l.notes.join("\n") : null);
-      const fw = l.firmware;
-      if (fw?.data) {
+  /** A project's example firmware is being fetched. */
+  const [fwPending, setFwPending] = useState(false);
+  /** Load a project's firmware: its bytes, or the bundled example it names. */
+  const applyFirmware = useCallback(
+    async (fw: NonNullable<Loaded["firmware"]>) => {
+      if (fw.data) {
         ++fwGen.current;
         setFwPending(false);
         load(fw.name, fromBase64(fw.data).buffer as ArrayBuffer, fw.example);
-      } else if (fw?.example) {
+      } else if (fw.example) {
         const gen = ++fwGen.current;
         // (Until it is loaded the runner still names the old firmware: the
         // code tab waits before it opens an example's main.c.)
@@ -205,10 +225,34 @@ export function App() {
           if (gen === fwGen.current) setFwPending(false);
         }
       }
+    },
+    [load],
+  );
+  /** What was last opened (circuitKey): "replace it?" is asked only when the
+   * circuit or code differs from it. Null: unknown (a restored session). */
+  const opened = useRef<string | null>(null);
+  /** The circuit came with an example (and may go with it). */
+  const fromExample = useRef(false);
+  const applyLoaded = useCallback(
+    async (l: Loaded, how?: "restored" | "example") => {
+      ++loadGen.current;
+      fromExample.current = how === "example";
+      opened.current = how === "example" ? circuitKey(l.project) : null;
+      clearHistory();
+      schOrder.current = [];
+      setProject(l.project);
+      setCodeSeq((k) => k + 1);
+      setScopeSeq((k) => k + 1);
+      setFitKey((k) => k + 1);
+      setSelected(null);
+      setProjectName(l.name ? localName(l.name) : t("프로젝트"));
+      setNotice(l.notes.length ? l.notes.join("\n") : null);
+      const fw = l.firmware;
+      if (fw) await applyFirmware(fw);
       // Code but no firmware (a link, a "write the code" lesson): show the code.
       if (l.project.code && !fw) setCodeTabSeq((k) => k + 1);
     },
-    [load],
+    [applyFirmware, clearHistory],
   );
   const openText = useCallback(
     (text: string) => {
@@ -220,10 +264,17 @@ export function App() {
     },
     [applyLoaded],
   );
-  const dirty = project.wires.length > 0 || project.parts.length > defaultProject().parts.length || !!project.code;
+  const empty = project.wires.length === 0 && project.parts.length <= defaultProject().parts.length && !project.code;
+  const dirty = useMemo(() => !empty && circuitKey(project) !== opened.current, [project, empty]);
   const confirmReplace = () => !dirty || window.confirm(t("지금 배선을 바꿀까요? 저장하지 않은 내용은 사라집니다."));
   const onNew = () => {
     if (!confirmReplace()) return;
+    // (A load still on its way gives way; the last example's firmware goes too.)
+    ++loadGen.current;
+    ++fwGen.current;
+    setFwPending(false);
+    runner.unload();
+    clearHistory();
     schOrder.current = [];
     setProject(defaultProject());
     setScopeSeq((k) => k + 1);
@@ -339,11 +390,28 @@ export function App() {
   );
 
   const onExampleProject = async (ex: Example) => {
+    const firmware = { name: ex.name, example: ex.file };
+    const title = exampleText(ex).title;
+    if (!ex.project) {
+      // Only the board: over a circuit of the user's own (made here or
+      // opened from a file) just the firmware changes; the last example's
+      // circuit makes way for a bare board.
+      if (dirty || (!empty && !fromExample.current)) return void applyFirmware(firmware);
+      return void applyLoaded({ project: defaultProject(), name: title, firmware, notes: [] }, "example");
+    }
     if (!confirmReplace()) return;
     const gen = ++loadGen.current;
     const r = await fetch(`./examples/${ex.project}`);
     const text = r.ok ? await r.text() : null;
-    if (text !== null && gen === loadGen.current) openText(text);
+    if (gen !== loadGen.current) return;
+    if (text === null) return setNotice(t("{name}을(를) 찾지 못했습니다", { name: ex.project }));
+    try {
+      const l = parse(text);
+      // The example's own firmware, whether or not its project file names one.
+      void applyLoaded({ ...l, name: l.name || title, firmware: l.firmware ?? firmware }, "example");
+    } catch (e) {
+      setNotice(t("프로젝트를 열지 못했습니다: {error}", { error: (e as Error).message }));
+    }
   };
 
   // Autosave to IndexedDB, and restore the last session once the
@@ -351,8 +419,6 @@ export function App() {
   const restored = useRef(false);
   // The autosave is back (or there was none): a share link may be opened now.
   const [restoredDone, setRestoredDone] = useState(false);
-  /** A project's example firmware is being fetched (see applyLoaded). */
-  const [fwPending, setFwPending] = useState(false);
   useEffect(() => {
     if (!runner.ready || restored.current) return;
     const gen = loadGen.current;
@@ -361,7 +427,7 @@ export function App() {
       // Something was opened meanwhile: that stays.
       if (text && gen === loadGen.current) {
         try {
-          await applyLoaded(parse(text));
+          await applyLoaded(parse(text), "restored");
         } catch {
           // A broken autosave is not worth a message.
         }
@@ -496,6 +562,8 @@ export function App() {
         register: v.register,
         digits: v.digits,
         motor: v.motor,
+        value: v.value,
+        robot: v.robot,
         tft: v.tft && { ...v.tft, id: v.id },
       };
       if (v.id === "LD2") {
@@ -588,7 +656,7 @@ export function App() {
       for (const p of net.pins) {
         const kind = project.parts.find((q) => q.id === p.part)?.kind;
         if (kind?.startsWith("breadboard")) continue;
-        names.add(kind === "nucleo-f401re" ? `${p.part}.${nucleoSignal(p.pin)}` : `${p.part}.${p.pin}`);
+        names.add(kind === "nucleo-f401re" ? `${p.part}.${nucleoSignal(p.pin)}${arduinoOf(p.pin)}` : `${p.part}.${p.pin}`);
         parts.add(p.part);
       }
       if (parts.size >= 2) out.push([...names].sort().join(" — "));
@@ -800,6 +868,7 @@ export function App() {
   const deleteSelected = useCallback(() => {
     if (!selected) return;
     setProject((p) => ({
+      ...p,
       parts: p.parts.filter((x) => x.id !== selected),
       wires: p.wires.filter((w) => w.id !== selected && w.a.part !== selected && w.b.part !== selected),
     }));
@@ -808,11 +877,20 @@ export function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.key === "Delete" || e.key === "Backspace") && !(e.target instanceof HTMLInputElement)) deleteSelected();
+      // Typing (the code editor is contenteditable) is not for the circuit.
+      const el = e.target;
+      if (el instanceof HTMLElement && (el.isContentEditable || el.closest("input, textarea, select, [role=dialog]"))) return;
+      if (e.key === "Delete" || e.key === "Backspace") deleteSelected();
+      const z = (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase();
+      if (z === "z" || z === "y") {
+        e.preventDefault();
+        if (z === "y" || e.shiftKey) redo();
+        else undo();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [deleteSelected]);
+  }, [deleteSelected, undo, redo]);
 
   // Panel sizes the user dragged (src/layout), kept in this browser.
   const [panelSizes, setPanelSizes] = useState<PanelSizes>(() => {
@@ -838,6 +916,9 @@ export function App() {
 
   const selectedPart = project.parts.find((p) => p.id === selected);
   const selectedWire = project.wires.find((w) => w.id === selected);
+  // The loaded example's title and what to try, while nothing is selected.
+  const guideExample = examples.find((ex) => ex.file === firmwareExample);
+  const guide = guideExample && !activeLesson ? exampleText(guideExample) : null;
   const selectedDef = selectedPart && PART_BY_KIND[selectedPart.kind];
   const categories = [...new Set(PARTS.map((p) => p.category))];
 
@@ -898,14 +979,27 @@ export function App() {
       <UpdateBanner running={runner.running} />
 
       <aside className="library">
-        {categories.map((cat) => (
-          <section key={cat}>
-            <h3>{CATEGORY_LABEL[cat]}</h3>
-            {PARTS.filter((p) => p.category === cat).map((p) => (
-              <button key={p.kind} onClick={() => addPart(p.kind)}>{p.name}</button>
-            ))}
-          </section>
-        ))}
+        <input
+          type="search"
+          className="part-search"
+          value={partQuery}
+          onChange={(e) => setPartQuery(e.target.value)}
+          placeholder={t("부품 찾기")}
+          aria-label={t("부품 찾기")}
+        />
+        {categories.map((cat) => {
+          const q = partQuery.trim().toLowerCase();
+          const list = PARTS.filter((p) => p.category === cat && (!q || `${p.name} ${p.kind} ${p.description ?? ""}`.toLowerCase().includes(q)));
+          if (!list.length) return null;
+          return (
+            <section key={cat}>
+              <h3>{CATEGORY_LABEL[cat]}</h3>
+              {list.map((p) => (
+                <button key={p.kind} onClick={() => addPart(p.kind)}>{p.name}</button>
+              ))}
+            </section>
+          );
+        })}
         <section>
           <h3>{t("와이어 색")}</h3>
           <div className="swatches">
@@ -928,13 +1022,24 @@ export function App() {
       {lessonOpen && <Splitter panel="lesson" onResize={(v) => resizePanel("lesson", v)} />}
 
       <main className={view === "schematic" ? "schematic-on" : undefined}>
-        <div className="view-toggle" role="group" aria-label={t("보기")}>
-          <button className={view === "board" ? "on" : ""} onClick={() => setView("board")}>
-            {t("브레드보드")}
-          </button>
-          <button className={view === "schematic" ? "on" : ""} onClick={() => setView("schematic")}>
-            {t("회로도")}
-          </button>
+        <div className="canvas-tools">
+          <div className="view-toggle" role="group" aria-label={t("보기")}>
+            <button className={view === "board" ? "on" : ""} onClick={() => setView("board")}>
+              {t("브레드보드")}
+            </button>
+            <button className={view === "schematic" ? "on" : ""} onClick={() => setView("schematic")}>
+              {t("회로도")}
+            </button>
+          </div>
+          <div className="edit-history" role="group" aria-label={t("편집 되돌리기")}>
+            <button onClick={undo} disabled={!canUndo} title={t("회로 편집 되돌리기 (Ctrl+Z)")} aria-label={t("되돌리기")}>↶</button>
+            <button onClick={redo} disabled={!canRedo} title={t("다시 하기 (Ctrl+Shift+Z)")} aria-label={t("다시 하기")}>↷</button>
+          </div>
+          {view === "board" && (
+            <button className={dark ? "room-toggle on" : "room-toggle"} aria-pressed={dark} onClick={() => setDark(!dark)} title={t("방의 불을 꺼서 LED 불빛을 또렷하게 봅니다")}>
+              {dark ? t("💡 불 켜기") : t("🌙 불 끄기")}
+            </button>
+          )}
         </div>
         {view === "schematic" && (
           <SchematicView
@@ -954,6 +1059,7 @@ export function App() {
         )}
         <div className="view-board" hidden={view !== "board"}>
           <Canvas
+            dark={dark}
             project={project}
             netOf={netOf}
             selected={selected}
@@ -1111,7 +1217,6 @@ export function App() {
         {selectedPart && selectedDef ? (
           <>
             <p><b>{selectedPart.id}</b> · {selectedDef.name}</p>
-            {selectedDef.description && <p className="hint">{selectedDef.description}</p>}
             {Object.entries(selectedPart.props).map(([k, v]) => {
               // Resistor: tolerance has no band on 3-band parts, the
               // temperature coefficient only on 6-band parts.
@@ -1129,6 +1234,8 @@ export function App() {
                 }));
               const options = selectedDef.propOptions?.[k];
               const range = selectedDef.ranges?.[k];
+              // A number with neither: where something on the drawing was dragged to.
+              if (!range && !options && !PROP_LABEL[k] && typeof v === "number") return null;
               if (range) {
                 // Live input: a slider (log scale for light), plus the value.
                 const num = Number(v);
@@ -1180,6 +1287,7 @@ export function App() {
             })}
             {selectedPart.kind === "sd-card" && <SdImageButtons part={selectedPart.id} runner={runner} onWipe={sdCards.wipe} />}
             <button onClick={deleteSelected}>{t("삭제")}</button>
+            {selectedDef.description && <p className="hint">{selectedDef.description}</p>}
           </>
         ) : selectedWire ? (
           <>
@@ -1212,6 +1320,17 @@ export function App() {
             <button onClick={deleteSelected}>{t("삭제")}</button>
           </>
         ) : (
+          <>
+          {guide && (
+            <section className="example-guide" data-testid="example-guide">
+              <b>{guide.title}</b>
+              <p>{guide.summary}</p>
+              <h4>{t("해 보기")}</h4>
+              <ul>
+                {guide.tryIt.map((s) => <li key={s}>{s}</li>)}
+              </ul>
+            </section>
+          )}
           <p className="hint">
             {t("부품이나 와이어를 선택하세요.")}
             <br />
@@ -1219,8 +1338,9 @@ export function App() {
             <br />
             {t("회로도에서도 배선: 핀 끝에서 다른 핀 끝으로 끌어 놓기. 핀 끝을 클릭해 고르면 연결 끊기.")}
             <br />
-            {t("Delete 삭제 · 휠/＋−로 확대·축소 · 빈 곳 끌기로 이동")}
+            {t("Delete 삭제 · Ctrl+Z 되돌리기 · 휠/＋−로 확대·축소 · 빈 곳 끌기로 이동")}
           </p>
+          </>
         )}
         <h3>{t("넷리스트 ({n})", { n: visibleNets.length })}</h3>
         <ul className="nets">

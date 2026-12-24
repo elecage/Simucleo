@@ -1,20 +1,12 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { Runner } from "../sim/useRunner";
 import { usePerf } from "../sim/perfStore";
 import { formatRatio } from "../sim/perf";
 import { t } from "../i18n";
+import { ExampleGallery } from "./ExampleGallery";
+import { exampleText, groupExamples, type Example } from "./examples";
 
-export interface Example {
-  name: string;
-  file: string;
-  description: string;
-  /** A project file with the wiring this firmware expects. */
-  project?: string;
-  /** M33: the code tab can start from it (its main.c under examples/src/). */
-  code?: { template: "hal"; main: string };
-  /** M37: files to send to the board (the console's XMODEM transfer), under examples/. */
-  files?: { file: string; description: string }[];
-}
+export type { Example };
 
 const SPEEDS: [string, number][] = [
   ["×0.01", 0.01],
@@ -45,9 +37,9 @@ export function RunControls({
 }: {
   runner: Runner;
   examples: Example[];
-  /** Load the wiring that comes with an example. */
-  onExampleProject?: (ex: Example) => void;
-  /** Firmware loaded here (an upload, an example without wiring): newer than any load still on its way. */
+  /** Load an example: its wiring, if it comes with one, and its firmware. */
+  onExampleProject: (ex: Example) => void;
+  /** Firmware uploaded here: newer than any load still on its way. */
   onUserLoad?: () => void;
 }) {
   const [speedLabel, setSpeedLabel] = useState(t("×1 실시간"));
@@ -56,17 +48,12 @@ export function RunControls({
   const shown = usePerf().ratio;
   const loaded = runner.firmware !== null;
 
-  const loadExample = async (file: string) => {
+  const loadExample = (file: string) => {
     const ex = examples.find((e) => e.file === file);
-    if (!ex) return;
-    if (ex.project && onExampleProject) {
-      onExampleProject(ex); // loads the wiring and the firmware
-      return;
-    }
-    onUserLoad?.();
-    const bytes = await (await fetch(`./examples/${ex.file}`)).arrayBuffer();
-    runner.load(ex.name, bytes, ex.file);
+    if (ex) onExampleProject(ex);
   };
+  const [gallery, setGallery] = useState(false);
+  const closeGallery = useCallback(() => setGallery(false), []);
 
   const statusText = !runner.ready
     ? t("시뮬레이터 로딩 중…")
@@ -96,20 +83,38 @@ export function RunControls({
         />
       </label>
       {examples.length > 0 && (
-        <select
-          aria-label={t("예제 펌웨어")}
-          value=""
-          onChange={(e) => loadExample(e.target.value)}
-          title={t("CubeMX HAL 등으로 만든 예제 펌웨어")}
-        >
-          <option value="">{t("예제 불러오기…")}</option>
-          {examples.map((ex) => (
-            <option key={ex.file} value={ex.file} title={ex.description}>
-              {ex.name}
-              {ex.project ? t(" (배선 포함)") : ""}
-            </option>
-          ))}
-        </select>
+        <span className="example-pick">
+          <button className="gallery-open" onClick={() => setGallery(true)} title={t("분류와 검색으로 예제 고르기")}>
+            {t("📂 예제")}
+          </button>
+          <select
+            aria-label={t("예제 펌웨어")}
+            value=""
+            onChange={(e) => loadExample(e.target.value)}
+            title={t("이름으로 바로 고르기")}
+          >
+            <option value="">{t("바로 고르기…")}</option>
+            {groupExamples(examples).map(([label, list]) => (
+              <optgroup key={label} label={label}>
+                {list.map((ex) => (
+                  <option key={ex.file} value={ex.file} title={exampleText(ex).summary}>
+                    {exampleText(ex).title}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </span>
+      )}
+      {gallery && (
+        <ExampleGallery
+          examples={examples}
+          onClose={closeGallery}
+          onPick={(file) => {
+            setGallery(false);
+            loadExample(file);
+          }}
+        />
       )}
       {/* Run and Pause share one width, the wider label's (the other is laid
           out but hidden, and not part of the button's name): starting the

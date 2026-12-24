@@ -116,7 +116,7 @@ test("an LED and resistor wired to the board on the schematic only blink with th
   await connect(page, end(page, "nucleo", "D13"), end(page, r, "1"));
   await connect(page, end(page, led, "K"), end(page, "nucleo", "GND_P1"));
   await expect(wires(page)).toHaveCount(3);
-  await expect(nets).toHaveText([`${led}.A — ${r}.2`, `${led}.K — nucleo.GND`, `nucleo.PA5 — ${r}.1`]);
+  await expect(nets).toHaveText([`${led}.A — ${r}.2`, `${led}.K — nucleo.GND`, `nucleo.PA5 (D13) — ${r}.1`]);
   await expect(mcu.locator(".sym-pin[data-pin*=D13] .net-end[data-net=PA5]")).toHaveCount(1);
 
   // On the breadboard: the same three wires, from pin to pin, square bends.
@@ -165,7 +165,7 @@ test("an LED and resistor wired to the board on the schematic only blink with th
   // The pin, not the part.
   await expect(sch(page).locator(`[data-part=${led}]`)).toHaveCount(1);
   await expect(sch(page).locator(`[data-part=${led}] [data-pin=K] .sym-nc`)).toHaveCount(1);
-  await expect(nets).toHaveText([`${led}.A — ${r}.2`, `nucleo.PA5 — ${r}.1`]);
+  await expect(nets).toHaveText([`${led}.A — ${r}.2`, `nucleo.PA5 (D13) — ${r}.1`]);
   await view(page, "브레드보드");
   await expect(wires(page)).toHaveCount(2);
   await expect.poll(brightness, { timeout: 3000 }).toBe(0);

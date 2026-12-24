@@ -1,0 +1,100 @@
+{
+  "format": "simucleo-project",
+  "version": 1,
+  "name": "현관 자동 조명",
+  "parts": [
+    { "id": "nucleo", "kind": "nucleo-f401re", "x": 4, "y": 2, "props": {} },
+    { "id": "bb1", "kind": "breadboard-half", "x": 42, "y": 4, "props": {} },
+    { "id": "pir", "kind": "pir", "x": 80, "y": 2, "props": {} },
+    { "id": "r_ldr", "kind": "resistor", "x": 53, "y": 16, "props": { "ohms": "10k" } },
+    { "id": "ldr", "kind": "ldr", "x": 57, "y": 12, "props": { "lux": 5 } },
+    { "id": "lamp", "kind": "led-5mm", "x": 48, "y": 12, "props": { "color": "yellow" } },
+    { "id": "r_lamp", "kind": "resistor", "x": 45, "y": 16, "props": { "ohms": "330" } }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "a": { "part": "bb1", "pin": "j10" },
+      "b": { "part": "bb1", "pin": "bp10" },
+      "color": "#e53935",
+      "points": [{ "x": 53, "y": 21 }]
+    },
+    {
+      "id": "w2",
+      "a": { "part": "bb1", "pin": "j5" },
+      "b": { "part": "bb1", "pin": "bn5" },
+      "color": "#212121",
+      "points": [{ "x": 48, "y": 21 }]
+    },
+    {
+      "id": "w3",
+      "a": { "part": "bb1", "pin": "j15" },
+      "b": { "part": "bb1", "pin": "bn15" },
+      "color": "#212121",
+      "points": [{ "x": 58, "y": 21 }]
+    },
+    {
+      "id": "w4",
+      "a": { "part": "bb1", "pin": "g15" },
+      "b": { "part": "bb1", "pin": "tn15" },
+      "color": "#212121",
+      "points": [{ "x": 59, "y": 16 }, { "x": 59, "y": 6 }]
+    },
+    {
+      "id": "w5",
+      "a": { "part": "pir", "pin": "GND" },
+      "b": { "part": "bb1", "pin": "bn29" },
+      "color": "#212121",
+      "points": [{ "x": 87, "y": 23 }]
+    },
+    {
+      "id": "w6",
+      "a": { "part": "nucleo", "pin": "GND_P2" },
+      "b": { "part": "bb1", "pin": "bn1" },
+      "color": "#212121",
+      "points": [{ "x": 25, "y": 36 }, { "x": 44, "y": 36 }]
+    },
+    {
+      "id": "w7",
+      "a": { "part": "pir", "pin": "VCC" },
+      "b": { "part": "bb1", "pin": "tp29" },
+      "color": "#e53935",
+      "points": [{ "x": 85, "y": 18 }, { "x": 74, "y": 18 }, { "x": 74, "y": 5 }]
+    },
+    {
+      "id": "w8",
+      "a": { "part": "nucleo", "pin": "D6" },
+      "b": { "part": "bb1", "pin": "f2" },
+      "color": "#1e88e5",
+      "points": [{ "x": 27, "y": 0 }, { "x": 45, "y": 0 }]
+    },
+    {
+      "id": "w9",
+      "a": { "part": "nucleo", "pin": "3V3" },
+      "b": { "part": "bb1", "pin": "bp1" },
+      "color": "#e53935",
+      "points": [{ "x": 22, "y": 37 }, { "x": 43, "y": 37 }, { "x": 43, "y": 22 }]
+    },
+    {
+      "id": "w10",
+      "a": { "part": "bb1", "pin": "j14" },
+      "b": { "part": "nucleo", "pin": "A0" },
+      "color": "#43a047",
+      "points": [{ "x": 57, "y": 38 }, { "x": 28, "y": 38 }]
+    },
+    {
+      "id": "w11",
+      "a": { "part": "nucleo", "pin": "5V" },
+      "b": { "part": "bb1", "pin": "tp1" },
+      "color": "#e53935",
+      "points": [{ "x": 23, "y": 39 }, { "x": 42, "y": 39 }, { "x": 42, "y": 5 }]
+    },
+    {
+      "id": "w12",
+      "a": { "part": "nucleo", "pin": "D7" },
+      "b": { "part": "pir", "pin": "OUT" },
+      "color": "#fb8c00",
+      "points": [{ "x": 26, "y": -1 }, { "x": 78, "y": -1 }, { "x": 78, "y": 19 }, { "x": 86, "y": 19 }]
+    }
+  ]
+}

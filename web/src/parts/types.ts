@@ -125,12 +125,29 @@ export interface VisualState {
   motor?: MotorView;
   /** Colour TFT display (M35); its pixels are in `tftPicture(id)`. */
   tft?: TftView & { id: string };
+  /** The quantity a part measures or holds (M40): mA, bytes, %, °C. */
+  value?: number;
+  /** The robot car (M40). */
+  robot?: RobotView;
   /** The control (`data-drag`) being operated now. */
   control?: string;
   /** The pressable element held down now (`data-action`). */
   action?: string;
   pressed?: boolean;
   burnt?: boolean;
+}
+
+/** Where the robot car is and what it senses (`simucleo_circuit::sim::RobotView`). */
+export interface RobotView {
+  /** cm on its table; degrees clockwise from "to the right". */
+  x: number;
+  y: number;
+  heading: number;
+  /** Line sensors S1–S5 as bits 0–4 (1 = black). */
+  line: number;
+  /** Ultrasonic distance (cm). */
+  range: number;
+  hit: boolean;
 }
 
 /** What a character LCD shows (`simucleo_circuit::sim::LcdView`). */

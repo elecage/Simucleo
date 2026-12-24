@@ -38,6 +38,11 @@ const ROLE: Record<string, Role> = {
   thermistor: "analog",
   "temp-sensor": "analog",
   joystick: "analog",
+  "soil-moisture": "analog",
+  "water-sensor": "analog",
+  "ir-obstacle": "input",
+  "touch-ttp223": "input",
+  "reed-switch": "input",
 };
 
 /** Pins the Nucleo board itself uses (on-board parts, not on the canvas). */

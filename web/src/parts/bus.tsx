@@ -1,6 +1,7 @@
 // Bus modules (M6): I2C and SPI breakouts. Their protocol models live in
 // `simucleo_circuit::devices`; each module carries its own pull-ups (I2C)
 // and only answers when its VCC is powered.
+import { Halo, Lit } from "./light";
 import { BREATH_RH, FINGER_C, fingerTouch } from "./controls";
 import { Fingertip } from "./feedback";
 import { PITCH, type PartDef, type VisualState } from "./types";
@@ -75,6 +76,8 @@ function OledBody({ visual, pins, label }: { visual: VisualState; pins: { x: num
       <Header pins={pins} y={0} labelY={0.9 * P} />
       <rect x={0.6 * P} y={2 * P} width={w - 1.2 * P} height={5.6 * P} rx={1} className="oled-glass" />
       {screen ? (
+        <Lit>
+        <Halo x={w / 2} y={4.8 * P} rx={8 * P} ry={4.6 * P} color="#8fd3ff" level={Math.min(0.5, litPixels(screen) / 3000)} />
         <image
           href={screenUrl(screen)}
           x={P}
@@ -84,6 +87,7 @@ function OledBody({ visual, pins, label }: { visual: VisualState; pins: { x: num
           preserveAspectRatio="none"
           style={{ imageRendering: "pixelated" }}
         />
+        </Lit>
       ) : null}
       <text x={w / 2} y={h - 0.4 * P} textAnchor="middle" className="silk module-label">
         {label}

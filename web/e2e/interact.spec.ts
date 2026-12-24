@@ -182,8 +182,8 @@ test("moving the lamp over the LDR changes the light; the hand covers it", async
   await expect.poll(() => lastReading(page, /light/), { timeout: 5000 }).toBeGreaterThan(light300 + 100);
   expect(await transform(page, "ldr"), "the LDR did not move").toBe(placed);
 
-  // Halfway: inverse square, between the ends.
-  await dragBy(page, "[data-id=ldr] .lamp-head", 0, 60);
+  // Partway (the lamp's travel is about 60 px at this zoom): inverse square, between the ends.
+  await dragBy(page, "[data-id=ldr] .lamp-head", 0, 30);
   await page.waitForTimeout(100);
   const mid = await lux();
   expect(mid).toBeGreaterThan(100);

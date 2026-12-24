@@ -22,12 +22,14 @@ CI(`.github/workflows/ci.yml`)와 같은 명령이다. 고친 곳에 해당하�
 - 웹: `npm run typecheck`, `npm test`, `npm run e2e` (`dist/`를 검사하므로 먼저 `npm run build`; 한 파일만: `npm run e2e -- e2e/parts.spec.ts`)
 - 펌웨어나 시뮬레이션 속도: `node scripts/bench.mjs --native --seconds 2 --check 1.5`
 - 브라우저 컴파일러나 편집 가능한 예제: `npm run test:toolchain`
+- 응용 예제나 그 부품: `npm run test:apps` (한 개만: `npm run test:apps -- app-morse`). 새 `app-*`는 시나리오도 추가한다.
 
 ## 규칙
 
 - 화면에 보이는 한국어는 `t("…")`로 감싸고 영어를 `web/src/i18n/en/<영역>.ts`에 넣는다. 한국어 원문이 키다.
   빠지면 `npm test`가 실패한다. 자세한 것은 docs/i18n.md.
 - 예제의 Makefile은 `../hal-common/hal.mk`를 쓰고, 고유 소스를 `main.c` 하나로 둔다. 그래야 코드 탭에서 고쳐 빌드할 수 있다.
+  `app-*`는 `KIT := 1`로 `hal-common/Inc/kit.h`를 쓴다.
 - 사용자 문서(`docs/`, README)는 한국어, 코드 주석·`firmware/README.md`·커밋 메시지는 영어로 쓴다.
 
 ## 함께 고칠 곳
@@ -35,7 +37,8 @@ CI(`.github/workflows/ci.yml`)와 같은 명령이다. 고친 곳에 해당하�
 **새 예제**
 - `web/scripts/examples.mjs`의 `EXAMPLES`, 회로 `web/examples/<이름>.simucleo.json`
 - 프로젝트 이름의 영어: `web/src/i18n/en/data.ts`
-- `.github/workflows/ci.yml`의 펌웨어 목록 두 곳(firmware·web 작업). `pages.yml`은 목록을 스스로 만든다.
+- 예제 창의 제목·설명: `web/scripts/catalog.mjs`, `app-*`는 `catalog-apps.mjs`
+- `.github/workflows/ci.yml`의 펌웨어 목록 두 곳(firmware·web 작업). `app-*`와 `pages.yml`은 자동이다.
 - 배선 스냅샷: `node scripts/m38-snapshot.mjs` (배선을 일부러 바꿨을 때만. 배치만 바꾼 뒤 돌리면 검사할 기준이 사라진다)
 - `firmware/README.md` 표
 

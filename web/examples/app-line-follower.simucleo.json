@@ -1,0 +1,88 @@
+{
+  "format": "simucleo-project",
+  "version": 1,
+  "name": "라인트레이서 첫걸음",
+  "parts": [
+    { "id": "nucleo", "kind": "nucleo-f401re", "x": 4, "y": 2, "props": {} },
+    { "id": "car", "kind": "robot-car", "x": 44, "y": 2, "props": { "track": "oval" } }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "a": { "part": "car", "pin": "R_IB" },
+      "b": { "part": "nucleo", "pin": "A3" },
+      "color": "#1e88e5",
+      "points": [{ "x": 56, "y": 36 }, { "x": 31, "y": 36 }]
+    },
+    {
+      "id": "w2",
+      "a": { "part": "car", "pin": "GND" },
+      "b": { "part": "nucleo", "pin": "GND_P2" },
+      "color": "#212121",
+      "points": [{ "x": 52, "y": 37 }, { "x": 25, "y": 37 }]
+    },
+    {
+      "id": "w3",
+      "a": { "part": "car", "pin": "VCC" },
+      "b": { "part": "nucleo", "pin": "5V" },
+      "color": "#e53935",
+      "points": [{ "x": 51, "y": 38 }, { "x": 23, "y": 38 }]
+    },
+    {
+      "id": "w4",
+      "a": { "part": "car", "pin": "L_IA" },
+      "b": { "part": "nucleo", "pin": "D3" },
+      "color": "#43a047",
+      "points": [{ "x": 53, "y": 27 }, { "x": 40, "y": 27 }, { "x": 40, "y": 0 }, { "x": 30, "y": 0 }]
+    },
+    {
+      "id": "w5",
+      "a": { "part": "car", "pin": "L_IB" },
+      "b": { "part": "nucleo", "pin": "D6" },
+      "color": "#fb8c00",
+      "points": [{ "x": 54, "y": 28 }, { "x": 41, "y": 28 }, { "x": 41, "y": -1 }, { "x": 27, "y": -1 }]
+    },
+    {
+      "id": "w6",
+      "a": { "part": "car", "pin": "R_IA" },
+      "b": { "part": "nucleo", "pin": "D5" },
+      "color": "#8e24aa",
+      "points": [{ "x": 55, "y": 29 }, { "x": 42, "y": 29 }, { "x": 42, "y": -2 }, { "x": 28, "y": -2 }]
+    },
+    {
+      "id": "w7",
+      "a": { "part": "car", "pin": "S1" },
+      "b": { "part": "nucleo", "pin": "D7" },
+      "color": "#fdd835",
+      "points": [{ "x": 59, "y": 27 }, { "x": 76, "y": 27 }, { "x": 76, "y": -3 }, { "x": 26, "y": -3 }]
+    },
+    {
+      "id": "w8",
+      "a": { "part": "car", "pin": "S2" },
+      "b": { "part": "nucleo", "pin": "D8" },
+      "color": "#00897b",
+      "points": [{ "x": 60, "y": 28 }, { "x": 77, "y": 28 }, { "x": 77, "y": -4 }, { "x": 25, "y": -4 }]
+    },
+    {
+      "id": "w9",
+      "a": { "part": "car", "pin": "S3" },
+      "b": { "part": "nucleo", "pin": "D9" },
+      "color": "#ec407a",
+      "points": [{ "x": 61, "y": 29 }, { "x": 78, "y": 29 }, { "x": 78, "y": -5 }, { "x": 24, "y": -5 }]
+    },
+    {
+      "id": "w10",
+      "a": { "part": "car", "pin": "S4" },
+      "b": { "part": "nucleo", "pin": "D10" },
+      "color": "#6d4c41",
+      "points": [{ "x": 62, "y": 30 }, { "x": 79, "y": 30 }, { "x": 79, "y": -6 }, { "x": 23, "y": -6 }]
+    },
+    {
+      "id": "w11",
+      "a": { "part": "car", "pin": "S5" },
+      "b": { "part": "nucleo", "pin": "D11" },
+      "color": "#00acc1",
+      "points": [{ "x": 63, "y": 26 }, { "x": 80, "y": 26 }, { "x": 80, "y": -7 }, { "x": 22, "y": -7 }]
+    }
+  ]
+}

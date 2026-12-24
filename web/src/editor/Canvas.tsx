@@ -1,7 +1,8 @@
-import { memo, useCallback, useEffect, useRef, useState, type MutableRefObject, type PointerEvent as RPointerEvent } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type PointerEvent as RPointerEvent } from "react";
 import { PART_BY_KIND } from "../parts";
 import { PITCH, type ControlPointer, type ControlSession, type PartDef, type PropValues, type VisualState } from "../parts/types";
 import { pinKey, pinPosition, type PlacedPart as PartInstance, type PinRef, type Point, type Project } from "./model";
+import { LightRoomContext, PartOriginContext } from "../parts/light";
 import { usePerfLite } from "../sim/perfStore";
 import { countRender } from "../sim/renderCount";
 import { sameJson } from "../sim/sameJson";
@@ -34,6 +35,8 @@ interface Props {
   reveal?: { id: string; seq: number };
   /** Pins (`part:pin`) of wiring checks that failed at grading (M24). */
   marks?: Set<string>;
+  /** The room's light is off: only what shines shows clearly. */
+  dark?: boolean;
 }
 
 type Drag =
@@ -127,12 +130,14 @@ const PartBody = memo(
           onPointerLeave={() => h.current.bodyLeave()}
           onPointerDown={(e) => h.current.bodyDown(e, part, def)}
         >
-          {def.render({ ...def.props, ...part.props, ...extra }, {
-            ...(visual ?? {}),
-            pressed: action !== undefined && action !== "reset",
-            action,
-            control,
-          })}
+          <PartOriginContext.Provider value={{ x: part.x * PITCH, y: part.y * PITCH }}>
+            {def.render({ ...def.props, ...part.props, ...extra }, {
+              ...(visual ?? {}),
+              pressed: action !== undefined && action !== "reset",
+              action,
+              control,
+            })}
+          </PartOriginContext.Provider>
         </g>
       </g>
     );
@@ -197,10 +202,13 @@ export function Canvas({
   onViewCenter,
   reveal,
   marks,
+  dark = false,
 }: Props) {
   countRender("canvas");
   const lite = usePerfLite();
   const svgRef = useRef<SVGSVGElement>(null);
+  const [lightLayer, setLightLayer] = useState<SVGGElement | null>(null);
+  const room = useMemo(() => ({ layer: lightLayer, dark }), [lightLayer, dark]);
   const [view, setView] = useState({ x: 0, y: 0, scale: BASE_SCALE });
   // The viewBox is worked out from the canvas's size when it renders, so a
   // new size (a panel dragged wider, the window resized) must render again
@@ -389,11 +397,14 @@ export function Canvas({
       }
     }
     const [w, h] = [(x1 - x0) * PITCH, (y1 - y0) * PITCH];
-    const scale = clampScale(Math.min(el.clientWidth / w, el.clientHeight / h));
+    // Below the row of view and zoom buttons.
+    const top = Math.min(44, el.clientHeight / 4);
+    const room = el.clientHeight - top;
+    const scale = clampScale(Math.min(el.clientWidth / w, room / h));
     setView({
       scale,
       x: x0 * PITCH - (el.clientWidth / scale - w) / 2,
-      y: y0 * PITCH - (el.clientHeight / scale - h) / 2,
+      y: y0 * PITCH - (room / scale - h) / 2 - top / scale,
     });
   };
   const fitRef = useRef(fit);
@@ -697,7 +708,7 @@ export function Canvas({
   const vw = (svgRef.current?.clientWidth ?? 1200) / view.scale;
   const vh = (svgRef.current?.clientHeight ?? 800) / view.scale;
   const outOfView = (part: PartInstance, def: PartDef) => {
-    const m = 4 * PITCH; // what a part draws beyond its box (a glow, a lamp)
+    const m = 7 * PITCH; // what a part draws beyond its box (a glow, a lamp)
     const [x0, y0] = [part.x * PITCH - m, part.y * PITCH - m];
     const [x1, y1] = [(part.x + def.w) * PITCH + m, (part.y + def.h) * PITCH + m];
     return x1 < view.x || y1 < view.y || x0 > view.x + vw || y0 > view.y + vh;
@@ -743,6 +754,7 @@ export function Canvas({
     ));
 
   return (
+    <LightRoomContext.Provider value={room}>
     <div className={pending ? "canvas-wrap wiring" : "canvas-wrap"}>
       <svg
         ref={svgRef}
@@ -878,6 +890,8 @@ export function Canvas({
               </rect>
             );
           })}
+        {dark && <rect x={view.x - 5000} y={view.y - 5000} width={20000} height={20000} className="dark-room" />}
+        <g ref={setLightLayer} className={dark ? "lights dark" : "lights"} />
       </svg>
       {hover && <div className="tooltip">{hover.label}</div>}
       {controlHint && !pending && (
@@ -913,5 +927,6 @@ export function Canvas({
         </button>
       </div>
     </div>
+    </LightRoomContext.Provider>
   );
 }

@@ -1,0 +1,126 @@
+{
+  "format": "simucleo-project",
+  "version": 1,
+  "name": "PID 온도 조절 부화기",
+  "parts": [
+    { "id": "nucleo", "kind": "nucleo-f401re", "x": 4, "y": 2, "props": {} },
+    { "id": "bb1", "kind": "breadboard-half", "x": 42, "y": 4, "props": {} },
+    { "id": "box", "kind": "heat-box", "x": 80, "y": 2, "props": {} },
+    { "id": "sv", "kind": "servo", "x": 96, "y": 2, "props": {} },
+    { "id": "oled", "kind": "oled-ssd1306", "x": 104, "y": 2, "props": {} }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "a": { "part": "oled", "pin": "GND" },
+      "b": { "part": "sv", "pin": "GND" },
+      "color": "#212121",
+      "points": [{ "x": 108, "y": 0 }, { "x": 102, "y": 0 }, { "x": 102, "y": 9 }, { "x": 97, "y": 9 }]
+    },
+    {
+      "id": "w2",
+      "a": { "part": "bb1", "pin": "bn1" },
+      "b": { "part": "bb1", "pin": "tn1" },
+      "color": "#212121",
+      "points": [{ "x": 43, "y": 23 }, { "x": 43, "y": 6 }]
+    },
+    {
+      "id": "w3",
+      "a": { "part": "box", "pin": "VCC" },
+      "b": { "part": "sv", "pin": "V+" },
+      "color": "#e53935",
+      "points": [{ "x": 84, "y": 15 }, { "x": 98, "y": 15 }]
+    },
+    {
+      "id": "w4",
+      "a": { "part": "nucleo", "pin": "GND_P2" },
+      "b": { "part": "bb1", "pin": "bn2" },
+      "color": "#212121",
+      "points": [{ "x": 25, "y": 36 }, { "x": 45, "y": 36 }]
+    },
+    {
+      "id": "w5",
+      "a": { "part": "nucleo", "pin": "5V" },
+      "b": { "part": "bb1", "pin": "bp1" },
+      "color": "#e53935",
+      "points": [{ "x": 23, "y": 37 }, { "x": 42, "y": 37 }, { "x": 42, "y": 22 }]
+    },
+    {
+      "id": "w6",
+      "a": { "part": "box", "pin": "GND" },
+      "b": { "part": "sv", "pin": "GND" },
+      "color": "#212121",
+      "points": [{ "x": 85, "y": 16 }, { "x": 96, "y": 16 }, { "x": 96, "y": 8 }, { "x": 97, "y": 8 }]
+    },
+    {
+      "id": "w7",
+      "a": { "part": "box", "pin": "GND" },
+      "b": { "part": "bb1", "pin": "tn29" },
+      "color": "#212121",
+      "points": [{ "x": 85, "y": 15 }, { "x": 74, "y": 15 }, { "x": 74, "y": 6 }]
+    },
+    {
+      "id": "w8",
+      "a": { "part": "oled", "pin": "VCC" },
+      "b": { "part": "bb1", "pin": "tp29" },
+      "color": "#e53935",
+      "points": [{ "x": 109, "y": -1 }, { "x": 72, "y": -1 }]
+    },
+    {
+      "id": "w9",
+      "a": { "part": "box", "pin": "VCC" },
+      "b": { "part": "bb1", "pin": "bp29" },
+      "color": "#e53935",
+      "points": [{ "x": 84, "y": 14 }, { "x": 83, "y": 14 }, { "x": 83, "y": 22 }]
+    },
+    {
+      "id": "w10",
+      "a": { "part": "nucleo", "pin": "3V3" },
+      "b": { "part": "bb1", "pin": "tp1" },
+      "color": "#e53935",
+      "points": [{ "x": 22, "y": 38 }, { "x": 41, "y": 38 }, { "x": 41, "y": 5 }]
+    },
+    {
+      "id": "w11",
+      "a": { "part": "box", "pin": "FAN" },
+      "b": { "part": "nucleo", "pin": "D3" },
+      "color": "#1e88e5",
+      "points": [{ "x": 87, "y": 17 }, { "x": 75, "y": 17 }, { "x": 75, "y": 0 }, { "x": 30, "y": 0 }]
+    },
+    {
+      "id": "w12",
+      "a": { "part": "box", "pin": "HEAT" },
+      "b": { "part": "nucleo", "pin": "D6" },
+      "color": "#43a047",
+      "points": [{ "x": 86, "y": 18 }, { "x": 76, "y": 18 }, { "x": 76, "y": -2 }, { "x": 27, "y": -2 }]
+    },
+    {
+      "id": "w13",
+      "a": { "part": "box", "pin": "OUT" },
+      "b": { "part": "nucleo", "pin": "A0" },
+      "color": "#fb8c00",
+      "points": [{ "x": 88, "y": 35 }, { "x": 28, "y": 35 }]
+    },
+    {
+      "id": "w14",
+      "a": { "part": "nucleo", "pin": "D9" },
+      "b": { "part": "sv", "pin": "SIG" },
+      "color": "#8e24aa",
+      "points": [{ "x": 24, "y": -3 }, { "x": 101, "y": -3 }, { "x": 101, "y": 8 }, { "x": 99, "y": 8 }]
+    },
+    {
+      "id": "w15",
+      "a": { "part": "nucleo", "pin": "D15" },
+      "b": { "part": "oled", "pin": "SCL" },
+      "color": "#fdd835",
+      "points": [{ "x": 16, "y": -4 }, { "x": 110, "y": -4 }]
+    },
+    {
+      "id": "w16",
+      "a": { "part": "nucleo", "pin": "D14" },
+      "b": { "part": "oled", "pin": "SDA" },
+      "color": "#00897b",
+      "points": [{ "x": 17, "y": -5 }, { "x": 111, "y": -5 }]
+    }
+  ]
+}

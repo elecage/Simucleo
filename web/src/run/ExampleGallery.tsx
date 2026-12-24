@@ -1,7 +1,7 @@
 // The example window: every bundled example by category, with a search box.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { t } from "../i18n";
-import { CATEGORY_LABEL, CATEGORY_ORDER, exampleText, matchesExample, type Example } from "./examples";
+import { CATEGORY_LABEL, CATEGORY_ORDER, exampleText, forPc, matchesExample, type Example } from "./examples";
 
 const LEVEL = ["", t("쉬움"), t("보통"), t("어려움")];
 
@@ -71,7 +71,7 @@ export function ExampleGallery({ examples, onPick, onClose, page }: Props) {
                           <span>{x.summary}</span>
                           <span className="dim">
                             {LEVEL[ex.level ?? 0]}
-                            {ex.code || isPage ? "" : ` · ${t("코드 보기만")}`}
+                            {isPage ? (forPc(ex) ? ` · ${t("PC 화면 권장")}` : "") : ex.code ? "" : ` · ${t("코드 보기만")}`}
                           </span>
                         </button>
                       );

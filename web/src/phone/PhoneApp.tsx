@@ -9,11 +9,12 @@ import { fromBase64, parse, type Loaded } from "../editor/project";
 import { t } from "../i18n";
 import { LangSelect } from "../i18n/LangSelect";
 import { PART_BY_KIND } from "../parts";
-import type { VisualState } from "../parts/types";
+import { PITCH, type VisualState } from "../parts/types";
 import { PwaStatus, startPwa, UpdateBanner } from "../PwaUi";
 import { ExampleGallery } from "../run/ExampleGallery";
 import { exampleText, type Example } from "../run/examples";
 import { useExamples } from "../run/RunControls";
+import { XmodemSend, type SendFile, type UploadedFile } from "../run/XmodemSend";
 import { Console, Phone as BtPhone } from "../run/Terminals";
 import { decodeShare, findFragment, type Received } from "../share/link";
 import { ReceiveDialog } from "../share/ReceiveDialog";
@@ -25,15 +26,27 @@ import { useRunner, type Runner } from "../sim/useRunner";
 import { enlargeable, operable, touchHints } from "./operable";
 import { switchView } from "./view";
 
+/** Smallest key of an enlarged part (px); a touch between two goes to the nearer. */
+const KEY_PX = 30;
 const noop = () => {};
 const onlyPin = (p: PinRef) => new Set([pinKey(p)]);
 /** The address of an open example (`#ex=<name>`): a reload and the back button keep working. */
 const EX = /^#ex=([A-Za-z0-9_-]+)$/;
 
+interface Tip {
+  text: string;
+  /** Needs a tab or an edit this screen does not have. */
+  pc: boolean;
+}
+
 interface Opened {
   title: string;
   /** What to operate, from the example's texts. */
-  tryIt: string[];
+  tryIt: Tip[];
+  /** Files the example sends over the console (XMODEM). */
+  files?: SendFile[];
+  /** The firmware never reads B1. */
+  noB1?: boolean;
   project: Project;
   notes: string[];
 }
@@ -52,12 +65,20 @@ export function PhoneApp() {
   const runWhenLoaded = useRef(false);
 
   const open = useCallback(
-    async (l: Loaded, title: string, tryIt: string[]) => {
+    async (l: Loaded, title: string, ex?: Example) => {
       const mine = ++gen.current;
       halt();
       setError(null);
       runWhenLoaded.current = false;
-      setOpened({ title, tryIt, project: l.project, notes: l.notes });
+      const tips = ex ? exampleText(ex).tryIt.map((text, i) => ({ text, pc: !!ex.pcOnly?.includes(i) })) : [];
+      setOpened({
+        title,
+        tryIt: [...tips.filter((x) => !x.pc), ...tips.filter((x) => x.pc)],
+        files: ex?.files,
+        noB1: ex?.b1 === false,
+        project: l.project,
+        notes: l.notes,
+      });
       const fw = l.firmware;
       if (!fw) {
         unload();
@@ -90,14 +111,14 @@ export function PhoneApp() {
   const openExample = useCallback(
     async (ex: Example) => {
       const mine = ++gen.current;
-      const { title, tryIt } = exampleText(ex);
+      const { title } = exampleText(ex);
       const firmware = { name: ex.name, example: ex.file };
-      if (!ex.project) return void open({ project: defaultProject(), firmware, notes: [] }, title, tryIt);
+      if (!ex.project) return void open({ project: defaultProject(), firmware, notes: [] }, title, ex);
       try {
         const r = await fetch(`./examples/${ex.project}`);
         if (!r.ok) throw new Error(String(r.status));
         const l = parse(await r.text());
-        if (mine === gen.current) void open({ ...l, firmware: l.firmware ?? firmware }, title, tryIt);
+        if (mine === gen.current) void open({ ...l, firmware: l.firmware ?? firmware }, title, ex);
       } catch {
         if (mine !== gen.current) return;
         history.replaceState(null, "", location.pathname + location.search);
@@ -202,7 +223,7 @@ export function PhoneApp() {
             const r = incoming.received;
             clearHash();
             setIncoming(null);
-            if (r) void open(r.loaded, r.loaded.name ?? t("프로젝트"), []);
+            if (r) void open(r.loaded, r.loaded.name ?? t("프로젝트"));
           }}
           onCancel={() => {
             clearHash();
@@ -260,6 +281,7 @@ function Bench({ runner, opened, error, setProject, onBack }: BenchProps) {
   const [dark, setDark] = useState(false);
   const [sound, setSound] = useState(false);
   const [fitKey, setFitKey] = useState(1);
+  const [uploaded, setUploaded] = useState<UploadedFile[]>([]);
   const [chosen, setChosen] = useState<string | null>(null);
   /** The big button held down: its part is marked in the circuit. */
   const [held, setHeld] = useState<string | null>(null);
@@ -351,23 +373,6 @@ function Bench({ runner, opened, error, setProject, onBack }: BenchProps) {
               ? `${(f.timeMs / 1000).toFixed(1)} s${running && ratio !== null ? ` · ${formatRatio(ratio)}` : ""}`
               : ""}
         </span>
-        <div className="bench-tools">
-          <button className="icon" onClick={() => setFitKey((k) => k + 1)} aria-label={t("회로 전체 보기")}>⤢</button>
-          <button className="icon" onClick={() => setDark(!dark)} aria-pressed={dark} aria-label={dark ? t("불 켜기") : t("불 끄기")}>
-            {dark ? "💡" : "🌙"}
-          </button>
-          <button
-            className="icon"
-            onClick={() => {
-              unlockAudio();
-              setSound(!sound);
-            }}
-            aria-pressed={sound}
-            aria-label={sound ? t("소리 끄기") : t("소리 켜기")}
-          >
-            {sound ? "🔊" : "🔇"}
-          </button>
-        </div>
         {alerts.length > 0 && (
           <div className="bench-alerts" role="alert">
             {alerts.map((a) => <p key={a}>{a}</p>)}
@@ -377,6 +382,7 @@ function Bench({ runner, opened, error, setProject, onBack }: BenchProps) {
 
       <section className="bench-panel">
         <nav className="bench-tabs">
+          <div className="tab-row">
           {tabs.map(([id, label]) => (
             <button
               key={id}
@@ -390,6 +396,24 @@ function Bench({ runner, opened, error, setProject, onBack }: BenchProps) {
               {label}
             </button>
           ))}
+          </div>
+          <div className="bench-tools">
+            <button className="icon" onClick={() => setFitKey((k) => k + 1)} aria-label={t("회로 전체 보기")}>⤢</button>
+            <button className="icon" onClick={() => setDark(!dark)} aria-pressed={dark} aria-label={dark ? t("불 켜기") : t("불 끄기")}>
+              {dark ? "💡" : "🌙"}
+            </button>
+            <button
+              className="icon"
+              onClick={() => {
+                unlockAudio();
+                setSound(!sound);
+              }}
+              aria-pressed={sound}
+              aria-label={sound ? t("소리 끄기") : t("소리 켜기")}
+            >
+              {sound ? "🔊" : "🔇"}
+            </button>
+          </div>
           <button className="fold" onClick={() => setFolded(!folded)} aria-expanded={!folded} aria-label={folded ? t("아래 창 펴기") : t("아래 창 접기")}>
             {folded ? "▴" : "▾"}
           </button>
@@ -402,7 +426,7 @@ function Bench({ runner, opened, error, setProject, onBack }: BenchProps) {
                   {buttons.map((p) => (
                     <HoldButton key={p.id} label={p.id} kind={PART_BY_KIND[p.kind].name} onHold={hold(p.id, p.id)} />
                   ))}
-                  {board && <HoldButton label="B1" kind={t("보드의 파란 버튼")} blue onHold={hold(board.id, "B1")} />}
+                  {board && !opened.noB1 && <HoldButton label="B1" kind={t("보드의 파란 버튼")} blue onHold={hold(board.id, "B1")} />}
                 </div>
                 {panels.length > 0 && (
                   <>
@@ -416,12 +440,19 @@ function Bench({ runner, opened, error, setProject, onBack }: BenchProps) {
                       </div>
                     )}
                     <Hints key={`hint-${panel.id}`} hints={touchHints(PART_BY_KIND[panel.kind])} />
+                    <Ranges key={`range-${panel.id}`} part={panel} onPropChange={onPropChange} />
                     <Enlarged key={panel.id} part={panel} project={project} visuals={visuals} dark={dark} onPropChange={onPropChange} onAction={onAction} />
                   </>
                 )}
               </>
             )}
-            {tab === "console" && <Console runner={runner} />}
+            {tab === "console" && (
+              <Console runner={runner}>
+                {opened.files && (
+                  <XmodemSend runner={runner} files={opened.files} uploaded={uploaded} onUpload={(f) => setUploaded((u) => [...u.filter((x) => x.name !== f.name), f])} />
+                )}
+              </Console>
+            )}
             {btPart && runner.bluetooth[btPart] && <BtPhone runner={runner} part={btPart} />}
           </div>
         )}
@@ -437,11 +468,11 @@ function partLabel(p: PlacedPart, all: PlacedPart[]): string {
 }
 
 /** What to try, one at a time. */
-function Tips({ tips }: { tips: string[] }) {
+function Tips({ tips }: { tips: Tip[] }) {
   const [i, setI] = useState(0);
   return (
     <button className="tip" data-testid="tip" onClick={() => setI((i + 1) % tips.length)} disabled={tips.length < 2}>
-      <b>{t("해 보기")}{tips.length > 1 && ` ${i + 1}/${tips.length}`}</b> <span>{tips[i]}</span>
+      <b>{t("해 보기")}{tips.length > 1 && ` ${i + 1}/${tips.length}`}</b> <span>{tips[i].pc && <em>{t("PC 화면에서")}</em>} {tips[i].text}</span>
       {tips.length > 1 && <i aria-hidden="true">›</i>}
     </button>
   );
@@ -458,6 +489,42 @@ function Hints({ hints }: { hints: string[] }) {
   );
 }
 
+/** The part's quantities as plain sliders: the only way for some parts, the exact one for the others (folded). */
+function Ranges({ part, onPropChange }: { part: PlacedPart; onPropChange: (id: string, key: string, value: number) => void }) {
+  const def = PART_BY_KIND[part.kind];
+  if (!def.ranges) return null;
+  const sliders = Object.entries(def.ranges).map(([key, r]) => {
+    const value = Number(part.props[key] ?? def.props?.[key] ?? r.min);
+    // A log scale runs over 0–1000 steps, as in the inspector.
+    const pos = r.log ? (Math.log(Math.max(value, r.min) / r.min) / Math.log(r.max / r.min)) * 1000 : value;
+    return (
+      <label key={key} className="range">
+        <span>{r.label}</span>
+        <input
+          type="range"
+          min={r.log ? 0 : r.min}
+          max={r.log ? 1000 : r.max}
+          step={r.log ? 1 : r.step}
+          value={pos}
+          onChange={(e) => {
+            const v = Number(e.target.value);
+            onPropChange(part.id, key, r.log ? Number((r.min * (r.max / r.min) ** (v / 1000)).toPrecision(3)) : v);
+          }}
+        />
+        <b>{value} {r.unit}</b>
+      </label>
+    );
+  });
+  // Holding a sensor warms it a little: that alone does not reach every value.
+  if (Object.values(def.controls ?? {}).every((c) => c.holdOnly)) return <div className="ranges">{sliders}</div>;
+  return (
+    <details className="ranges">
+      <summary>{t("값을 정확히 맞추기")}</summary>
+      {sliders}
+    </details>
+  );
+}
+
 /** One part alone, as large as the space allows: its controls fit a finger. */
 function Enlarged({ part, project, visuals, dark, onPropChange, onAction }: {
   part: PlacedPart;
@@ -467,9 +534,20 @@ function Enlarged({ part, project, visuals, dark, onPropChange, onAction }: {
   onPropChange: (id: string, key: string, value: number) => void;
   onAction: (part: string, action: string, down: boolean) => void;
 }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState<number>();
+  // Small keys: high enough for a finger each (the panel then scrolls).
+  useEffect(() => {
+    const el = box.current!;
+    const def = PART_BY_KIND[part.kind];
+    const sizes = [...el.querySelectorAll<SVGGraphicsElement>("[data-key]")].map((k) => k.getBBox().width);
+    if (sizes.length) setHeight(Math.min(440, ((def.h + 3) * PITCH * KEY_PX) / Math.min(...sizes)));
+    // A wide drawing (the robot's table) fills the width.
+    else if (def.w > 20) setHeight(Math.min(280, (el.clientWidth * (def.h + 3)) / (def.w + 2)));
+  }, [part.kind]);
   const alone = useMemo(() => ({ ...project, parts: [part], wires: [] }), [project, part]);
   return (
-    <div className="enlarged" data-testid="enlarged" data-part={part.id}>
+    <div ref={box} className="enlarged" data-testid="enlarged" data-part={part.id} style={{ minHeight: height }}>
       <Canvas
         project={alone}
         netOf={onlyPin}
@@ -483,6 +561,7 @@ function Enlarged({ part, project, visuals, dark, onPropChange, onAction }: {
         fitKey={1}
         dark={dark}
         operate
+        still
       />
     </div>
   );

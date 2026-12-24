@@ -573,7 +573,7 @@ main.schematic-on .notice { top: 44px; }
 .chat { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); min-height: 0; }
 .bubble { max-width: 70%; padding: 4px 10px; border-radius: 12px; font: 13px/1.35 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-all; }
 .bubble.mcu { align-self: flex-start; background: var(--panel); border: 1px solid var(--border); }
-.bubble.phone { align-self: flex-end; background: var(--accent); color: #fff; }
+.bubble.phone { height: auto; align-self: flex-end; background: var(--accent); color: #fff; }
 .bubble.system { align-self: center; max-width: 90%; font: 12px sans-serif; color: var(--muted); }
 .bubble.garbled { border-color: #f59e0b; color: #b45309; }
 .phone form { display: flex; gap: 6px; }

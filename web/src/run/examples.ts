@@ -19,6 +19,10 @@ export interface Example {
   level?: number;
   ko?: ExampleText;
   en?: ExampleText;
+  /** Indexes in `tryIt` that only the PC screen can do. */
+  pcOnly?: number[];
+  /** false: the firmware never reads the board's button B1. */
+  b1?: boolean;
   /** A project file with the wiring this firmware expects. */
   project?: string;
   /** M33: the code tab can start from it (its main.c under examples/src/). */
@@ -43,6 +47,9 @@ export const CATEGORY_LABEL: Record<string, string> = {
 
 /** The example's texts in this page's language. */
 export const exampleText = (ex: Example): ExampleText => ex[lang()] ?? { title: ex.name, summary: ex.description, tryIt: [] };
+
+/** Everything the example suggests needs the PC screen. */
+export const forPc = (ex: Example): boolean => !!ex.pcOnly?.length && ex.pcOnly.length === exampleText(ex).tryIt.length;
 
 /** Does every word of `query` occur in the example's texts (either language) or name? */
 export function matchesExample(ex: Example, query: string): boolean {

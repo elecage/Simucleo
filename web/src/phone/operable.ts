@@ -12,18 +12,21 @@ export const enlargeable = (p: PlacedPart, defs: Record<string, Pick<PartDef, "c
 export interface Operable {
   buttons: PlacedPart[];
   panels: PlacedPart[];
-  /** Displays: too small to read in the whole circuit. */
+  /** Displays, servos and motors: too small to see in the whole circuit. */
   screens: PlacedPart[];
 }
 
-export function operable(parts: PlacedPart[], defs: Record<string, Pick<PartDef, "controls" | "pressable" | "category">>): Operable {
+export function operable(parts: PlacedPart[], defs: Record<string, Pick<PartDef, "controls" | "pressable" | "category" | "ranges">>): Operable {
   const out: Operable = { buttons: [], panels: [], screens: [] };
   for (const p of parts) {
     const def = defs[p.kind];
     if (def?.pressable === "button") out.buttons.push(p);
-    else if (def?.pressable || (def?.controls && Object.keys(def.controls).length)) out.panels.push(p);
-    else if (def?.category === "display") out.screens.push(p);
+    else if (def?.pressable || (def?.controls && Object.keys(def.controls).length) || def?.ranges) out.panels.push(p);
+    else if (def?.category === "display" || def?.category === "actuator") out.screens.push(p);
   }
+  // What shows text first.
+  const text = (p: PlacedPart) => (defs[p.kind].category === "display" ? 0 : 1);
+  out.screens.sort((a, b) => text(a) - text(b));
   return out;
 }
 

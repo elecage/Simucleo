@@ -171,3 +171,67 @@ test("the HC-05's chat is a tab; a share link opens after asking; the PC screen 
   await page.goto("/?view=phone");
   await expect(page.locator(".gallery-card").first()).toBeVisible();
 });
+
+test("the enlarged part stays put, a near miss works the control, and exact values have sliders", async ({ page }) => {
+  await open(page, "app-gas-alarm");
+  const cdp = await page.context().newCDPSession(page);
+  const knob = enlarged(page).locator(".bar-knob");
+  const value = () => enlarged(page).locator("[data-value]").getAttribute("data-value").then(Number);
+  const at = await centre(knob);
+  // Beside the slider's row: the same as on it.
+  const row = (await enlarged(page).locator("[data-drag]").boundingBox())!;
+  const y = row.y + row.height + 8;
+  await touch(cdp, "touchStart", [{ x: at.x, y }]);
+  await touch(cdp, "touchMove", [{ x: at.x + 40, y }]);
+  await touch(cdp, "touchEnd", []);
+  await expect.poll(value).toBeGreaterThan(500);
+  // Far from it: nothing moves.
+  const before = await enlarged(page).locator("svg.canvas").getAttribute("viewBox");
+  const set = await value();
+  await touch(cdp, "touchStart", [{ x: at.x, y: row.y + 110 }]);
+  await touch(cdp, "touchMove", [{ x: at.x + 80, y: row.y + 110 }]);
+  await touch(cdp, "touchEnd", []);
+  expect(await enlarged(page).locator("svg.canvas").getAttribute("viewBox")).toBe(before);
+  expect(await value()).toBe(set);
+
+  // A part with no control of its own still has its values.
+  await page.goto("/#ex=hal-bmp280");
+  await expect(bench(page)).toContainText("기압");
+  await expect(page.locator(".ranges input").first()).toBeVisible();
+});
+
+test("what needs the PC screen says so; the bootloader's files can be sent; an unread B1 is left out", async ({ page }) => {
+  await open(page, "hal-blinky");
+  await page.getByTestId("tip").tap();
+  await expect(page.getByTestId("tip")).toContainText("PC 화면에서");
+  await expect(page.getByRole("button", { name: /^B1/ })).toBeVisible();
+  await open(page, "app-remote-fan");
+  await expect(enlarged(page)).toBeVisible();
+  await expect(page.getByRole("button", { name: /^B1/ })).toHaveCount(0);
+  await open(page, "hal-bootloader");
+  await page.getByRole("button", { name: "콘솔", exact: true }).tap();
+  await expect(page.locator(".bench-body select option").nth(1)).toBeAttached();
+});
+
+for (const [name, size] of [["small", { width: 320, height: 568 }], ["sideways", { width: 839, height: 412 }]] as const) {
+  test(`${name}: the remote's keys fit a finger, and the text field stays above the keyboard`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await open(page, "app-remote-fan");
+    const key = enlarged(page).locator('[data-key="3"]');
+    await key.scrollIntoViewIfNeeded();
+    expect((await key.boundingBox())!.width).toBeGreaterThan(25);
+    await key.tap();
+    await page.getByRole("button", { name: "콘솔", exact: true }).tap();
+    await expect(page.getByTestId("console-output")).toContainText("speed 3");
+    // The keyboard takes a good half of the height.
+    const input = page.getByRole("textbox", { name: "콘솔 입력" });
+    await input.focus();
+    await page.setViewportSize({ width: size.width, height: Math.round(size.height * 0.5) });
+    await expect(async () => {
+      const b = (await input.boundingBox())!;
+      expect(b.x + b.width).toBeLessThanOrEqual(size.width);
+      expect(b.y + b.height).toBeLessThanOrEqual(size.height * 0.5);
+      expect((await page.getByTestId("console-output").boundingBox())!.height).toBeGreaterThan(40);
+    }).toPass({ timeout: 3000 });
+  });
+}

@@ -30,7 +30,7 @@ export const APPS = {
     ["가스 누출 경보와 환풍", "가스가 조금 새면 환풍기를 돌리고, 위험하면 경보를 울립니다.", "가스 센서의 손잡이를 천천히 올려 두 단계를 확인하세요.", "5V 센서의 출력을 저항 두 개로 3.3V로 낮추는 회로를 살펴보세요."],
     ["Gas alarm with ventilation", "A small leak starts the fan; a dangerous one sounds the alarm.", "Raise the gas sensor's handle slowly to see both stages.", "Look at how two resistors bring the 5V sensor's output down to 3.3V."]),
   "app-fire-alarm": e("home", 2,
-    ["화재 감지기", "불꽃과 온도를 함께 보고 판단해 잘못된 경보를 줄입니다.", "불꽃을 잠깐 올렸다 내리면 조용하고, 3초 넘게 두면 울립니다.", "온도 센서를 골라 속성에서 50도 넘게 올린 뒤 불꽃을 켜면 바로 울립니다."],
+    ["화재 감지기", "불꽃과 온도를 함께 보고 판단해 잘못된 경보를 줄입니다.", "불꽃을 잠깐 올렸다 내리면 조용하고, 3초 넘게 두면 울립니다.", "온도 센서를 골라 값을 50도 넘게 올린 뒤 불꽃을 켜면 바로 울립니다."],
     ["Fire detector", "Judges by flame and heat together, for fewer false alarms.", "Raise the flame for a moment: no alarm. For over 3 s: it sounds.", "Select the temperature sensor, set it above 50 °C and raise the flame: it sounds at once."]),
   "app-leak-guard": e("home", 2,
     ["누수 차단기", "세탁기 밑이 젖으면 수도 밸브를 잠그고 알립니다.", "물 센서의 손잡이를 올려 누수를 만드세요.", "물을 닦고(0%) 버튼을 눌러 밸브를 다시 여세요."],

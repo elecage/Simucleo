@@ -21,5 +21,8 @@ export const PHONE: Record<string, string> = {
   "아래 창 펴기": "Open the panel",
   "아래 창 접기": "Fold the panel",
   "보드의 파란 버튼": "The board's blue button",
+  "PC 화면 권장": "best on the PC screen",
+  "PC 화면에서": "PC screen",
+  "값을 정확히 맞추기": "Set exact values",
   "조작할 부품": "Part to operate",
 };

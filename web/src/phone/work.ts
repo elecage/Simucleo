@@ -9,6 +9,8 @@ export interface Work {
   /** A project file (without the wires asked for in a lesson). */
   project: string;
   picks: Picks;
+  /** A lesson wired by hand: the project has every wire. */
+  free?: boolean;
   /** Firmware built from the project's code. */
   elf?: Uint8Array;
   /** The lesson it belongs to, as it was then (`lessonFingerprint`). */

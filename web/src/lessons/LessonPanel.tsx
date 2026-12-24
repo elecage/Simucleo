@@ -345,6 +345,8 @@ export function LessonPanel({
     // simulated time, so a press never starts and ends in one frame (which
     // would give the firmware no time to see it) at a faster setting.
     runner.setSpeedCap(1);
+    // Nobody is there to continue from a breakpoint left behind.
+    runner.holdBreaks(true);
     let finished = false;
     /** Let go of whatever grading still holds and stop the run. */
     const stop = () => {
@@ -353,6 +355,7 @@ export function LessonPanel({
       cancelGrade.current = null;
       runner.pause();
       runner.setSpeedCap(Infinity);
+      runner.holdBreaks(false);
       runner.setProbes([], "lesson");
       for (const st of stimuli) {
         if ("press" in st.s && st.done && !st.released) {

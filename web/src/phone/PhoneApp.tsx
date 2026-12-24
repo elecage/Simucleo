@@ -8,8 +8,9 @@ import { Canvas } from "../editor/Canvas";
 import { defaultProject, pinKey, toCircuit, type PinRef, type PlacedPart, type Project } from "../editor/model";
 import { projectNets } from "../editor/nets";
 import { download, fromBase64, idbGet, parse, serialize, type Loaded } from "../editor/project";
-import { PROP_LABEL, propApplies, PropField } from "../editor/PropField";
+import { useCircuitHistory } from "../editor/history";
 import { CODE_ELF, lessonStarter, type CodeProject } from "../code/project";
+import { useCodeSources } from "../code/sources";
 import { t } from "../i18n";
 import { LangSelect } from "../i18n/LangSelect";
 import { LESSONS } from "../lessons";
@@ -24,6 +25,7 @@ import { PwaStatus, startPwa, UpdateBanner } from "../PwaUi";
 import { ExampleGallery } from "../run/ExampleGallery";
 import { exampleText, type Example } from "../run/examples";
 import { useExamples } from "../run/RunControls";
+import { defaultScope, type ScopeSettings } from "../run/scopeSettings";
 import { XmodemSend, type SendFile, type UploadedFile } from "../run/XmodemSend";
 import { Console, Phone as BtPhone } from "../run/Terminals";
 import { decodeShare, findFragment, type Received } from "../share/link";
@@ -35,14 +37,18 @@ import { formatRatio } from "../sim/perf";
 import { usePerf } from "../sim/perfStore";
 import { useRunner, type Runner } from "../sim/useRunner";
 import { LessonList } from "./LessonList";
-import { BOARD_PINS, lessonAsks } from "./lessons";
+import { BOARD_PINS, lessonAsks, pinName } from "./lessons";
 import { enlargeable, operable, touchHints } from "./operable";
+import { Settings } from "./Settings";
 import { switchView } from "./view";
+import { useWiring, WiringPanel } from "./WiringPanel";
 import { WirePicker } from "./WirePicker";
 import { withPicks, without, type Ask, type Picks } from "./wires";
 import { dropWork, loadWork, saveWork } from "./work";
 
 const CodePanel = lazy(() => import("../code/CodePanel"));
+const Waveform = lazy(() => import("../run/kept").then((m) => ({ default: m.KeptWaveform })));
+const SourceView = lazy(() => import("../run/kept").then((m) => ({ default: m.KeptSource })));
 
 /** Smallest key or handle of an enlarged part (px); a touch between two goes to the nearer. */
 const KEY_PX = 30;
@@ -74,6 +80,8 @@ interface Opened {
   lesson?: Lesson;
   asks: Ask[];
   picks: Picks;
+  /** A lesson wired by hand: `project` has all its wires and none is asked for. */
+  free: boolean;
   /** The code tab: the firmware is an example's, or the project has code. */
   code: boolean;
   /** No firmware until the code is built. */
@@ -93,6 +101,7 @@ interface OpenOptions {
   lesson?: Lesson;
   asks?: Ask[];
   picks?: Picks;
+  free?: boolean;
   /** Firmware built from the project's code. */
   elf?: Uint8Array;
   saveAs?: string;
@@ -121,6 +130,7 @@ export function PhoneApp() {
     if (!o?.saveAs || !o.edited) return;
     void saveWork(o.saveAs, o.project, {
       picks: o.picks,
+      ...(o.free ? { free: true } : {}),
       ...(firmware === CODE_ELF && bytes && o.project.code?.built ? { elf: bytes } : {}),
       ...(o.lesson ? { def: lessonFingerprint(o.lesson) } : {}),
     });
@@ -136,7 +146,7 @@ export function PhoneApp() {
   }, [keep]);
 
   const open = useCallback(
-    async (l: Loaded, title: string, { ex, lesson, asks = [], picks = {}, elf, saveAs, guest = false, restored = false }: OpenOptions = {}) => {
+    async (l: Loaded, title: string, { ex, lesson, asks = [], picks = {}, free = false, elf, saveAs, guest = false, restored = false }: OpenOptions = {}) => {
       const mine = ++gen.current;
       keep();
       // The last program goes out now: it must not run on this circuit while its own is on the way.
@@ -155,6 +165,7 @@ export function PhoneApp() {
         lesson,
         asks,
         picks,
+        free,
         code: !!l.project.code || !!l.firmware?.example,
         unbuilt: !elf && !l.firmware,
         saveAs,
@@ -265,7 +276,7 @@ export function PhoneApp() {
         // Kept for the lesson as it was then: a changed one starts afresh.
         if (work && work.def === lessonFingerprint(lesson)) {
           const w = parse(work.project);
-          void open({ ...l, project: w.project }, lesson.title, { ...opts, picks: work.picks, elf: w.project.code?.built ? work.elf : undefined, restored: true });
+          void open({ ...l, project: w.project }, lesson.title, { ...opts, ...(work.free ? { asks: [], free: true } : { picks: work.picks }), elf: w.project.code?.built ? work.elf : undefined, restored: true });
         } else void open(l, lesson.title, opts);
       } catch {
         if (mine !== gen.current) return;
@@ -415,6 +426,7 @@ export function PhoneApp() {
           // Only this one's: a control let go as the screen closes must not write to the next.
           setProject={(f, edit) => setOpened((o) => (o?.id === opened.id ? { ...o, project: f(o.project), edited: o.edited || !!edit } : o))}
           setPicks={(f) => setOpened((o) => (o?.id === opened.id ? { ...o, picks: f(o.picks), edited: true } : o))}
+          onFree={() => setOpened((o) => (o?.id === opened.id ? { ...o, project: { ...o.project, wires: project.wires }, asks: [], picks: {}, free: true, edited: true } : o))}
           onAgain={again}
           onOwn={() => {
             if (opened.lesson) location.hash = `lesson=${opened.lesson.id}`;
@@ -475,7 +487,7 @@ function Offline() {
 }
 
 const LIST_KEY = "phone.list";
-type Tab = "lesson" | "wires" | "operate" | "console" | "code" | `bt:${string}`;
+type Tab = "lesson" | "wires" | "edit" | "operate" | "console" | "code" | "wave" | "debug" | `bt:${string}`;
 
 interface BenchProps {
   runner: Runner;
@@ -487,6 +499,8 @@ interface BenchProps {
   /** `edit`: the student's own work, to be kept. */
   setProject: (f: (p: Project) => Project, edit?: boolean) => void;
   setPicks: (f: (p: Picks) => Picks) => void;
+  /** From choosing pins for the wires asked for to wiring by hand. */
+  onFree: () => void;
   /** Drop the kept work and open it as it was at first. */
   onAgain: () => Promise<void>;
   /** From a received circuit of a lesson to the student's own. */
@@ -495,11 +509,11 @@ interface BenchProps {
 }
 
 /** An open circuit: the whole of it on top, what to operate below (beside it when held sideways). */
-function Bench({ runner, opened, project, examples, error, setProject, setPicks, onAgain, onOwn, onBack }: BenchProps) {
+function Bench({ runner, opened, project, examples, error, setProject, setPicks, onFree, onAgain, onOwn, onBack }: BenchProps) {
   const { tryIt, lesson, asks, picks } = opened;
   const [tab, setTab] = useState<Tab>(lesson ? "lesson" : opened.unbuilt && opened.code ? "code" : "operate");
   /** Loaded when first looked at, then kept: a build and the cursor survive another tab. */
-  const [coded, setCoded] = useState(tab === "code");
+  const [seen, setSeen] = useState<ReadonlySet<Tab>>(() => new Set([tab]));
   const [typing, setTyping] = useState(false);
   const [wire, setWire] = useState<string | null>(() => asks.find((a) => !picks[a.wire.id])?.wire.id ?? null);
   const [said, setSaid] = useState(false);
@@ -527,6 +541,17 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
   const onCode = useCallback((code: CodeProject | undefined, untouched?: boolean) => setProjectRef.current((p) => ({ ...p, code }), !untouched), []);
   const setProjectRef = useRef(setProject);
   setProjectRef.current = setProject;
+  const editProject = useCallback((f: (p: Project) => Project) => setProjectRef.current(f, true), []);
+  const onScope = useCallback((scope: ScopeSettings) => setProjectRef.current((p) => ({ ...p, scope })), []);
+  const { clearHistory, ...history } = useCircuitHistory(opened.project, editProject);
+  const wiring = useWiring(project, editProject);
+  const editing = tab === "edit" && !folded;
+  const { codeSources } = useCodeSources(project.code, runner.firmwareBytes);
+  const wiredKey = project.wires.flatMap((w) => [w.a, w.b]).map((e) => (e.part === board?.id && nucleoSignal(e.pin)) || "").join();
+  const scopePhone = useMemo(() => ({ wired: wiredKey.split(",").filter(Boolean) }), [wiredKey]);
+  // What the view starts from; it keeps its settings itself from then on.
+  const scopeStart = useMemo(() => project.scope ?? wiredScope(scopePhone.wired), [seen.has("wave")]); // eslint-disable-line react-hooks/exhaustive-deps
+  const scopeParts = useMemo(() => project.parts.map(({ id, kind }) => ({ id, kind })), [project.parts.map((p) => p.id).join()]); // eslint-disable-line react-hooks/exhaustive-deps
   // The lesson's checks look at the nets (only for a lesson: it is work for every turn of a knob).
   const netlist = useMemo(
     () => ({ nets: lesson ? projectNets({ parts: project.parts, wires: project.wires }).map((pins) => ({ pins })) : [] }),
@@ -542,7 +567,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
   const show = (id: Tab) => {
     setTab(id);
     setFolded(false);
-    if (id === "code") setCoded(true);
+    setSeen((s) => (s.has(id) ? s : new Set([...s, id])));
   };
 
   const hold = (id: string, target: string) => (down: boolean) => {
@@ -576,6 +601,16 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
   const f = runner.frame;
   const loaded = runner.firmware !== null;
   const alerts = [error, f?.stopped && `${t("펌웨어가 멈췄습니다.")} ${f.stopped}`, ...opened.notes, ...(f?.circuitWarnings ?? [])].filter(Boolean) as string[];
+  // The keyboard has come up: keep what is typed in sight.
+  useEffect(() => {
+    const show = () => {
+      const input = document.activeElement;
+      if (input instanceof HTMLInputElement && input.closest(".bench-panel")) requestAnimationFrame(() => input.scrollIntoView({ block: "nearest" }));
+    };
+    window.visualViewport?.addEventListener("resize", show);
+    return () => window.visualViewport?.removeEventListener("resize", show);
+  }, []);
+  const stoppedAt = !running && tab !== "debug" && /^(breakpoint|watchpoint)/.test(runner.pauseEvent.reason);
   const phones = Object.keys(runner.bluetooth).sort();
   const btPart = tab.startsWith("bt:") ? tab.slice(3) : null;
   const left = asks.filter((a) => !picks[a.wire.id]).length;
@@ -586,15 +621,18 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
   );
   const tabs: [Tab, string][] = [
     ...(lesson ? [["lesson", t("실습")] as [Tab, string]] : []),
-    ...(asks.length ? [["wires", left ? t("선 꽂기 {n}", { n: left }) : t("선 꽂기")] as [Tab, string]] : []),
+    ...(asks.length ? [["wires", left ? t("선 꽂기 {n}", { n: left }) : t("선 꽂기")] as [Tab, string]] : opened.lesson ? [["edit", t("배선")] as [Tab, string]] : []),
     ["operate", t("조작")],
     ["console", t("콘솔")],
     ...phones.map((id): [Tab, string] => [`bt:${id}`, phones.length > 1 ? t("블루투스 {id}", { id }) : t("블루투스")]),
     ...(opened.code ? [["code", t("코드")] as [Tab, string]] : []),
+    ...(lesson ? [] : [["edit", t("배선")] as [Tab, string]]),
+    ["wave", t("파형")],
+    ["debug", t("디버그")],
   ];
 
   return (
-    <div className={`bench${typing && tab === "code" && !folded ? " typing" : ""}${folded ? " folded" : tab === "operate" && !panels.length ? " short" : ""}`} data-testid="bench">
+    <div className={`bench${typing && tab === "code" && !folded ? " typing" : ""}${folded ? " folded" : tab === "operate" && !panels.length ? " short" : tab === "wave" || tab === "debug" ? " tall" : tab === "edit" ? " editing" : ""}`} data-testid="bench">
       <header>
         <button className="icon" onClick={onBack} aria-label={t("예제 목록으로")}>‹</button>
         <b className="bench-title">{opened.title}</b>
@@ -610,7 +648,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
           project={project}
           netOf={onlyPin}
           marks={wireMark}
-          selected={tab === "wires" ? (wire && picks[wire] ? wire : null) : held ?? (tab === "operate" && !folded ? (panel?.id ?? null) : null)}
+          selected={editing ? wiring.edit.sel : tab === "wires" ? (wire && picks[wire] ? wire : null) : held ?? (tab === "operate" && !folded ? (panel?.id ?? null) : null)}
           onSelect={(id) => {
             const part = project.parts.find((p) => p.id === id);
             if (!part || !enlargeable(part, PART_BY_KIND) || buttons.includes(part)) return;
@@ -618,7 +656,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
             setTab("operate");
             swallowClick();
           }}
-          onMovePart={noop}
+          onMovePart={wiring.moveTo}
           onAddWire={noop}
           onPropChange={onPropChange}
           onPartAction={onAction}
@@ -626,6 +664,10 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
           fitKey={fitKey}
           dark={dark}
           operate
+          onTap={editing ? wiring.onTap : undefined}
+          aim={editing ? wiring.edit : undefined}
+          onViewCenter={(p) => (wiring.center.current = p)}
+          reveal={wiring.reveal}
         />
         <span className="bench-status" data-testid="bench-status">
           {!loaded && opened.unbuilt
@@ -638,10 +680,10 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
         </span>
         <div className="bench-tools">
           <button className="icon" onClick={() => setFitKey((k) => k + 1)} aria-label={t("회로 전체 보기")}>⤢</button>
-          <button className="icon" onClick={() => setDark(!dark)} aria-pressed={dark} aria-label={dark ? t("불 켜기") : t("불 끄기")}>
+          {tab !== "edit" && <button className="icon" onClick={() => setDark(!dark)} aria-pressed={dark} aria-label={dark ? t("불 켜기") : t("불 끄기")}>
             {dark ? "💡" : "🌙"}
-          </button>
-          <button
+          </button>}
+          {tab !== "edit" && <button
             className="icon"
             onClick={() => {
               unlockAudio();
@@ -651,7 +693,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
             aria-label={sound ? t("소리 끄기") : t("소리 켜기")}
           >
             {sound ? "🔊" : "🔇"}
-          </button>
+          </button>}
         </div>
         {alerts.length > 0 && (
           <div className="bench-alerts" role="alert">
@@ -660,7 +702,18 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
         )}
       </div>
 
-      <section className="bench-panel">
+      <section
+        className="bench-panel"
+        // A button pressed while the keyboard is up: were the input to lose the
+        // focus first, the circuit would come back and push the button from under the finger.
+        onMouseDown={(e) => {
+          if (pressedWhileTyping(e.target)) e.preventDefault();
+        }}
+        onClickCapture={(e) => {
+          const input = pressedWhileTyping(e.target);
+          if (input && !(e.target as Element).closest(".watch-add")) input.blur();
+        }}
+      >
         <nav className="bench-tabs">
           <div className="tab-row">
           {tabs.map(([id, label]) => (
@@ -717,15 +770,35 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
             />
           </div>
         )}
-        {coded && (
+        {stoppedAt && !folded && (
+          <p className="bench-restored" data-testid="stopped-at">
+            {t("중단점에서 멈췄습니다.")} <button onClick={() => show("debug")}>{t("디버그 보기")}</button>
+          </p>
+        )}
+        {seen.has("wave") && (
+          <div className="bench-code bench-scope" hidden={folded || tab !== "wave"}>
+            <Suspense fallback={<p className="hint">{t("불러오는 중…")}</p>}>
+              <Waveform runner={runner} active={tab === "wave" && !folded} parts={scopeParts} settings={scopeStart} onSettings={onScope} phone={scopePhone} />
+            </Suspense>
+          </div>
+        )}
+        {seen.has("debug") && (
+          <div className="bench-code bench-debug" hidden={folded || tab !== "debug"}>
+            <Suspense fallback={<p className="hint">{t("불러오는 중…")}</p>}>
+              <SourceView runner={runner} built={codeSources} active={tab === "debug" && !folded} phone />
+            </Suspense>
+          </div>
+        )}
+        {seen.has("code") && (
           <div className="bench-code" hidden={folded || tab !== "code"}>
             <Suspense fallback={<p className="hint">{t("불러오는 중…")}</p>}>
               <CodePanel runner={runner} code={project.code} onCode={onCode} examples={examples} codeSeq={0} visible={tab === "code"} phone={{ onTyping: setTyping }} />
             </Suspense>
           </div>
         )}
-        {!folded && tab !== "lesson" && tab !== "code" && (
+        {!folded && !["lesson", "code", "wave", "debug"].includes(tab) && (
           <div className="bench-body">
+            {tab === "edit" && <WiringPanel wiring={wiring} project={project} setProject={editProject} onSetting={setPartProp} history={history} />}
             {tab === "wires" && lesson && (
               <WirePicker
                 lesson={lesson}
@@ -737,6 +810,11 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
                 onActive={setWire}
                 onPick={(id, signal) => setPicks(({ [id]: _, ...rest }) => (signal ? { ...rest, [id]: signal } : rest))}
                 onDone={() => show("lesson")}
+                onFree={() => {
+                  clearHistory();
+                  onFree();
+                  show("edit");
+                }}
               />
             )}
             {tab === "operate" && (
@@ -793,24 +871,6 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
   );
 }
 
-/** What of a part is set once rather than operated: a resistor's value, an LED's colour. */
-function Settings({ part, onChange }: { part: PlacedPart; onChange: (id: string, key: string, value: string) => void }) {
-  const def = PART_BY_KIND[part.kind];
-  const names = Object.keys(part.props).filter(
-    (k) => !def.ranges?.[k] && propApplies(k, part.props) && (k === "ohms" || def.propOptions?.[k] || (PROP_LABEL[k] && typeof part.props[k] === "string")),
-  );
-  if (!names.length) return null;
-  return (
-    <details className="ranges settings" open={!operates(part) || undefined}>
-      <summary>{t("부품 값 바꾸기")}</summary>
-      {names.map((k) => (
-        <PropField key={k} name={k} value={part.props[k]} props={part.props} options={def.propOptions?.[k]} onChange={(v) => onChange(part.id, k, v)} />
-      ))}
-    </details>
-  );
-}
-const operates = (p: PlacedPart) => p.kind !== "resistor" && p.kind !== "led-5mm";
-
 /**
  * The tap that opened a panel ends in a click, sent to whatever is under the
  * finger by then: a control of the panel that has just appeared there.
@@ -828,6 +888,20 @@ function swallowClick() {
 function partLabel(p: PlacedPart, all: PlacedPart[]): string {
   const name = PART_BY_KIND[p.kind].name;
   return all.filter((q) => q.kind === p.kind).length > 1 ? `${name} · ${p.id}` : name;
+}
+
+/** The input being typed in, when a button of the panel is pressed. (The code tab sees to its own.) */
+function pressedWhileTyping(target: EventTarget): HTMLInputElement | null {
+  const input = document.activeElement;
+  const button = target instanceof Element && target.closest("button, summary");
+  return button && !button.closest(".phone-code") && input instanceof HTMLInputElement && input.closest(".bench-panel") ? input : null;
+}
+
+/** The first look at the waveforms: the digital pins that are wired. */
+function wiredScope(wired: string[]): ScopeSettings {
+  const d = defaultScope();
+  const pins = [...new Set(wired)].filter((p) => /^P[A-H]\d/.test(p) && !/^A\d$/.test(pinName(p))).slice(0, 3);
+  return pins.length ? { ...d, pins, trigger: { ...d.trigger, source: pins[0] } } : d;
 }
 
 /** What to try, one at a time. */

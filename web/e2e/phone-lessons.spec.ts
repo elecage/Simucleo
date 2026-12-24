@@ -17,8 +17,8 @@ const fits = async (page: Page) => expect(await page.evaluate(() => document.doc
 test("a lesson: its wires are plugged in, a wrong pin is explained, and it is graded and kept", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "실습", exact: true }).tap();
-  // What needs the oscilloscope or the debugger is listed, not opened.
-  await expect(page.locator("[data-lesson=debugger]")).toBeDisabled();
+  // Every lesson can be opened.
+  await expect(page.locator("[data-lesson]:disabled")).toHaveCount(0);
   await page.locator("[data-lesson=led-on]").tap();
   await expect(bench(page)).toContainText("LED 켜기");
   await expect(status(page)).toContainText("×");

@@ -49,10 +49,29 @@ interface Props {
    * just beside a control or key works the nearest one.
    */
   still?: boolean;
+  /**
+   * With `operate`, editing by finger: controls rest, a tap reports what is
+   * under it and the selected part follows the finger.
+   */
+  onTap?: (hit: Tap) => void;
+  /** The pin looked at and the one a wire is being drawn from, with a line between them. The view follows `at`. */
+  aim?: Aim;
+}
+
+/** What a tap found: the nearest pin, wire and part within a finger's reach. */
+export interface Tap {
+  pin: PinRef | null;
+  wire: string | null;
+  part: string | null;
+}
+export interface Aim {
+  at: PinRef | null;
+  from: PinRef | null;
 }
 
 type Drag =
-  | { kind: "part"; id: string; dx: number; dy: number }
+  /** `tap`: by finger, where it went down until it has clearly moved (it may be a tap). */
+  | { kind: "part"; id: string; dx: number; dy: number; tap?: { x: number; y: number } }
   /** `tap`: the part it started on, selected if the finger does not move (operate mode). */
   | { kind: "pan"; sx: number; sy: number; vx: number; vy: number; tap?: string }
   | { kind: "wire"; sx: number; sy: number; moved: boolean }
@@ -102,6 +121,13 @@ const DRAG_START = 4;
 const FINGER = 16;
 /** How long such a tap holds a key down (ms): firmware debounces and scans. */
 const TAP_MS = 150;
+/** Editing by finger: how far (px) from the finger a pin or wire is meant … */
+const TAP_PIN = 26;
+const TAP_WIRE = 16;
+/** … the zoom a tap goes to first when holes are closer together than `TAP_PITCH` px, and the room (px) kept around the aimed pin. */
+const TAP_SCALE = 2.4;
+const TAP_PITCH = 16;
+const AIM_ROOM = 36;
 
 /** A wide circuit on a phone needs less than MIN_SCALE to fit. */
 const MIN_SCALE_PHONE = 0.1;
@@ -227,6 +253,8 @@ export function Canvas({
   dark = false,
   operate = false,
   still = false,
+  onTap,
+  aim,
 }: Props) {
   countRender("canvas");
   const lite = usePerfLite();
@@ -513,6 +541,23 @@ export function Canvas({
     if (reveal) revealRef.current(reveal.id);
   }, [reveal]);
 
+  // Editing by finger: the aimed pin stays in view, large enough to be told from its neighbours.
+  const aimed = aim?.at ? pinKey(aim.at) : null;
+  useEffect(() => {
+    const el = svgRef.current;
+    const at = aim?.at && absPin(aim.at);
+    if (!el || !at) return;
+    viewMoved.current = true;
+    setView((v) => {
+      const scale = v.scale * PITCH < TAP_PITCH ? TAP_SCALE : v.scale;
+      const [w, h] = [el.clientWidth, el.clientHeight];
+      const [px, py] = [(at.x - v.x) * scale, (at.y - v.y) * scale];
+      if (scale === v.scale && px > AIM_ROOM && px < w - AIM_ROOM && py > AIM_ROOM && py < h - AIM_ROOM) return v;
+      return { scale, x: at.x - w / scale / 2, y: at.y - h / scale / 2 };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aimed]);
+
   // Wheel / trackpad pinch: smooth zoom around the pointer. A native listener
   // so the page itself does not scroll or zoom.
   useEffect(() => {
@@ -558,9 +603,9 @@ export function Canvas({
   };
 
   /** The pin nearest to `p` (canvas units) within the snap distance. */
-  const nearestPin = (p: Point): PinRef | null => {
+  const nearestPin = (p: Point, within = SNAP): PinRef | null => {
     let best: PinRef | null = null;
-    let bestD = SNAP;
+    let bestD = within;
     for (const part of project.parts) {
       for (const pin of PART_BY_KIND[part.kind]?.pins ?? []) {
         const d = Math.hypot((part.x + pin.x) * PITCH - p.x, (part.y + pin.y) * PITCH - p.y);
@@ -571,6 +616,38 @@ export function Canvas({
       }
     }
     return best;
+  };
+
+  /** What a finger's tap means; far out, it first zooms in there. */
+  const tapAt = (e: { clientX: number; clientY: number }) => {
+    const p = toCanvas(e);
+    let scale = view.scale;
+    if (scale * PITCH < TAP_PITCH) {
+      scale = TAP_SCALE;
+      const r = svgRef.current!.getBoundingClientRect();
+      viewMoved.current = true;
+      setView({ scale, x: p.x - r.width / scale / 2, y: p.y - r.height / scale / 2 });
+    }
+    let wire: string | null = null;
+    let wireD = TAP_WIRE / view.scale;
+    for (const path of svgRef.current!.querySelectorAll<SVGPathElement>("path[data-wire]")) {
+      const len = path.getTotalLength();
+      for (let at = 0; at <= len; at += 4) {
+        const q = path.getPointAtLength(at);
+        const d = Math.hypot(q.x - p.x, q.y - p.y);
+        if (d < wireD) [wire, wireD] = [path.getAttribute("data-wire"), d];
+      }
+    }
+    // The smallest part there: a resistor before the breadboard under it.
+    const m = 6 / view.scale;
+    const size = (q: PartInstance) => PART_BY_KIND[q.kind].w * PART_BY_KIND[q.kind].h;
+    const [part] = project.parts
+      .filter((q) => {
+        const def = PART_BY_KIND[q.kind];
+        return def && p.x >= q.x * PITCH - m && p.x <= (q.x + def.w) * PITCH + m && p.y >= q.y * PITCH - m && p.y <= (q.y + def.h) * PITCH + m;
+      })
+      .sort((a, b) => Number(isBase(a.kind)) - Number(isBase(b.kind)) || size(a) - size(b));
+    onTap?.({ pin: nearestPin(p, TAP_PIN / scale), wire, part: part?.id ?? null });
   };
 
   // ------------------------------------------------------------ wiring
@@ -690,7 +767,12 @@ export function Canvas({
       const other = w && (drag.end === "a" ? w.b : w.a);
       if (w && target && other && pinKey(target) !== pinKey(other)) onMoveWireEnd?.(w.id, drag.end, target);
     }
-    if (drag?.kind === "pan" && drag.tap && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) <= HOLD_SLOP * 2) onSelect(drag.tap);
+    if (drag?.kind === "pan" && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) <= HOLD_SLOP * 2) {
+      if (onTap) {
+        if (e.type === "pointerup") tapAt(e);
+      } else if (drag.tap) onSelect(drag.tap);
+    }
+    if (drag?.kind === "part" && drag.tap && e.type === "pointerup") tapAt(e);
     if (drag?.kind === "wire" && drag.moved && pending) {
       // Drag-to-wire: released over (or near) a pin.
       const target = nearestPin(toCanvas(e));
@@ -711,6 +793,10 @@ export function Canvas({
     const p = toCanvas(e);
     setMouse(p);
     if (drag?.kind === "part") {
+      if (drag.tap) {
+        if (Math.hypot(e.clientX - drag.tap.x, e.clientY - drag.tap.y) <= HOLD_SLOP * 2) return;
+        setDrag({ ...drag, tap: undefined });
+      }
       onMovePart(drag.id, Math.round(p.x / PITCH - drag.dx), Math.round(p.y / PITCH - drag.dy));
     } else if (drag?.kind === "pan") {
       viewMoved.current = true;
@@ -755,6 +841,8 @@ export function Canvas({
   const snapKey = snapTarget && pinKey(snapTarget);
   const previewEnd = (snapTarget && absPin(snapTarget)) ?? mouse;
   const selectedWire = project.wires.find((w) => w.id === selected);
+  const aimEnds = aim?.from && aim.at ? [absPin(aim.from), absPin(aim.at)] : [];
+  const aimLine = aimEnds[0] && aimEnds[1] ? [aimEnds[0], aimEnds[1]] : null;
 
   // The handlers the memoized bodies and pins call, always the latest.
   /** The control just operated: its hint stays away until the pointer has left it. */
@@ -808,6 +896,16 @@ export function Canvas({
         return;
       }
       const p = toCanvas(e);
+      if (onTap) {
+        startDrag(
+          e,
+          // (A finger on a breadboard means to look around: the arrows move it.)
+          part.id === selected && !isBase(part.kind)
+            ? { kind: "part", id: part.id, dx: p.x / PITCH - part.x, dy: p.y / PITCH - part.y, tap: { x: e.clientX, y: e.clientY } }
+            : { kind: "pan", sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y },
+        );
+        return;
+      }
       const hit = e.target as Element;
       const target = still && !hit.closest("[data-drag], [data-action]") ? (nearestControl(e) ?? hit) : hit;
       const name = target.closest("[data-drag]")?.getAttribute("data-drag");
@@ -912,6 +1010,8 @@ export function Canvas({
     special.set(part, list);
   };
   mark(pending && pinKey(pending.start), "pin pending");
+  mark(aim?.from && pinKey(aim.from), "pin from");
+  mark(aimed, "pin aimed");
   mark(snapKey, "pin snap");
   for (const k of highlighted) mark(k, "pin hot");
   for (const k of marks ?? []) mark(k, "pin marked");
@@ -1042,6 +1142,7 @@ export function Canvas({
             className="wire-preview"
           />
         )}
+        {aimLine && <path d={`M ${aimLine[0].x} ${aimLine[0].y} L ${aimLine[1].x} ${aimLine[1].y}`} className="wire-preview" />}
         {/* Pins of placed parts sit above wires so a wired pin can still be hovered or wired again. */}
         {renderPins(placed)}
         {/* Ends of the selected wire, above the pins: drag one to another pin. */}

@@ -5,6 +5,7 @@ import type { Project } from "../editor/model";
 import { t } from "../i18n";
 import type { Lesson } from "../lessons/types";
 import { wiringLabel } from "../lessons/wiring";
+import { ConfirmButton } from "./ConfirmButton";
 import { askLabels, BOARD_PINS, checkCount, failingChecks, nameOf, pinName } from "./lessons";
 import { pinChoices, type Ask, type Picks, type PinChoice } from "./wires";
 
@@ -21,9 +22,11 @@ interface Props {
   onActive: (wire: string | null) => void;
   onPick: (wire: string, signal: string | null) => void;
   onDone: () => void;
+  /** Wire by hand instead. */
+  onFree: () => void;
 }
 
-export function WirePicker({ lesson, asks, picks, base, project, active, onActive, onPick, onDone }: Props) {
+export function WirePicker({ lesson, asks, picks, base, project, active, onActive, onPick, onDone, onFree }: Props) {
   // Recomputed for wires and parts only, not while a knob is turned.
   const kinds = base.parts.map((p) => p.id).join();
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -111,6 +114,14 @@ export function WirePicker({ lesson, asks, picks, base, project, active, onActiv
           {failing.length > 2 && <button onClick={() => setAll(!all)}>{all ? t("접기") : t("모두 보기")}</button>}
         </div>
       )}
+      <div className="wires-free">
+        <ConfirmButton
+          label={t("직접 배선하기")}
+          question={t("핀 고르기 대신 회로에서 선을 직접 꽂고 부품도 바꿀까요? 지금까지 꽂은 선은 그대로 있습니다. 핀 고르기로 돌아오려면 실습을 처음부터 다시 열어야 합니다.")}
+          yes={t("직접 배선하기")}
+          onYes={onFree}
+        />
+      </div>
     </div>
   );
 }

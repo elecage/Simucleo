@@ -462,6 +462,16 @@ main.schematic-on .notice { top: 44px; }
 .var-edit { font: 12px ui-monospace, monospace; width: 9em; padding: 0 2px; }
 .edit-error { color: #b91c1c; margin: 4px 0; }
 .task-select { width: 100%; margin-bottom: 2px; font-size: 12px; }
+@media (prefers-color-scheme: dark) {
+  .source-code, .asm-view { background: #181b1f; border-color: var(--border); }
+  .src-line.here, .asm-row.here { background: #57490f; }
+  .src-line.code .gutter { color: #b6bec9; }
+  .asm-src { background: #232a3d; color: #aab4c3; }
+  .asm-addr, .var-type { color: #9aa4b2; }
+  .var-name { color: #8ab4ff; }
+  .var-value { color: var(--text); }
+  .watch-error, .edit-error { color: #ff9b9b; }
+}
 
 /* Schematic view (M12) */
 .view-board { width: 100%; height: 100%; }

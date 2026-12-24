@@ -5,7 +5,8 @@ import { DATA } from "./i18n/en/data";
 import { Canvas } from "./editor/Canvas";
 import { buildSchematic } from "./schematic/layout";
 import { SchematicView, type SchEnd } from "./schematic/SchematicView";
-import { boardExit, choosePin, routePoints } from "./schematic/wiring";
+import { choosePin } from "./schematic/wiring";
+import { CATEGORY_LABEL, freeSpot, WIRE_COLORS, wireRoute } from "./editor/edits";
 import { defaultProject, newId, pinKey, pinPosition, toCircuit, type PinRef, type Project } from "./editor/model";
 import { PARTS, PART_BY_KIND } from "./parts";
 import { nucleoSignal } from "./parts/nucleo";
@@ -43,16 +44,9 @@ import { ReceiveDialog } from "./share/ReceiveDialog";
 import { Splitter } from "./layout/Splitter";
 import { parseSizes, sizeVars, SIZES_KEY, type PanelKey, type PanelSizes } from "./layout/panelSizes";
 import { decodeShare, findFragment, type Received } from "./share/link";
-import { elfKey, type Attached } from "./upload/attach";
 import { lessonStarter, type CodeProject } from "./code/project";
-import { PROJECT_ROOT } from "./code/sdk";
+import { useCodeSources } from "./code/sources";
 import type { WiredPart, WiredPins } from "./cube/wiring";
-
-const WIRE_COLORS = ["#e53935", "#1e88e5", "#43a047", "#fdd835", "#fb8c00", "#8e24aa", "#212121"];
-const CATEGORY_LABEL: Record<string, string> = {
-  board: t("보드"), basic: t("기본"), input: t("입력"), output: t("출력"),
-  actuator: t("구동"), display: t("디스플레이"), sensor: t("센서"), module: t("모듈"),
-};
 
 /**
  * A project's name in this page's language: an example's name or the
@@ -621,14 +615,7 @@ export function App() {
     // Each end on the pin of its terminal nearest the other end.
     const ca = choosePin(optA, optB[0].at)!;
     const cb = choosePin(optB, ca.at)!;
-    // A lane of its own beside the board's other wires (four, then again).
-    const onBoard = (r: PinRef) => project.parts.find((q) => q.id === r.part)?.kind === "nucleo-f401re";
-    const lane = project.wires.filter((w) => onBoard(w.a) || onBoard(w.b)).length % 4;
-    const exit = (part: typeof pa, y: number) => {
-      const def = PART_BY_KIND[part.kind];
-      return part.kind === "nucleo-f401re" && def ? boardExit(y, { y: part.y, h: def.h }, lane) : undefined;
-    };
-    const points = routePoints(ca.at, cb.at, exit(pa, ca.at.y), exit(pb, cb.at.y));
+    const points = wireRoute(project, { part: pa.id, pin: ca.id }, { part: pb.id, pin: cb.id });
     setProject((p) => {
       const wire = {
         id: newId("w", new Set([...p.parts.map((q) => q.id), ...p.wires.map((w) => w.id)])),
@@ -680,38 +667,8 @@ export function App() {
   const addPart = (kind: string) => {
     const def = PART_BY_KIND[kind];
     const id = newId(kind.split("-")[0], taken());
-    // Drop the part where the user is looking: the first free spot around
-    // the centre of the view, where none of its pins lands on an existing
-    // pin (pins at the same point are connected) or inside its body.
-    const used = new Set<string>();
-    for (const p of project.parts) {
-      for (const q of PART_BY_KIND[p.kind]?.pins ?? []) used.add(`${p.x + q.x},${p.y + q.y}`);
-    }
-    const c = viewCenter.current;
-    const fits = (x: number, y: number) =>
-      def.pins.every((q) => {
-        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) if (used.has(`${x + q.x + dx},${y + q.y + dy}`)) return false;
-        return true;
-      }) &&
-      // Nor over another part's body (a board or breadboard would also plug
-      // it in by accident); keep a one-step margin, and room for labels above.
-      !project.parts.some((p) => {
-        const d = PART_BY_KIND[p.kind];
-        return d && x + def.w + 1 >= p.x && x - 1 <= p.x + d.w && y + def.h + 1 >= p.y - 1 && y - 2 <= p.y + d.h;
-      });
-    let x = Math.round(c.x - def.w / 2);
-    let y = Math.round(c.y - def.h / 2);
-    search: for (let ring = 0; ring < 40; ring++) {
-      for (let i = -ring; i <= ring; i++) {
-        for (const [dx, dy] of [[i * 2, -ring * 2], [i * 2, ring * 2], [-ring * 2, i * 2], [ring * 2, i * 2]]) {
-          if (fits(x + dx, y + dy)) {
-            x += dx;
-            y += dy;
-            break search;
-          }
-        }
-      }
-    }
+    // Where the user is looking.
+    const { x, y } = freeSpot(project.parts, kind, viewCenter.current);
     setProject((p) => ({ ...p, parts: [...p.parts, { id, kind, x, y, props: { ...def.props } }] }));
     setSelected(id);
     setReveal((r) => ({ id, seq: (r?.seq ?? 0) + 1 }));
@@ -719,29 +676,10 @@ export function App() {
 
   // M33: the ELF the code tab built is the project's code: the link carries
   // the sources (short) and the receiver builds them.
-  const builtKey = project.code?.built?.key;
-  const loadedIsCode = !!builtKey && !!firmwareBytes && elfKey(firmwareBytes) === builtKey;
+  const { loadedIsCode, codeSources } = useCodeSources(project.code, firmwareBytes);
   const shareFirmware = useMemo<ShareFirmware | undefined>(
     () => (firmware && !loadedIsCode ? { name: firmware, example: firmwareExample ?? undefined, bytes: firmwareBytes ?? undefined } : undefined),
     [firmware, firmwareExample, firmwareBytes, loadedIsCode],
-  );
-  /** The sources the loaded ELF was built from, as the source view's attached files. */
-  const builtFiles = project.code?.built?.files;
-  const codeSources = useMemo<Attached | null>(
-    () =>
-      loadedIsCode && builtFiles && builtKey
-        ? {
-            key: builtKey,
-            id: `code:${builtKey}`,
-            files: Object.fromEntries(builtFiles.map((f) => [`${PROJECT_ROOT}/${f.path}`, { from: f.path, text: f.text }])),
-            missing: [],
-            outside: [],
-            ties: [],
-            stored: true,
-            bytes: 0,
-          }
-        : null,
-    [loadedIsCode, builtFiles, builtKey],
   );
   // `untouched`: an example's main.c as it came. Opening it is not an edit.
   const onCode = useCallback((code: CodeProject | undefined, untouched = false) => {

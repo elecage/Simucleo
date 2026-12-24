@@ -53,8 +53,8 @@ test("a lesson: its wires are plugged in, a wrong pin is explained, and it is gr
 
   // Over again: the wires are out, the first completion stays.
   await tab(page, "실습");
-  page.once("dialog", (d) => void d.accept());
   await panel.getByRole("button", { name: "처음부터 다시 하기" }).tap();
+  await page.getByRole("button", { name: "지우고 처음부터" }).tap();
   await expect(page.getByTestId("lesson-phone")).toContainText("2개 남음");
   await expect(page.getByTestId("lesson-complete")).toHaveCount(0);
   await page.getByRole("button", { name: "예제 목록으로" }).tap();
@@ -189,8 +189,8 @@ test("typing: the keyboard only after 편집, a row of symbols, and errors by li
   await expect(page.getByTestId("restored")).toBeVisible();
   await tab(page, "코드");
   await expect(editor).toContainText("#include");
-  page.once("dialog", (d) => void d.accept());
   await page.getByTestId("restored").getByRole("button", { name: "처음부터" }).tap();
+  await page.getByRole("button", { name: "지우고 처음부터" }).tap();
   await expect(page.getByTestId("restored")).toHaveCount(0);
   await expect(status(page)).toContainText("×");
   await page.reload();
@@ -210,4 +210,37 @@ test("a tapped resistor offers its value", async ({ page }) => {
   await expect(page.getByTestId("restored")).toBeVisible();
   await page.locator('.bench-circuit [data-id="r1"]').tap();
   await expect(page.getByLabel("ohms")).toHaveValue("1k");
+});
+
+test("원래대로 brings deleted code back, also while typing and where the browser shows no dialogs", async ({ page }) => {
+  // As in a browser inside another app: the answer is "no", and nothing is shown.
+  await page.addInitScript(() => (window.confirm = () => false));
+  await page.goto("/#ex=hal-blinky");
+  await tab(page, "코드");
+  const editor = page.getByTestId("code-editor");
+  await expect(editor).toContainText("HAL_Init");
+  const reset = page.getByRole("button", { name: "원래대로" });
+  const empty = async () => {
+    await page.getByRole("button", { name: "⌨ 편집" }).tap();
+    await page.keyboard.press("Control+A");
+    await page.keyboard.press("Backspace");
+    await expect(editor).not.toContainText("HAL_Init");
+  };
+  await empty();
+  await reset.tap();
+  await page.getByRole("button", { name: "취소", exact: true }).tap();
+  await expect(editor).not.toContainText("HAL_Init");
+  await reset.tap();
+  await page.getByRole("button", { name: "원래 코드로" }).tap();
+  await expect(editor).toContainText("HAL_Init");
+  await expect(page.getByTestId("build-status")).toContainText("되돌렸습니다");
+
+  await empty();
+  await page.getByRole("button", { name: "✓ 편집 끝" }).tap();
+  await page.waitForTimeout(800);
+  await page.reload();
+  await tab(page, "코드");
+  await reset.tap();
+  await page.getByRole("button", { name: "원래 코드로" }).tap();
+  await expect(editor).toContainText("HAL_Init");
 });

@@ -6,6 +6,7 @@ import type { Project } from "../editor/model";
 import { lang, t } from "../i18n";
 import { download, idbGet, idbSet } from "../editor/project";
 import { PART_BY_KIND } from "../parts";
+import { ConfirmButton } from "../phone/ConfirmButton";
 import { nucleoSignal } from "../parts/nucleo";
 import type { Netlist } from "../sim/simulator";
 import type { Runner } from "../sim/useRunner";
@@ -256,7 +257,6 @@ export function LessonPanel({
   // --------------------------------------------------------------- start
   const start = async (l: Lesson) => {
     if (solo) {
-      if (!window.confirm(t("이 실습을 처음부터 다시 할까요? 꽂은 선과 고친 코드가 지워집니다."))) return;
       // Written first: the screen opens the lesson afresh, with a new panel.
       const p = progress[l.id];
       await idbSet(PROGRESS_KEY, { ...progress, [l.id]: p ? { ...p, checks: {}, gradedAt: undefined } : fresh(l) });
@@ -786,7 +786,12 @@ export function LessonPanel({
           {!solo?.guest && studentRow}
           {solo && !solo.guest && (
             <div className="lesson-actions">
-              <button onClick={() => void start(lesson)}>{t("처음부터 다시 하기")}</button>
+              <ConfirmButton
+                label={t("처음부터 다시 하기")}
+                question={t("이 실습을 처음부터 다시 할까요? 꽂은 선과 고친 코드가 지워집니다.")}
+                yes={t("지우고 처음부터")}
+                onYes={() => void start(lesson)}
+              />
             </div>
           )}
         </>

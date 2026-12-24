@@ -5,6 +5,7 @@ import { redo, undo } from "@codemirror/commands";
 import type { EditorView } from "@codemirror/view";
 import { useEffect, useMemo, useState, type PointerEvent, type RefObject } from "react";
 import { t } from "../i18n/index.ts";
+import { ConfirmButton } from "../phone/ConfirmButton.tsx";
 import { setTyping } from "./cm.ts";
 import type { CompilerState } from "./compiler.ts";
 import { codeNumbers, newNumber, numberAt, stepNumber } from "./numbers.ts";
@@ -111,7 +112,17 @@ export function PhoneCode({ host, view, doc, text, files, active, onFile, comp, 
         <button onClick={() => type(!typing)} aria-pressed={typing}>{typing ? t("✓ 편집 끝") : t("⌨ 편집")}</button>
         <button className="icon" onPointerDown={keepFocus} onClick={() => view.current && undo(view.current)} aria-label={t("실행 취소")}>↶</button>
         <button className="icon" onPointerDown={keepFocus} onClick={() => view.current && redo(view.current)} aria-label={t("다시 실행")}>↷</button>
-        {onReset && !typing && <button onClick={onReset}>{t("원래대로")}</button>}
+        {onReset && (
+          <ConfirmButton
+            label={t("원래대로")}
+            question={t("편집한 코드를 지우고 예제의 원래 main.c로 되돌릴까요?")}
+            yes={t("원래 코드로")}
+            onYes={() => {
+              if (typing) type(false);
+              onReset();
+            }}
+          />
+        )}
       </div>
       {asking && (
         <div className="code-ask" role="alertdialog" aria-label={t("컴파일러 받기")}>

@@ -13,6 +13,7 @@ import { CODE_ELF, lessonStarter, type CodeProject } from "../code/project";
 import { t } from "../i18n";
 import { LangSelect } from "../i18n/LangSelect";
 import { LESSONS } from "../lessons";
+import { ConfirmButton } from "./ConfirmButton";
 import { LessonPanel } from "../lessons/LessonPanel";
 import { lessonFingerprint, PROGRESS_KEY, type Progress, type ResultsFile } from "../lessons/progress";
 import type { Lesson } from "../lessons/types";
@@ -679,7 +680,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
         </nav>
         {opened.restored && !said && !folded && !lesson && (
           <p className="bench-restored" data-testid="restored">
-            {t("고친 내용을 이어서 엽니다.")} <button onClick={() => window.confirm(t("고친 내용을 지우고 처음 상태로 열까요?")) && void onAgain()}>{t("처음부터")}</button>
+            {t("고친 내용을 이어서 엽니다.")} <ConfirmButton label={t("처음부터")} question={t("고친 내용을 지우고 처음 상태로 열까요?")} yes={t("지우고 처음부터")} onYes={() => void onAgain()} />
             <button className="icon" onClick={() => setSaid(true)} aria-label={t("닫기")}>×</button>
           </p>
         )}

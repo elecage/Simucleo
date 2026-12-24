@@ -7700,6 +7700,60 @@ mod tests {
     }
 
     #[test]
+    fn pca9685_turns_the_servos_on_its_channels() {
+        let mut s = sim(
+            vec![
+                part("drv", "pca9685", &[]),
+                part("a", "servo", &[]),
+                part("b", "servo", &[]),
+            ],
+            vec![
+                wire(("drv", "VCC"), ("mcu", "3V3")),
+                wire(("drv", "GND"), ("mcu", "GND")),
+                wire(("drv", "V+"), ("mcu", "5V")),
+                wire(("drv", "SCL"), ("mcu", "PB8")),
+                wire(("drv", "SDA"), ("mcu", "PB9")),
+                wire(("a", "SIG"), ("drv", "PWM0")),
+                wire(("a", "V+"), ("mcu", "5V")),
+                wire(("a", "GND"), ("mcu", "GND")),
+                wire(("b", "SIG"), ("drv", "PWM3")),
+                wire(("b", "V+"), ("mcu", "5V")),
+                wire(("b", "GND"), ("mcu", "GND")),
+            ],
+        );
+        s.set_clock(0, 0.0, 1e6);
+        let d = drives(&s, |_| Drive::Float);
+        s.update(0, &d);
+        let (scl, sda) = ((1, 8), (1, 9));
+        // 0.5 ms (0°) on channel 0, 2.5 ms (180°) on channel 3, at 50 Hz.
+        let frames: [&[u8]; 5] = [
+            &[0x00, 0x10],
+            &[0xFE, 121],
+            &[0x00, 0x20],
+            &[0x06, 0, 0, 102, 0],
+            &[0x12, 0, 0, 0x00, 0x02],
+        ];
+        for f in frames {
+            assert!(s.i2c_start(0, scl, sda, 0x40, false));
+            for &b in f {
+                assert!(s.i2c_write(0, scl, b));
+            }
+            s.i2c_stop(0, scl);
+        }
+        s.end_frame(0, 0.0);
+        let mut angles = (0.0, 0.0);
+        for k in 1..=50u64 {
+            run_to(&mut s, k * 20_000, &d);
+            let v = s.end_frame(k * 20_000, 0.02);
+            angles = (
+                visual(&v, "a").angle.unwrap(),
+                visual(&v, "b").angle.unwrap(),
+            );
+        }
+        assert!(angles.0 < 2.0 && angles.1 > 176.0, "{angles:?}");
+    }
+
+    #[test]
     fn ina219_measures_the_fan_on_its_shunt() {
         let mut s = sim(
             vec![part("cur", "ina219", &[]), part("fan", "fan-5v", &[])],

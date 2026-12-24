@@ -239,10 +239,14 @@ struct CircuitI2c<'a> {
     /// Where to log the operations for probes, with the SCL period and
     /// the end of the last one logged.
     log: Option<(&'a mut Vec<WireEvent>, f64, &'a mut f64)>,
+    /// A transfer ended: a device may now run by itself (a PWM chip that
+    /// was woken), so the circuit's next event has to be asked for again.
+    stopped: bool,
 }
 
 impl I2cBus for CircuitI2c<'_> {
     fn transfer(&mut self, op: I2cOp) -> I2cReply {
+        self.stopped |= op == I2cOp::Stop;
         let reply = match (&mut self.circuit, self.pins) {
             (Some(c), Some((scl, sda))) => c.i2c(self.time, scl, sda, op),
             _ => i2c::NoDevices.transfer(op),
@@ -1159,8 +1163,12 @@ impl Stm32f401Bus {
                             time: at,
                             log: period
                                 .map(|p| (&mut self.wire_events, p, &mut self.i2c_wire_end[i])),
+                            stopped: false,
                         };
                         self.i2c[i].event(at, &clocks, &mut self.sched, idx, &mut bus);
+                        if bus.stopped {
+                            self.circuit_update(at);
+                        }
                     }
                 }
                 Event::Spi { idx, gen } => {
@@ -1641,8 +1649,12 @@ impl Stm32f401Bus {
                 pins,
                 time: now,
                 log: period.map(|p| (&mut self.wire_events, p, &mut self.i2c_wire_end[i])),
+                stopped: false,
             };
             self.i2c[i].after_read(off, now, &clocks, &mut self.sched, i as u8, &mut bus);
+            if bus.stopped {
+                self.circuit_update(now);
+            }
             return v;
         }
         if let Some(i) = SPIS.iter().position(|c| c.base == a & !0x3FF) {
@@ -1770,6 +1782,7 @@ impl Stm32f401Bus {
                     pins,
                     time: now,
                     log: period.map(|p| (&mut self.wire_events, p, &mut self.i2c_wire_end[i])),
+                    stopped: false,
                 };
                 self.i2c[i].write(
                     off,
@@ -1781,6 +1794,9 @@ impl Stm32f401Bus {
                     i as u8,
                     &mut bus,
                 );
+                if bus.stopped {
+                    self.circuit_update(now);
+                }
             }
             return;
         }

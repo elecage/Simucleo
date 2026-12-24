@@ -1064,7 +1064,8 @@ impl Robot {
     }
 
     pub fn moving(&self) -> bool {
-        self.drive != [0.0; 2] || self.wheels.iter().any(|w| w.omega.abs() > 0.05)
+        // Small: a short PWM pulse barely moves a wheel, but many add up.
+        self.drive != [0.0; 2] || self.wheels.iter().any(|w| w.omega.abs() > 1e-6)
     }
 
     pub fn advance(&mut self, now: Seconds) {
@@ -1302,6 +1303,16 @@ mod tests {
         r.inputs(0.5, true, [false, false, true, false], false);
         r.advance(1.0);
         assert!(r.heading > 180.0, "{}", r.heading);
+
+        // 20 kHz PWM at 20 %: starts from rest, at a fifth of the speed.
+        let mut r = Robot::new("oval", start);
+        for k in 0..20_000 {
+            let t = f64::from(k) * 50e-6;
+            r.inputs(t, true, [true, false, true, false], false);
+            r.inputs(t + 10e-6, true, [false; 4], false);
+        }
+        let speed = r.wheels[0].omega / Robot::FREE;
+        assert!((speed - 0.2).abs() < 0.02, "{speed}");
 
         let mut r = Robot::new("room", [16.0, 28.0, 0.0]);
         // The box from x = 34: 10 cm in front of the bumper.

@@ -1,0 +1,170 @@
+{
+  "format": "simucleo-project",
+  "version": 1,
+  "name": "4축 로봇 팔",
+  "parts": [
+    { "id": "nucleo", "kind": "nucleo-f401re", "x": 4, "y": 2, "props": {} },
+    { "id": "bb1", "kind": "breadboard-half", "x": 42, "y": 4, "props": {} },
+    { "id": "drv", "kind": "pca9685", "x": 80, "y": 2, "props": {} },
+    { "id": "base", "kind": "servo", "x": 105, "y": 2, "props": {} },
+    { "id": "shoulder", "kind": "servo", "x": 113, "y": 2, "props": {} },
+    { "id": "elbow", "kind": "servo", "x": 80, "y": 17, "props": {} },
+    { "id": "grip", "kind": "servo", "x": 88, "y": 17, "props": {} }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "a": { "part": "base", "pin": "GND" },
+      "b": { "part": "shoulder", "pin": "GND" },
+      "color": "#212121",
+      "points": [{ "x": 106, "y": 9 }, { "x": 114, "y": 9 }]
+    },
+    {
+      "id": "w2",
+      "a": { "part": "elbow", "pin": "GND" },
+      "b": { "part": "grip", "pin": "GND" },
+      "color": "#212121",
+      "points": [{ "x": 81, "y": 24 }, { "x": 89, "y": 24 }]
+    },
+    {
+      "id": "w3",
+      "a": { "part": "base", "pin": "V+" },
+      "b": { "part": "shoulder", "pin": "V+" },
+      "color": "#e53935",
+      "points": [{ "x": 107, "y": 10 }, { "x": 115, "y": 10 }]
+    },
+    {
+      "id": "w4",
+      "a": { "part": "elbow", "pin": "V+" },
+      "b": { "part": "grip", "pin": "V+" },
+      "color": "#e53935",
+      "points": [{ "x": 82, "y": 25 }, { "x": 90, "y": 25 }]
+    },
+    {
+      "id": "w5",
+      "a": { "part": "drv", "pin": "PWM3" },
+      "b": { "part": "grip", "pin": "SIG" },
+      "color": "#1e88e5",
+      "points": [{ "x": 88, "y": 15 }, { "x": 94, "y": 15 }, { "x": 94, "y": 23 }, { "x": 91, "y": 23 }]
+    },
+    {
+      "id": "w6",
+      "a": { "part": "drv", "pin": "PWM2" },
+      "b": { "part": "elbow", "pin": "SIG" },
+      "color": "#43a047",
+      "points": [{ "x": 87, "y": 23 }, { "x": 83, "y": 23 }]
+    },
+    {
+      "id": "w7",
+      "a": { "part": "drv", "pin": "VCC" },
+      "b": { "part": "bb1", "pin": "tp29" },
+      "color": "#e53935",
+      "points": [{ "x": 74, "y": 12 }, { "x": 74, "y": 5 }]
+    },
+    {
+      "id": "w8",
+      "a": { "part": "drv", "pin": "GND2" },
+      "b": { "part": "bb1", "pin": "tn29" },
+      "color": "#212121",
+      "points": [{ "x": 86, "y": 0 }, { "x": 73, "y": 0 }, { "x": 73, "y": 6 }]
+    },
+    {
+      "id": "w9",
+      "a": { "part": "nucleo", "pin": "GND_P2" },
+      "b": { "part": "bb1", "pin": "bn1" },
+      "color": "#212121",
+      "points": [{ "x": 25, "y": 36 }, { "x": 44, "y": 36 }]
+    },
+    {
+      "id": "w10",
+      "a": { "part": "nucleo", "pin": "5V" },
+      "b": { "part": "bb1", "pin": "bp1" },
+      "color": "#e53935",
+      "points": [{ "x": 23, "y": 37 }, { "x": 43, "y": 37 }, { "x": 43, "y": 22 }]
+    },
+    {
+      "id": "w11",
+      "a": { "part": "base", "pin": "SIG" },
+      "b": { "part": "drv", "pin": "PWM0" },
+      "color": "#fb8c00",
+      "points": [{ "x": 108, "y": 14 }, { "x": 85, "y": 14 }]
+    },
+    {
+      "id": "w12",
+      "a": { "part": "drv", "pin": "GND" },
+      "b": { "part": "elbow", "pin": "GND" },
+      "color": "#212121",
+      "points": [{ "x": 81, "y": 15 }, { "x": 78, "y": 15 }, { "x": 78, "y": 23 }, { "x": 81, "y": 23 }]
+    },
+    {
+      "id": "w13",
+      "a": { "part": "elbow", "pin": "V+" },
+      "b": { "part": "bb1", "pin": "bp29" },
+      "color": "#e53935",
+      "points": [{ "x": 82, "y": 24 }, { "x": 73, "y": 24 }, { "x": 73, "y": 22 }]
+    },
+    {
+      "id": "w14",
+      "a": { "part": "base", "pin": "GND" },
+      "b": { "part": "drv", "pin": "GND7" },
+      "color": "#212121",
+      "points": [{ "x": 106, "y": 8 }, { "x": 103, "y": 8 }, { "x": 103, "y": 0 }, { "x": 96, "y": 0 }]
+    },
+    {
+      "id": "w15",
+      "a": { "part": "drv", "pin": "PWM1" },
+      "b": { "part": "shoulder", "pin": "SIG" },
+      "color": "#8e24aa",
+      "points": [{ "x": 86, "y": 16 }, { "x": 116, "y": 16 }]
+    },
+    {
+      "id": "w16",
+      "a": { "part": "base", "pin": "V+" },
+      "b": { "part": "drv", "pin": "V+7" },
+      "color": "#e53935",
+      "points": [{ "x": 107, "y": 9 }, { "x": 104, "y": 9 }, { "x": 104, "y": -1 }, { "x": 95, "y": -1 }]
+    },
+    {
+      "id": "w17",
+      "a": { "part": "nucleo", "pin": "3V3" },
+      "b": { "part": "bb1", "pin": "tp1" },
+      "color": "#e53935",
+      "points": [{ "x": 22, "y": 38 }, { "x": 42, "y": 38 }, { "x": 42, "y": 5 }]
+    },
+    {
+      "id": "w18",
+      "a": { "part": "elbow", "pin": "GND" },
+      "b": { "part": "bb1", "pin": "bn29" },
+      "color": "#212121",
+      "points": [{ "x": 81, "y": 25 }, { "x": 72, "y": 25 }]
+    },
+    {
+      "id": "w19",
+      "a": { "part": "drv", "pin": "V+" },
+      "b": { "part": "elbow", "pin": "V+" },
+      "color": "#e53935",
+      "points": [
+        { "x": 84, "y": 15 },
+        { "x": 85, "y": 15 },
+        { "x": 85, "y": 26 },
+        { "x": 83, "y": 26 },
+        { "x": 83, "y": 24 },
+        { "x": 82, "y": 24 }
+      ]
+    },
+    {
+      "id": "w20",
+      "a": { "part": "drv", "pin": "SCL" },
+      "b": { "part": "nucleo", "pin": "D15" },
+      "color": "#fdd835",
+      "points": [{ "x": 82, "y": 14 }, { "x": 40, "y": 14 }, { "x": 40, "y": 0 }, { "x": 16, "y": 0 }]
+    },
+    {
+      "id": "w21",
+      "a": { "part": "drv", "pin": "SDA" },
+      "b": { "part": "nucleo", "pin": "D14" },
+      "color": "#00897b",
+      "points": [{ "x": 83, "y": 16 }, { "x": 75, "y": 16 }, { "x": 75, "y": -1 }, { "x": 17, "y": -1 }]
+    }
+  ]
+}

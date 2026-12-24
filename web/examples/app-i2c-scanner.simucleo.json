@@ -1,0 +1,170 @@
+{
+  "format": "simucleo-project",
+  "version": 1,
+  "name": "I2C 주소 찾기",
+  "parts": [
+    { "id": "nucleo", "kind": "nucleo-f401re", "x": 4, "y": 2, "props": {} },
+    { "id": "bb1", "kind": "breadboard-half", "x": 42, "y": 4, "props": {} },
+    { "id": "oled", "kind": "oled-ssd1306", "x": 102, "y": 2, "props": {} },
+    { "id": "aht", "kind": "aht20", "x": 54, "y": 11, "props": {} },
+    { "id": "rtc", "kind": "rtc-ds3231", "x": 45, "y": 10, "props": {} },
+    { "id": "bh", "kind": "bh1750", "x": 80, "y": 2, "props": { "lux": 300 } },
+    { "id": "mem", "kind": "eeprom-24c32", "x": 92, "y": 2, "props": {} }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "a": { "part": "bb1", "pin": "j11" },
+      "b": { "part": "bb1", "pin": "bp11" },
+      "color": "#e53935",
+      "points": [{ "x": 54, "y": 21 }]
+    },
+    {
+      "id": "w2",
+      "a": { "part": "bb1", "pin": "j5" },
+      "b": { "part": "bb1", "pin": "bp5" },
+      "color": "#e53935",
+      "points": [{ "x": 48, "y": 21 }]
+    },
+    {
+      "id": "w3",
+      "a": { "part": "bb1", "pin": "j12" },
+      "b": { "part": "bb1", "pin": "bn11" },
+      "color": "#212121",
+      "points": [{ "x": 55, "y": 23 }]
+    },
+    {
+      "id": "w4",
+      "a": { "part": "bb1", "pin": "j6" },
+      "b": { "part": "bb1", "pin": "bn5" },
+      "color": "#212121",
+      "points": [{ "x": 49, "y": 23 }]
+    },
+    {
+      "id": "w5",
+      "a": { "part": "bb1", "pin": "g13" },
+      "b": { "part": "bb1", "pin": "g3" },
+      "color": "#1e88e5",
+      "points": [{ "x": 53, "y": 16 }, { "x": 53, "y": 20 }, { "x": 45, "y": 20 }, { "x": 45, "y": 16 }]
+    },
+    {
+      "id": "w6",
+      "a": { "part": "bb1", "pin": "g14" },
+      "b": { "part": "bb1", "pin": "g4" },
+      "color": "#43a047",
+      "points": [{ "x": 58, "y": 16 }, { "x": 58, "y": 18 }, { "x": 48, "y": 18 }, { "x": 48, "y": 16 }]
+    },
+    {
+      "id": "w7",
+      "a": { "part": "bh", "pin": "GND" },
+      "b": { "part": "mem", "pin": "GND" },
+      "color": "#212121",
+      "points": [{ "x": 83, "y": 13 }, { "x": 94, "y": 13 }]
+    },
+    {
+      "id": "w8",
+      "a": { "part": "bh", "pin": "SCL" },
+      "b": { "part": "mem", "pin": "SCL" },
+      "color": "#1e88e5",
+      "points": [{ "x": 84, "y": 14 }, { "x": 95, "y": 14 }]
+    },
+    {
+      "id": "w9",
+      "a": { "part": "bh", "pin": "SDA" },
+      "b": { "part": "mem", "pin": "SDA" },
+      "color": "#43a047",
+      "points": [{ "x": 85, "y": 12 }, { "x": 96, "y": 12 }]
+    },
+    {
+      "id": "w10",
+      "a": { "part": "bh", "pin": "VCC" },
+      "b": { "part": "mem", "pin": "VCC" },
+      "color": "#e53935",
+      "points": [{ "x": 82, "y": 15 }, { "x": 93, "y": 15 }]
+    },
+    {
+      "id": "w11",
+      "a": { "part": "nucleo", "pin": "GND_P2" },
+      "b": { "part": "bb1", "pin": "bn1" },
+      "color": "#212121",
+      "points": [{ "x": 25, "y": 36 }, { "x": 44, "y": 36 }]
+    },
+    {
+      "id": "w12",
+      "a": { "part": "nucleo", "pin": "3V3" },
+      "b": { "part": "bb1", "pin": "bp1" },
+      "color": "#e53935",
+      "points": [{ "x": 22, "y": 37 }, { "x": 43, "y": 37 }, { "x": 43, "y": 22 }]
+    },
+    {
+      "id": "w13",
+      "a": { "part": "mem", "pin": "GND" },
+      "b": { "part": "oled", "pin": "GND" },
+      "color": "#212121",
+      "points": [{ "x": 94, "y": 10 }, { "x": 100, "y": 10 }, { "x": 100, "y": 0 }, { "x": 106, "y": 0 }]
+    },
+    {
+      "id": "w14",
+      "a": { "part": "mem", "pin": "SCL" },
+      "b": { "part": "oled", "pin": "SCL" },
+      "color": "#1e88e5",
+      "points": [{ "x": 95, "y": 10 }, { "x": 90, "y": 10 }, { "x": 90, "y": -1 }, { "x": 108, "y": -1 }]
+    },
+    {
+      "id": "w15",
+      "a": { "part": "nucleo", "pin": "D15" },
+      "b": { "part": "bb1", "pin": "h3" },
+      "color": "#1e88e5",
+      "points": [{ "x": 16, "y": 0 }, { "x": 43, "y": 0 }, { "x": 43, "y": 17 }]
+    },
+    {
+      "id": "w16",
+      "a": { "part": "mem", "pin": "SDA" },
+      "b": { "part": "oled", "pin": "SDA" },
+      "color": "#43a047",
+      "points": [{ "x": 96, "y": 9 }, { "x": 99, "y": 9 }, { "x": 99, "y": -2 }, { "x": 109, "y": -2 }]
+    },
+    {
+      "id": "w17",
+      "a": { "part": "nucleo", "pin": "D14" },
+      "b": { "part": "bb1", "pin": "h4" },
+      "color": "#43a047",
+      "points": [{ "x": 17, "y": -1 }, { "x": 42, "y": -1 }, { "x": 42, "y": 18 }, { "x": 47, "y": 18 }]
+    },
+    {
+      "id": "w18",
+      "a": { "part": "mem", "pin": "VCC" },
+      "b": { "part": "oled", "pin": "VCC" },
+      "color": "#e53935",
+      "points": [{ "x": 93, "y": 9 }, { "x": 91, "y": 9 }, { "x": 91, "y": -3 }, { "x": 107, "y": -3 }]
+    },
+    {
+      "id": "w19",
+      "a": { "part": "bh", "pin": "VCC" },
+      "b": { "part": "bb1", "pin": "bp29" },
+      "color": "#e53935",
+      "points": [{ "x": 82, "y": 12 }, { "x": 81, "y": 12 }, { "x": 81, "y": 22 }]
+    },
+    {
+      "id": "w20",
+      "a": { "part": "bh", "pin": "GND" },
+      "b": { "part": "bb1", "pin": "bn29" },
+      "color": "#212121",
+      "points": [{ "x": 83, "y": 23 }]
+    },
+    {
+      "id": "w21",
+      "a": { "part": "bb1", "pin": "h13" },
+      "b": { "part": "bh", "pin": "SCL" },
+      "color": "#1e88e5",
+      "points": [{ "x": 56, "y": 20 }, { "x": 85, "y": 20 }, { "x": 85, "y": 13 }, { "x": 84, "y": 13 }]
+    },
+    {
+      "id": "w22",
+      "a": { "part": "bb1", "pin": "h14" },
+      "b": { "part": "bh", "pin": "SDA" },
+      "color": "#43a047",
+      "points": [{ "x": 57, "y": 21 }, { "x": 86, "y": 21 }, { "x": 86, "y": 12 }, { "x": 85, "y": 12 }]
+    }
+  ]
+}

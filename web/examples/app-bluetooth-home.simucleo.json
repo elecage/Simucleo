@@ -1,0 +1,179 @@
+{
+  "format": "simucleo-project",
+  "version": 1,
+  "name": "스마트폰으로 집 제어",
+  "parts": [
+    { "id": "nucleo", "kind": "nucleo-f401re", "x": 4, "y": 2, "props": {} },
+    { "id": "bb1", "kind": "breadboard-half", "x": 42, "y": 4, "props": {} },
+    { "id": "bt", "kind": "hc05", "x": 80, "y": 2, "props": {} },
+    { "id": "lamp", "kind": "led-5mm", "x": 48, "y": 12, "props": { "color": "yellow" } },
+    { "id": "r_lamp", "kind": "resistor", "x": 45, "y": 16, "props": { "ohms": "330" } },
+    { "id": "k1", "kind": "relay", "x": 94, "y": 2, "props": { "trigger": "low" } },
+    { "id": "fan", "kind": "fan-5v", "x": 108, "y": 2, "props": {} },
+    { "id": "blind", "kind": "servo", "x": 80, "y": 19, "props": {} },
+    { "id": "aht", "kind": "aht20", "x": 53, "y": 11, "props": {} }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "a": { "part": "bb1", "pin": "j10" },
+      "b": { "part": "bb1", "pin": "bp10" },
+      "color": "#e53935",
+      "points": [{ "x": 53, "y": 21 }]
+    },
+    {
+      "id": "w2",
+      "a": { "part": "bb1", "pin": "j11" },
+      "b": { "part": "bb1", "pin": "bn11" },
+      "color": "#212121",
+      "points": [{ "x": 54, "y": 21 }]
+    },
+    {
+      "id": "w3",
+      "a": { "part": "bb1", "pin": "j5" },
+      "b": { "part": "bb1", "pin": "bn5" },
+      "color": "#212121",
+      "points": [{ "x": 48, "y": 21 }]
+    },
+    {
+      "id": "w4",
+      "a": { "part": "bb1", "pin": "g11" },
+      "b": { "part": "bb1", "pin": "tn11" },
+      "color": "#212121",
+      "points": [{ "x": 52, "y": 16 }, { "x": 52, "y": 6 }]
+    },
+    {
+      "id": "w5",
+      "a": { "part": "blind", "pin": "GND" },
+      "b": { "part": "bb1", "pin": "bn29" },
+      "color": "#212121",
+      "points": [{ "x": 81, "y": 25 }, { "x": 72, "y": 25 }]
+    },
+    {
+      "id": "w6",
+      "a": { "part": "k1", "pin": "COM" },
+      "b": { "part": "k1", "pin": "VCC" },
+      "color": "#e53935",
+      "points": [{ "x": 106, "y": 5 }, { "x": 106, "y": 0 }, { "x": 93, "y": 0 }, { "x": 93, "y": 4 }]
+    },
+    {
+      "id": "w7",
+      "a": { "part": "fan", "pin": "+" },
+      "b": { "part": "k1", "pin": "NO" },
+      "color": "#1e88e5",
+      "points": [{ "x": 110, "y": 10 }, { "x": 107, "y": 10 }, { "x": 107, "y": 4 }]
+    },
+    {
+      "id": "w8",
+      "a": { "part": "blind", "pin": "V+" },
+      "b": { "part": "bt", "pin": "VCC" },
+      "color": "#e53935",
+      "points": [{ "x": 82, "y": 26 }, { "x": 85, "y": 26 }]
+    },
+    {
+      "id": "w9",
+      "a": { "part": "nucleo", "pin": "GND_P2" },
+      "b": { "part": "bb1", "pin": "bn1" },
+      "color": "#212121",
+      "points": [{ "x": 25, "y": 36 }, { "x": 44, "y": 36 }]
+    },
+    {
+      "id": "w10",
+      "a": { "part": "nucleo", "pin": "D6" },
+      "b": { "part": "bb1", "pin": "f2" },
+      "color": "#43a047",
+      "points": [{ "x": 27, "y": 0 }, { "x": 45, "y": 0 }]
+    },
+    {
+      "id": "w11",
+      "a": { "part": "nucleo", "pin": "3V3" },
+      "b": { "part": "bb1", "pin": "bp1" },
+      "color": "#e53935",
+      "points": [{ "x": 22, "y": 37 }, { "x": 43, "y": 37 }, { "x": 43, "y": 22 }]
+    },
+    {
+      "id": "w12",
+      "a": { "part": "blind", "pin": "GND" },
+      "b": { "part": "bt", "pin": "GND" },
+      "color": "#212121",
+      "points": [{ "x": 81, "y": 26 }, { "x": 78, "y": 26 }, { "x": 78, "y": 16 }, { "x": 84, "y": 16 }]
+    },
+    {
+      "id": "w13",
+      "a": { "part": "bt", "pin": "GND" },
+      "b": { "part": "k1", "pin": "GND" },
+      "color": "#212121",
+      "points": [{ "x": 84, "y": 16 }, { "x": 92, "y": 16 }, { "x": 92, "y": 5 }]
+    },
+    {
+      "id": "w14",
+      "a": { "part": "fan", "pin": "-" },
+      "b": { "part": "k1", "pin": "GND" },
+      "color": "#212121",
+      "points": [{ "x": 112, "y": 11 }, { "x": 91, "y": 11 }, { "x": 91, "y": 5 }]
+    },
+    {
+      "id": "w15",
+      "a": { "part": "nucleo", "pin": "5V" },
+      "b": { "part": "bb1", "pin": "tp1" },
+      "color": "#e53935",
+      "points": [{ "x": 23, "y": 38 }, { "x": 42, "y": 38 }, { "x": 42, "y": 5 }]
+    },
+    {
+      "id": "w16",
+      "a": { "part": "bb1", "pin": "g12" },
+      "b": { "part": "nucleo", "pin": "D15" },
+      "color": "#fb8c00",
+      "points": [{ "x": 55, "y": 17 }, { "x": 51, "y": 17 }, { "x": 51, "y": -1 }, { "x": 16, "y": -1 }]
+    },
+    {
+      "id": "w17",
+      "a": { "part": "bb1", "pin": "g13" },
+      "b": { "part": "nucleo", "pin": "D14" },
+      "color": "#8e24aa",
+      "points": [{ "x": 57, "y": 16 }, { "x": 57, "y": -2 }, { "x": 17, "y": -2 }]
+    },
+    {
+      "id": "w18",
+      "a": { "part": "bt", "pin": "TXD" },
+      "b": { "part": "nucleo", "pin": "D2" },
+      "color": "#fdd835",
+      "points": [{ "x": 83, "y": 17 }, { "x": 74, "y": 17 }, { "x": 74, "y": 1 }, { "x": 31, "y": 1 }]
+    },
+    {
+      "id": "w19",
+      "a": { "part": "bt", "pin": "VCC" },
+      "b": { "part": "k1", "pin": "VCC" },
+      "color": "#e53935",
+      "points": [{ "x": 85, "y": 15 }, { "x": 90, "y": 15 }, { "x": 90, "y": 4 }]
+    },
+    {
+      "id": "w20",
+      "a": { "part": "bt", "pin": "VCC" },
+      "b": { "part": "bb1", "pin": "tp29" },
+      "color": "#e53935",
+      "points": [{ "x": 85, "y": 15 }, { "x": 86, "y": 15 }, { "x": 86, "y": 18 }, { "x": 72, "y": 18 }]
+    },
+    {
+      "id": "w21",
+      "a": { "part": "bt", "pin": "RXD" },
+      "b": { "part": "nucleo", "pin": "D8" },
+      "color": "#00897b",
+      "points": [{ "x": 82, "y": 15 }, { "x": 75, "y": 15 }, { "x": 75, "y": -3 }, { "x": 25, "y": -3 }]
+    },
+    {
+      "id": "w22",
+      "a": { "part": "k1", "pin": "IN" },
+      "b": { "part": "nucleo", "pin": "D7" },
+      "color": "#ec407a",
+      "points": [{ "x": 89, "y": 6 }, { "x": 89, "y": -4 }, { "x": 26, "y": -4 }]
+    },
+    {
+      "id": "w23",
+      "a": { "part": "blind", "pin": "SIG" },
+      "b": { "part": "nucleo", "pin": "D9" },
+      "color": "#6d4c41",
+      "points": [{ "x": 83, "y": 27 }, { "x": 76, "y": 27 }, { "x": 76, "y": -5 }, { "x": 24, "y": -5 }]
+    }
+  ]
+}

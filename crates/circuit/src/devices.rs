@@ -5,6 +5,7 @@
 
 use std::collections::{HashMap, VecDeque};
 
+use crate::tier10::{Bh1750, Eeprom, GearMotor, Hx711, Ina219, Pca9685, Process, Robot};
 use crate::tier8::{Bmp280, Hc595, Pir, Tm1637};
 
 /// Simulated seconds since power-up, given to devices that keep time.
@@ -1076,6 +1077,9 @@ pub struct NeoPixel {
     last_fall: Option<Seconds>,
     /// The last pulse that fitted neither bit (µs), for a warning.
     pub bad_pulse: Option<f64>,
+    /// One long pulse since the last good bit: a pin that is pulled up
+    /// while the MCU resets (PB4) gives one, and it harms nothing.
+    stray: bool,
     pub frames: u32,
     /// Bits of the last frame past this chain's own LEDs: what left on
     /// DOUT, for a part chained there.
@@ -1090,6 +1094,7 @@ impl NeoPixel {
             rise: None,
             last_fall: None,
             bad_pulse: None,
+            stray: false,
             frames: 0,
             spill: Vec::new(),
         }
@@ -1142,11 +1147,17 @@ impl NeoPixel {
             let w = (now - r) * 1e6;
             self.last_fall = Some(now);
             let bit = if (0.25..=0.55).contains(&w) {
+                self.stray = false;
                 false
             } else if (0.65..=0.95).contains(&w) {
+                self.stray = false;
                 true
             } else {
-                self.bad_pulse = Some(w);
+                if w > 50.0 && self.bits.is_empty() && !self.stray {
+                    self.stray = true;
+                } else {
+                    self.bad_pulse = Some(w);
+                }
                 w > 0.6
             };
             self.bits.push(bit);
@@ -2467,6 +2478,16 @@ pub enum Device {
     Tc(Box<crate::thermocouple::Thermocouple>),
     /// M35: an MCP2515 CAN controller (its bus is `sim`'s `CanNet`).
     Can(Box<crate::mcp2515::Mcp2515>),
+    /// M40: I2C light meter, current monitor, EEPROM and PWM driver.
+    Light(Bh1750),
+    Meter(Ina219),
+    Eeprom(Box<Eeprom>),
+    Pwm(Box<Pca9685>),
+    /// M40: load cell, encoder motor, slow process, robot on a table.
+    Scale(Hx711),
+    Gear(GearMotor),
+    Process(Process),
+    Robot(Box<Robot>),
 }
 
 impl Device {
@@ -2479,6 +2500,10 @@ impl Device {
             Device::Lcd(d) => Some(d.as_mut()),
             Device::Imu(d) => Some(d.as_mut()),
             Device::Baro(d) => Some(d.as_mut()),
+            Device::Light(d) => Some(d),
+            Device::Meter(d) => Some(d),
+            Device::Eeprom(d) => Some(d.as_mut()),
+            Device::Pwm(d) => Some(d.as_mut()),
             _ => None,
         }
     }
@@ -2497,6 +2522,10 @@ impl Device {
             Device::Pir(p) => p.advance(now),
             Device::Bldc(b) => b.advance_if_due(now),
             Device::Rfid(r) => r.advance(now),
+            Device::Pwm(x) => x.advance(now),
+            Device::Scale(x) => x.advance(now),
+            Device::Gear(x) => x.advance(now),
+            Device::Robot(x) => x.advance(now),
             _ => {}
         }
     }
@@ -2520,6 +2549,10 @@ impl Device {
             Device::Pir(p) => p.powered().then_some(p.out),
             Device::Bldc(b) => b.hall_output(index),
             Device::Rfid(r) => r.irq_pin(),
+            Device::Pwm(x) => Some(x.output(index)),
+            Device::Scale(x) => x.output(),
+            Device::Gear(x) => x.output(index),
+            Device::Robot(x) => x.output(index),
             Device::Tc(t) => t.drive(index),
             // INT: push-pull, low while an enabled interrupt is pending.
             Device::Can(c) => c.powered.then_some(!c.int_active()),
@@ -2544,6 +2577,11 @@ impl Device {
             Device::Pir(p) => p.next(),
             Device::Bldc(b) => b.next_hall,
             Device::Rfid(r) => r.next(),
+            Device::Pwm(x) => x.next(),
+            Device::Scale(x) => x.next(),
+            Device::Gear(x) => x.next(),
+            Device::Process(x) => x.next(),
+            Device::Robot(x) => x.next(),
             _ => None,
         }
     }
@@ -2556,6 +2594,10 @@ impl Device {
             Device::Lcd(d) => d.address,
             Device::Imu(d) => d.address,
             Device::Baro(d) => d.address,
+            Device::Light(d) => d.address,
+            Device::Meter(d) => d.address,
+            Device::Eeprom(d) => d.address,
+            Device::Pwm(d) => d.address,
             _ => 0,
         }
     }
@@ -2884,6 +2926,15 @@ mod tests {
         n.edge(t + 100e-6, true);
         n.edge(t + 100.6e-6, false);
         assert!(n.bad_pulse.is_some_and(|w| (w - 0.6).abs() < 0.01));
+        // The pull-up during a reset gives one long pulse; a pin that
+        // blinks gives more.
+        let mut n = NeoPixel::new(1);
+        n.edge(0.0, true);
+        n.edge(1e-3, false);
+        assert!(n.bad_pulse.is_none());
+        n.edge(2e-3, true);
+        n.edge(3e-3, false);
+        assert!(n.bad_pulse.is_some());
     }
 
     #[test]

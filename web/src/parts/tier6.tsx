@@ -1,6 +1,7 @@
 // Tier 6 parts (M13): MPU-6050 motion sensor, MAX7219 LED dot matrix and an
 // IR receiver with its NEC remote. Their models live in
 // `simucleo_circuit::devices` (Mpu6050, Max7219, IrRemote).
+import { Lit } from "./light";
 import { shakeControl, tiltControl } from "./controls";
 import { PITCH, type MatrixView, type PartDef } from "./types";
 import { t } from "../i18n";
@@ -116,6 +117,7 @@ const MODULE_W = 8.4;
 function MatrixModule({ rows, intensity, x }: { rows: number[]; intensity: number; x: number }) {
   const on = 0.35 + (0.65 * (intensity + 1)) / 16;
   const dots = [];
+  const shine = []; // the glow of the lit dots
   for (let r = 0; r < 8; r++) {
     for (let c = 0; c < 8; c++) {
       const lit = ((rows[r] ?? 0) >> (7 - c)) & 1;
@@ -129,12 +131,17 @@ function MatrixModule({ rows, intensity, x }: { rows: number[]; intensity: numbe
           opacity={lit ? on : 1}
         />,
       );
+      if (lit) shine.push(<circle key={`${r}-${c}`} cx={x + (0.7 + c) * P} cy={(0.7 + r) * P} r={0.75 * P} className="dot-glow" opacity={0.45 * on} />);
+      if (lit) shine.push(<circle key={`${r}-${c}c`} cx={x + (0.7 + c) * P} cy={(0.7 + r) * P} r={0.18 * P} className="dot-core" opacity={on} />);
     }
   }
   return (
     <g>
       <rect x={x + 0.1 * P} y={0.1 * P} width={8.2 * P} height={8.2 * P} className="dot-face" />
       {dots}
+      <Lit on={shine.length > 0}>
+        <g pointerEvents="none">{shine}</g>
+      </Lit>
     </g>
   );
 }
@@ -195,6 +202,7 @@ const IR_BUTTONS: [string, string, number, number][] = [
 
 export const irReceiver: PartDef = {
   kind: "ir-receiver",
+  pressable: "panel",
   name: t("IR 수신기 + 리모컨 (NEC)"),
   category: "input",
   description:

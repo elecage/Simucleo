@@ -1,0 +1,136 @@
+{
+  "format": "simucleo-project",
+  "version": 1,
+  "name": "냉장고 문 알림",
+  "parts": [
+    { "id": "nucleo", "kind": "nucleo-f401re", "x": 4, "y": 2, "props": {} },
+    { "id": "bb1", "kind": "breadboard-half", "x": 42, "y": 4, "props": {} },
+    { "id": "door", "kind": "reed-switch", "x": 80, "y": 19, "props": {} },
+    { "id": "tmp", "kind": "temp-sensor", "x": 50, "y": 12, "props": { "model": "TMP36", "temp": 4 } },
+    { "id": "led", "kind": "led-5mm", "x": 58, "y": 12, "props": { "color": "red" } },
+    { "id": "r_led", "kind": "resistor", "x": 55, "y": 16, "props": { "ohms": "330" } },
+    { "id": "bz", "kind": "buzzer-passive", "x": 45, "y": 12, "props": {} },
+    { "id": "lcd", "kind": "lcd-i2c", "x": 83, "y": 2, "props": {} }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "a": { "part": "bb1", "pin": "j7" },
+      "b": { "part": "bb1", "pin": "bp7" },
+      "color": "#e53935",
+      "points": [{ "x": 50, "y": 21 }]
+    },
+    {
+      "id": "w2",
+      "a": { "part": "bb1", "pin": "j4" },
+      "b": { "part": "bb1", "pin": "bn4" },
+      "color": "#212121",
+      "points": [{ "x": 47, "y": 21 }]
+    },
+    {
+      "id": "w3",
+      "a": { "part": "bb1", "pin": "j15" },
+      "b": { "part": "bb1", "pin": "bn15" },
+      "color": "#212121",
+      "points": [{ "x": 58, "y": 21 }]
+    },
+    {
+      "id": "w4",
+      "a": { "part": "bb1", "pin": "j9" },
+      "b": { "part": "bb1", "pin": "bn9" },
+      "color": "#212121",
+      "points": [{ "x": 52, "y": 21 }]
+    },
+    {
+      "id": "w5",
+      "a": { "part": "bb1", "pin": "g4" },
+      "b": { "part": "bb1", "pin": "tn4" },
+      "color": "#212121",
+      "points": [{ "x": 48, "y": 16 }, { "x": 48, "y": 6 }]
+    },
+    {
+      "id": "w6",
+      "a": { "part": "lcd", "pin": "GND" },
+      "b": { "part": "bb1", "pin": "tn29" },
+      "color": "#212121",
+      "points": [{ "x": 77, "y": 6 }]
+    },
+    {
+      "id": "w7",
+      "a": { "part": "lcd", "pin": "VCC" },
+      "b": { "part": "bb1", "pin": "tp29" },
+      "color": "#e53935",
+      "points": [{ "x": 73, "y": 7 }, { "x": 73, "y": 5 }]
+    },
+    {
+      "id": "w8",
+      "a": { "part": "door", "pin": "2" },
+      "b": { "part": "bb1", "pin": "bn29" },
+      "color": "#212121",
+      "points": [{ "x": 82, "y": 29 }, { "x": 72, "y": 29 }]
+    },
+    {
+      "id": "w9",
+      "a": { "part": "nucleo", "pin": "GND_P2" },
+      "b": { "part": "bb1", "pin": "bn1" },
+      "color": "#212121",
+      "points": [{ "x": 25, "y": 36 }, { "x": 44, "y": 36 }]
+    },
+    {
+      "id": "w10",
+      "a": { "part": "bb1", "pin": "g2" },
+      "b": { "part": "nucleo", "pin": "D8" },
+      "color": "#1e88e5",
+      "points": [{ "x": 40, "y": 16 }, { "x": 40, "y": 0 }, { "x": 25, "y": 0 }]
+    },
+    {
+      "id": "w11",
+      "a": { "part": "nucleo", "pin": "3V3" },
+      "b": { "part": "bb1", "pin": "bp1" },
+      "color": "#e53935",
+      "points": [{ "x": 22, "y": 37 }, { "x": 43, "y": 37 }, { "x": 43, "y": 22 }]
+    },
+    {
+      "id": "w12",
+      "a": { "part": "nucleo", "pin": "A0" },
+      "b": { "part": "bb1", "pin": "j8" },
+      "color": "#43a047",
+      "points": [{ "x": 28, "y": 38 }, { "x": 51, "y": 38 }]
+    },
+    {
+      "id": "w13",
+      "a": { "part": "nucleo", "pin": "D6" },
+      "b": { "part": "bb1", "pin": "f12" },
+      "color": "#fb8c00",
+      "points": [{ "x": 27, "y": -1 }, { "x": 55, "y": -1 }]
+    },
+    {
+      "id": "w14",
+      "a": { "part": "nucleo", "pin": "5V" },
+      "b": { "part": "bb1", "pin": "tp1" },
+      "color": "#e53935",
+      "points": [{ "x": 23, "y": 39 }, { "x": 42, "y": 39 }, { "x": 42, "y": 5 }]
+    },
+    {
+      "id": "w15",
+      "a": { "part": "lcd", "pin": "SDA" },
+      "b": { "part": "nucleo", "pin": "D14" },
+      "color": "#8e24aa",
+      "points": [{ "x": 71, "y": 8 }, { "x": 71, "y": -2 }, { "x": 17, "y": -2 }]
+    },
+    {
+      "id": "w16",
+      "a": { "part": "lcd", "pin": "SCL" },
+      "b": { "part": "nucleo", "pin": "D15" },
+      "color": "#fdd835",
+      "points": [{ "x": 74, "y": 9 }, { "x": 74, "y": -3 }, { "x": 16, "y": -3 }]
+    },
+    {
+      "id": "w17",
+      "a": { "part": "door", "pin": "1" },
+      "b": { "part": "nucleo", "pin": "D2" },
+      "color": "#00897b",
+      "points": [{ "x": 81, "y": 28 }, { "x": 61, "y": 28 }, { "x": 61, "y": 1 }, { "x": 31, "y": 1 }]
+    }
+  ]
+}

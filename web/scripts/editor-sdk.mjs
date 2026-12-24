@@ -69,7 +69,7 @@ const LIBC_HEADERS = ["stdio.h", "string.h", "stdlib.h", "math.h", "stdint.h", "
 
 function symbolIndex() {
   const headers = [
-    ...["main.h"].map((f) => ({ file: `hal-common/${f}`, path: join(fw, "hal-common", "Inc", f) })),
+    ...["main.h", "kit.h"].map((f) => ({ file: `hal-common/${f}`, path: join(fw, "hal-common", "Inc", f) })),
     ...HAL_HEADERS.map((m) => ({ file: `hal/${m}.h`, path: join(vendor, "stm32f4xx_hal_driver", "Inc", `${m}.h`) })),
     ...["stm32f401xe.h", "stm32f4xx.h", "system_stm32f4xx.h"].map((f) => ({ file: `device/${f}`, path: join(vendor, "cmsis_device_f4", "Include", f) })),
     ...["core_cm4.h", "cmsis_gcc.h"].map((f) => ({ file: `cmsis/${f}`, path: join(vendor, "CMSIS", "Include", f) })),

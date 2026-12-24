@@ -23,15 +23,11 @@ export async function loadAppModel() {
     platform: "node",
     write: false,
     jsx: "automatic",
-    external: ["react", "react/jsx-runtime", "react-dom"],
     loader: { ".css": "empty" },
     logLevel: "silent",
   });
-  // A data: URL cannot resolve bare imports; the drawings are never called.
-  const code = out.outputFiles[0].text.replace(/^import .* from "react(\/jsx-runtime)?";$/gm, (line) =>
-    line.replace(/import (.*) from .*/, "const $1 = {};").replace(/ as /g, ": "),
-  );
-  return import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
+  // React is bundled too: a data: URL cannot resolve bare imports.
+  return import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
 }
 
 /**

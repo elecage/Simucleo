@@ -1,0 +1,91 @@
+{
+  "format": "simucleo-project",
+  "version": 1,
+  "name": "화분 표정 표시기",
+  "parts": [
+    { "id": "nucleo", "kind": "nucleo-f401re", "x": 4, "y": 2, "props": {} },
+    { "id": "bb1", "kind": "breadboard-half", "x": 42, "y": 4, "props": {} },
+    { "id": "soil", "kind": "soil-moisture", "x": 80, "y": 2, "props": {} },
+    { "id": "oled", "kind": "oled-ssd1306", "x": 92, "y": 2, "props": {} },
+    { "id": "sw1", "kind": "tact-switch", "x": 45, "y": 12, "props": {} }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "a": { "part": "bb1", "pin": "j2" },
+      "b": { "part": "bb1", "pin": "bn2" },
+      "color": "#212121",
+      "points": [{ "x": 45, "y": 21 }]
+    },
+    {
+      "id": "w2",
+      "a": { "part": "nucleo", "pin": "D4" },
+      "b": { "part": "bb1", "pin": "a2" },
+      "color": "#1e88e5",
+      "points": [{ "x": 29, "y": 0 }, { "x": 45, "y": 0 }]
+    },
+    {
+      "id": "w3",
+      "a": { "part": "oled", "pin": "GND" },
+      "b": { "part": "soil", "pin": "GND" },
+      "color": "#212121",
+      "points": [{ "x": 96, "y": 0 }, { "x": 90, "y": 0 }, { "x": 90, "y": 13 }, { "x": 84, "y": 13 }]
+    },
+    {
+      "id": "w4",
+      "a": { "part": "soil", "pin": "VCC" },
+      "b": { "part": "bb1", "pin": "bp29" },
+      "color": "#e53935",
+      "points": [{ "x": 83, "y": 22 }]
+    },
+    {
+      "id": "w5",
+      "a": { "part": "nucleo", "pin": "GND_P2" },
+      "b": { "part": "bb1", "pin": "bn1" },
+      "color": "#212121",
+      "points": [{ "x": 25, "y": 36 }, { "x": 44, "y": 36 }]
+    },
+    {
+      "id": "w6",
+      "a": { "part": "nucleo", "pin": "3V3" },
+      "b": { "part": "bb1", "pin": "bp1" },
+      "color": "#e53935",
+      "points": [{ "x": 22, "y": 37 }, { "x": 43, "y": 37 }, { "x": 43, "y": 22 }]
+    },
+    {
+      "id": "w7",
+      "a": { "part": "oled", "pin": "VCC" },
+      "b": { "part": "soil", "pin": "VCC" },
+      "color": "#e53935",
+      "points": [{ "x": 97, "y": -1 }, { "x": 78, "y": -1 }, { "x": 78, "y": 12 }, { "x": 83, "y": 12 }]
+    },
+    {
+      "id": "w8",
+      "a": { "part": "soil", "pin": "GND" },
+      "b": { "part": "bb1", "pin": "bn29" },
+      "color": "#212121",
+      "points": [{ "x": 84, "y": 23 }]
+    },
+    {
+      "id": "w9",
+      "a": { "part": "nucleo", "pin": "A0" },
+      "b": { "part": "soil", "pin": "AO" },
+      "color": "#43a047",
+      "points": [{ "x": 28, "y": 38 }, { "x": 85, "y": 38 }]
+    },
+    {
+      "id": "w10",
+      "a": { "part": "nucleo", "pin": "D15" },
+      "b": { "part": "oled", "pin": "SCL" },
+      "color": "#fb8c00",
+      "points": [{ "x": 16, "y": -2 }, { "x": 98, "y": -2 }]
+    },
+    {
+      "id": "w11",
+      "a": { "part": "nucleo", "pin": "D14" },
+      "b": { "part": "oled", "pin": "SDA" },
+      "color": "#8e24aa",
+      "points": [{ "x": 17, "y": -3 }, { "x": 99, "y": -3 }]
+    }
+  ]
+}

@@ -1,7 +1,8 @@
-import { memo, useCallback, useEffect, useRef, useState, type MutableRefObject, type PointerEvent as RPointerEvent } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type PointerEvent as RPointerEvent } from "react";
 import { PART_BY_KIND } from "../parts";
 import { PITCH, type ControlPointer, type ControlSession, type PartDef, type PropValues, type VisualState } from "../parts/types";
 import { pinKey, pinPosition, type PlacedPart as PartInstance, type PinRef, type Point, type Project } from "./model";
+import { LightRoomContext, PartOriginContext } from "../parts/light";
 import { usePerfLite } from "../sim/perfStore";
 import { countRender } from "../sim/renderCount";
 import { sameJson } from "../sim/sameJson";
@@ -34,11 +35,26 @@ interface Props {
   reveal?: { id: string; seq: number };
   /** Pins (`part:pin`) of wiring checks that failed at grading (M24). */
   marks?: Set<string>;
+  /** The room's light is off: only what shines shows clearly. */
+  dark?: boolean;
+  /**
+   * For fingers (the phone screen): the circuit is operated, not edited.
+   * One finger works a control or moves the view, two zoom; parts stay put,
+   * pins and wires do nothing. Fits itself again when its size changes,
+   * until the view was moved.
+   */
+  operate?: boolean;
+  /**
+   * With `operate`, for one enlarged part: the view never moves, and a touch
+   * just beside a control or key works the nearest one.
+   */
+  still?: boolean;
 }
 
 type Drag =
   | { kind: "part"; id: string; dx: number; dy: number }
-  | { kind: "pan"; sx: number; sy: number; vx: number; vy: number }
+  /** `tap`: the part it started on, selected if the finger does not move (operate mode). */
+  | { kind: "pan"; sx: number; sy: number; vx: number; vy: number; tap?: string }
   | { kind: "wire"; sx: number; sy: number; moved: boolean }
   | { kind: "point"; wire: string; index: number }
   | { kind: "end"; wire: string; end: "a" | "b" }
@@ -51,6 +67,8 @@ interface Live {
   control: string;
   session: ControlSession;
   held: boolean;
+  /** Where the pointer was last. */
+  at: ControlPointer;
 }
 
 /** Prop writes from a drag reach the simulator at most this often (ms):
@@ -58,6 +76,8 @@ interface Live {
 const PROP_INTERVAL = 50;
 /** Timed controls (a warming sensor) step this often (ms). */
 const TICK_MS = 100;
+/** Enough of them for any control to come to rest (10 min). */
+const LET_GO_TICKS = 6000;
 /** Pointer travel (px) that turns a press-and-hold control into a move. */
 const HOLD_SLOP = 5;
 
@@ -78,8 +98,13 @@ const MAX_SCALE = 8;
 const SNAP = 7;
 /** Pointer travel (px) that turns a press on a pin into a drag-to-wire. */
 const DRAG_START = 4;
+/** A finger this close (px) to a control of an enlarged part means it. */
+const FINGER = 16;
+/** How long such a tap holds a key down (ms): firmware debounces and scans. */
+const TAP_MS = 150;
 
-const clampScale = (s: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, s));
+/** A wide circuit on a phone needs less than MIN_SCALE to fit. */
+const MIN_SCALE_PHONE = 0.1;
 
 /** What a part's body and pins do with the pointer: the canvas's latest handlers, behind a ref (M31). */
 interface PartHandlers {
@@ -127,12 +152,14 @@ const PartBody = memo(
           onPointerLeave={() => h.current.bodyLeave()}
           onPointerDown={(e) => h.current.bodyDown(e, part, def)}
         >
-          {def.render({ ...def.props, ...part.props, ...extra }, {
-            ...(visual ?? {}),
-            pressed: action !== undefined && action !== "reset",
-            action,
-            control,
-          })}
+          <PartOriginContext.Provider value={{ x: part.x * PITCH, y: part.y * PITCH }}>
+            {def.render({ ...def.props, ...part.props, ...extra }, {
+              ...(visual ?? {}),
+              pressed: action !== undefined && action !== "reset",
+              action,
+              control,
+            })}
+          </PartOriginContext.Provider>
         </g>
       </g>
     );
@@ -197,10 +224,15 @@ export function Canvas({
   onViewCenter,
   reveal,
   marks,
+  dark = false,
+  operate = false,
+  still = false,
 }: Props) {
   countRender("canvas");
   const lite = usePerfLite();
   const svgRef = useRef<SVGSVGElement>(null);
+  const [lightLayer, setLightLayer] = useState<SVGGElement | null>(null);
+  const room = useMemo(() => ({ layer: lightLayer, dark }), [lightLayer, dark]);
   const [view, setView] = useState({ x: 0, y: 0, scale: BASE_SCALE });
   // The viewBox is worked out from the canvas's size when it renders, so a
   // new size (a panel dragged wider, the window resized) must render again
@@ -209,17 +241,26 @@ export function Canvas({
   useEffect(() => {
     const el = svgRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setBox(`${el.clientWidth}x${el.clientHeight}`));
+    const ro = new ResizeObserver(() => {
+      setBox(`${el.clientWidth}x${el.clientHeight}`);
+      if (operate && !viewMoved.current) fitRef.current();
+    });
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [operate]);
+  /** The view was moved or zoomed since the last fit. */
+  const viewMoved = useRef(false);
+  const clampScale = useCallback((s: number) => Math.min(MAX_SCALE, Math.max(operate ? MIN_SCALE_PHONE : MIN_SCALE, s)), [operate]);
+  /** The fingers on the canvas (operate mode), and the two zooming it. */
+  const fingers = useRef(new Map<number, Point>());
+  const pinch = useRef<{ d: number; x: number; y: number } | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   /** The pointer the current drag follows (one gesture at a time). */
   const dragPointer = useRef<number | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [mouse, setMouse] = useState({ x: 0, y: 0 });
   const [hover, setHover] = useState<{ pin: PinRef; label: string } | null>(null);
-  const [pressed, setPressed] = useState<{ part: string; action: string } | null>(null);
+  const [pressed, setPressed] = useState<{ part: string; action: string; pointer: number } | null>(null);
   /** The control under the pointer: its hint is shown next to it. */
   const [controlHint, setControlHint] = useState<{ text: string; x: number; y: number } | null>(null);
   /** The control held down now, shown by its part (`visual.control`). */
@@ -271,7 +312,6 @@ export function Canvas({
     },
     [flushProps],
   );
-  useEffect(() => () => clearTimeout(sendTimer.current ?? undefined), []);
 
   /** A part's props as they are now, including unsent control writes. */
   const propsOf = useCallback((id: string) => {
@@ -303,7 +343,30 @@ export function Canvas({
   const startTicking = () => {
     ticker.current ??= setInterval(tick, TICK_MS);
   };
-  useEffect(() => () => clearInterval(ticker.current ?? undefined), []);
+  /**
+   * The canvas goes away (a phone's tab was changed with another finger):
+   * whatever is held lets go, and what would have sprung or cooled back
+   * over time is back at once, as nothing is left to do it.
+   */
+  const letGo = useRef(() => {});
+  letGo.current = () => {
+    clearInterval(ticker.current ?? undefined);
+    if (pressed) onPartAction?.(pressed.part, pressed.action, false);
+    const write = (part: string, set: PropValues | void) => set && unsent.current.set(part, { ...unsent.current.get(part), ...set });
+    for (const { part, session, held, at } of live.current.values()) {
+      if (!projectRef.current.parts.some((p) => p.id === part)) continue;
+      let t = performance.now();
+      if (held) write(part, session.release?.({ ...at, t }));
+      for (let i = 0; session.tick && i < LET_GO_TICKS; i++) {
+        const r = session.tick((t += TICK_MS), false, propsOf(part));
+        write(part, r.set);
+        if (r.done) break;
+      }
+    }
+    live.current.clear();
+    flushProps();
+  };
+  useEffect(() => () => letGo.current(), []);
 
   /** The pointer of `e` in the part's own coordinates. */
   const pointerIn = (e: { clientX: number; clientY: number }, partId: string): ControlPointer => {
@@ -327,7 +390,8 @@ export function Canvas({
   // Release a pressed board button wherever the pointer goes up.
   useEffect(() => {
     if (!pressed) return;
-    const up = () => {
+    const up = (e: PointerEvent) => {
+      if (e.pointerId !== pressed.pointer) return;
       onPartAction?.(pressed.part, pressed.action, false);
       setPressed(null);
     };
@@ -348,18 +412,20 @@ export function Canvas({
     const r = el.getBoundingClientRect();
     const cx = (clientX ?? r.left + r.width / 2) - r.left;
     const cy = (clientY ?? r.top + r.height / 2) - r.top;
+    viewMoved.current = true;
     setView((v) => {
       const scale = clampScale(v.scale * factor);
       const px = cx / v.scale + v.x;
       const py = cy / v.scale + v.y;
       return { scale, x: px - cx / scale, y: py - cy / scale };
     });
-  }, []);
+  }, [clampScale]);
 
   /** Zoom and pan so every part is visible. */
   const fit = () => {
     const el = svgRef.current;
-    if (!el || project.parts.length === 0) return;
+    if (!el || project.parts.length === 0 || !el.clientWidth) return;
+    viewMoved.current = false;
     let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
     for (const p of project.parts) {
       const def = PART_BY_KIND[p.kind];
@@ -389,11 +455,14 @@ export function Canvas({
       }
     }
     const [w, h] = [(x1 - x0) * PITCH, (y1 - y0) * PITCH];
-    const scale = clampScale(Math.min(el.clientWidth / w, el.clientHeight / h));
+    // Below the row of view and zoom buttons.
+    const top = operate ? 0 : Math.min(44, el.clientHeight / 4);
+    const room = el.clientHeight - top;
+    const scale = clampScale(Math.min(el.clientWidth / w, room / h));
     setView({
       scale,
       x: x0 * PITCH - (el.clientWidth / scale - w) / 2,
-      y: y0 * PITCH - (el.clientHeight / scale - h) / 2,
+      y: y0 * PITCH - (room / scale - h) / 2 - top / scale,
     });
   };
   const fitRef = useRef(fit);
@@ -450,6 +519,7 @@ export function Canvas({
     const el = svgRef.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
+      if (still) return;
       e.preventDefault();
       // Over a control that turns with the wheel (a knob): turn it.
       const el = e.target instanceof Element ? e.target.closest("[data-drag]") : null;
@@ -468,7 +538,7 @@ export function Canvas({
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [zoomBy, propsOf, writeProps]);
+  }, [zoomBy, propsOf, writeProps, still]);
 
   // --------------------------------------------------------- geometry
 
@@ -561,9 +631,54 @@ export function Canvas({
     dragPointer.current = null;
     setDrag(null);
   };
+  /** Two fingers now: they zoom, and what the first one held lets go. */
+  const startPinch = () => {
+    const [first] = fingers.current.values();
+    if (drag) dropDrag({ clientX: first.x, clientY: first.y });
+    if (pressed) {
+      onPartAction?.(pressed.part, pressed.action, false);
+      setPressed(null);
+    }
+    pinch.current = pinchNow();
+  };
+  const pinchNow = () => {
+    const [a, b] = [...fingers.current.values()];
+    return { d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  };
+  const movePinch = () => {
+    const was = pinch.current!;
+    const now = pinchNow();
+    pinch.current = now;
+    const r = svgRef.current!.getBoundingClientRect();
+    viewMoved.current = true;
+    // What was between the fingers stays between them.
+    setView((v) => {
+      const scale = clampScale((v.scale * now.d) / was.d);
+      return {
+        scale,
+        x: v.x + (was.x - r.left) / v.scale - (now.x - r.left) / scale,
+        y: v.y + (was.y - r.top) / v.scale - (now.y - r.top) / scale,
+      };
+    });
+  };
   /** Another finger while one drag is on: the drag belongs to the first. */
   const otherPointer = (e: RPointerEvent) => dragPointer.current !== null && e.pointerId !== dragPointer.current;
   const endDrag = (e: RPointerEvent) => {
+    const tap = nearTap.current;
+    if (tap?.pointer === e.pointerId) {
+      nearTap.current = null;
+      if (e.type === "pointerup" && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) <= HOLD_SLOP * 2) {
+        onPartAction?.(tap.part, tap.action, true);
+        setTimeout(() => onPartAction?.(tap.part, tap.action, false), TAP_MS);
+      }
+      return;
+    }
+    fingers.current.delete(e.pointerId);
+    if (pinch.current) {
+      // The finger left over does nothing until it is lifted too.
+      if (fingers.current.size < 2) pinch.current = null;
+      return;
+    }
     if (otherPointer(e)) return;
     dragPointer.current = null;
     if (drag?.kind === "control") releaseControl(drag.key, e);
@@ -575,6 +690,7 @@ export function Canvas({
       const other = w && (drag.end === "a" ? w.b : w.a);
       if (w && target && other && pinKey(target) !== pinKey(other)) onMoveWireEnd?.(w.id, drag.end, target);
     }
+    if (drag?.kind === "pan" && drag.tap && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) <= HOLD_SLOP * 2) onSelect(drag.tap);
     if (drag?.kind === "wire" && drag.moved && pending) {
       // Drag-to-wire: released over (or near) a pin.
       const target = nearestPin(toCanvas(e));
@@ -584,6 +700,8 @@ export function Canvas({
   };
 
   const onPointerMove = (e: RPointerEvent) => {
+    if (fingers.current.has(e.pointerId)) fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch.current) return movePinch();
     if (otherPointer(e)) return;
     if (drag && e.buttons === 0) {
       // The release happened somewhere we could not see it.
@@ -595,6 +713,7 @@ export function Canvas({
     if (drag?.kind === "part") {
       onMovePart(drag.id, Math.round(p.x / PITCH - drag.dx), Math.round(p.y / PITCH - drag.dy));
     } else if (drag?.kind === "pan") {
+      viewMoved.current = true;
       setView((v) => ({ ...v, x: drag.vx - (e.clientX - drag.sx) / v.scale, y: drag.vy - (e.clientY - drag.sy) / v.scale }));
     } else if (drag?.kind === "wire" && !drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > DRAG_START) {
       setDrag({ ...drag, moved: true });
@@ -602,11 +721,21 @@ export function Canvas({
       if (drag.holdOnly && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > HOLD_SLOP) {
         // Pressed to touch, but dragged: it is a move after all.
         releaseControl(drag.key, e);
+        if (still) {
+          dragPointer.current = null;
+          setDrag(null);
+          return;
+        }
+        if (operate) {
+          setDrag({ kind: "pan", sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y });
+          return;
+        }
         setDrag({ kind: "part", id: drag.part, dx: drag.dx, dy: drag.dy });
         return;
       }
       const l = live.current.get(drag.key);
-      const r = l?.session.move?.(pointerIn(e, drag.part));
+      if (l) l.at = pointerIn(e, drag.part);
+      const r = l?.session.move?.(l.at);
       if (r) writeProps(drag.part, r);
     } else if (drag?.kind === "point" && onUpdateWire) {
       const w = project.wires.find((x) => x.id === drag.wire);
@@ -628,15 +757,50 @@ export function Canvas({
   const selectedWire = project.wires.find((w) => w.id === selected);
 
   // The handlers the memoized bodies and pins call, always the latest.
+  /** The control just operated: its hint stays away until the pointer has left it. */
+  const hintUsed = useRef<Element | null>(null);
   const handlers = useRef<PartHandlers>(null as unknown as PartHandlers);
+  /** A touch just beside a key: pressed when the finger lifts there (it may be scrolling the panel instead). */
+  const nearTap = useRef<{ pointer: number; x: number; y: number; part: string; action: string } | null>(null);
+  /** The control or key nearest to a touch that missed them all. */
+  const nearestControl = (e: { clientX: number; clientY: number }): Element | null => {
+    let best: Element | null = null;
+    let bestD = FINGER;
+    for (const el of svgRef.current!.querySelectorAll("[data-drag], [data-action]")) {
+      const r = el.getBoundingClientRect();
+      const d = Math.hypot(Math.max(r.left - e.clientX, 0, e.clientX - r.right), Math.max(r.top - e.clientY, 0, e.clientY - r.bottom));
+      if (d < bestD) [best, bestD] = [el, d];
+    }
+    return best;
+  };
+  // An enlarged part's panel scrolls, except from a control: a drag on one
+  // must not be taken over half way. (`touch-action` on the drawing's inner
+  // elements does not stop the browser from that.)
+  const nearestRef = useRef(nearestControl);
+  nearestRef.current = nearestControl;
+  useEffect(() => {
+    const el = svgRef.current;
+    if (!el || !still) return;
+    const onTouch = (e: TouchEvent) => {
+      const at = e.changedTouches[0];
+      const onIt = e.target instanceof Element && e.target.closest("[data-drag], [data-action]");
+      if (onIt || nearestRef.current(at)?.matches("[data-drag]")) e.preventDefault();
+    };
+    el.addEventListener("touchstart", onTouch, { passive: false });
+    return () => el.removeEventListener("touchstart", onTouch);
+  }, [still]);
   handlers.current = {
     bodyOver: (e, def) => {
       const el = (e.target as Element).closest("[data-drag]");
       const hint = el && def.controls?.[el.getAttribute("data-drag")!]?.hint;
+      if (el !== hintUsed.current) hintUsed.current = null;
       const r = svgRef.current!.getBoundingClientRect();
-      setControlHint(hint ? { text: hint, x: e.clientX - r.left, y: e.clientY - r.top } : null);
+      setControlHint(hint && !hintUsed.current ? { text: hint, x: e.clientX - r.left, y: e.clientY - r.top } : null);
     },
-    bodyLeave: () => setControlHint(null),
+    bodyLeave: () => {
+      hintUsed.current = null;
+      setControlHint(null);
+    },
     bodyDown: (e, part, def) => {
       e.stopPropagation();
       if (pending) {
@@ -644,16 +808,21 @@ export function Canvas({
         return;
       }
       const p = toCanvas(e);
-      const name = (e.target as Element).closest("[data-drag]")?.getAttribute("data-drag");
+      const hit = e.target as Element;
+      const target = still && !hit.closest("[data-drag], [data-action]") ? (nearestControl(e) ?? hit) : hit;
+      const name = target.closest("[data-drag]")?.getAttribute("data-drag");
       const control = name ? def.controls?.[name] : undefined;
       if (name && control && onPropChange) {
         // Operate the part (knob, lamp, touch…); the rest of its body moves it.
         onSelect(part.id);
+        hintUsed.current = target.closest("[data-drag]");
+        setControlHint(null);
         const key = `${part.id}|${name}`;
         // Still cooling from the last touch: carry on from there.
         const before = live.current.get(key);
-        const session = control.start(pointerIn(e, part.id), propsOf(part.id), before?.session.carry);
-        live.current.set(key, { part: part.id, control: name, session, held: true });
+        const at = pointerIn(e, part.id);
+        const session = control.start(at, propsOf(part.id), before?.session.carry);
+        live.current.set(key, { part: part.id, control: name, session, held: true, at });
         if (session.set) writeProps(part.id, session.set);
         if (session.tick) startTicking();
         setHeld({ part: part.id, control: name });
@@ -669,10 +838,19 @@ export function Canvas({
         });
         return;
       }
-      const action = (e.target as Element).closest("[data-action]")?.getAttribute("data-action");
+      const action = target.closest("[data-action]")?.getAttribute("data-action");
       if (action && onPartAction) {
-        setPressed({ part: part.id, action });
+        if (target !== hit && e.pointerType === "touch") {
+          nearTap.current = { pointer: e.pointerId, x: e.clientX, y: e.clientY, part: part.id, action };
+          return;
+        }
+        setPressed({ part: part.id, action, pointer: e.pointerId });
         onPartAction(part.id, action, true);
+        return;
+      }
+      if (still) return;
+      if (operate) {
+        startDrag(e, { kind: "pan", sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, tap: part.id });
         return;
       }
       onSelect(part.id);
@@ -697,7 +875,7 @@ export function Canvas({
   const vw = (svgRef.current?.clientWidth ?? 1200) / view.scale;
   const vh = (svgRef.current?.clientHeight ?? 800) / view.scale;
   const outOfView = (part: PartInstance, def: PartDef) => {
-    const m = 4 * PITCH; // what a part draws beyond its box (a glow, a lamp)
+    const m = 7 * PITCH; // what a part draws beyond its box (a glow, a lamp)
     const [x0, y0] = [part.x * PITCH - m, part.y * PITCH - m];
     const [x1, y1] = [(part.x + def.w) * PITCH + m, (part.y + def.h) * PITCH + m];
     return x1 < view.x || y1 < view.y || x0 > view.x + vw || y0 > view.y + vh;
@@ -743,7 +921,8 @@ export function Canvas({
     ));
 
   return (
-    <div className={pending ? "canvas-wrap wiring" : "canvas-wrap"}>
+    <LightRoomContext.Provider value={room}>
+    <div className={`canvas-wrap${pending ? " wiring" : ""}${operate ? " operate" : ""}${still ? " still" : ""}`}>
       <svg
         ref={svgRef}
         className="canvas"
@@ -754,12 +933,27 @@ export function Canvas({
             wiringClick(toCanvas(e));
             return;
           }
+          if (still) {
+            const [part] = project.parts;
+            if (part) handlers.current.bodyDown(e, part, PART_BY_KIND[part.kind]);
+            return;
+          }
           onSelect(null);
           startDrag(e, { kind: "pan", sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y });
         }}
         onPointerDownCapture={(e) => {
           // One gesture at a time: a second finger cannot start another
           // drag (it would take over the first one's release).
+          if (operate && !still) {
+            // (A finger lifted where we could not see it: the first of a new touch clears it.)
+            if (e.isPrimary) fingers.current.clear();
+            fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (fingers.current.size > 1) {
+              e.stopPropagation();
+              if (fingers.current.size === 2) startPinch();
+            }
+            return;
+          }
           if (otherPointer(e)) e.stopPropagation();
         }}
         onPointerMove={onPointerMove}
@@ -878,9 +1072,11 @@ export function Canvas({
               </rect>
             );
           })}
+        {dark && <rect x={view.x - 5000} y={view.y - 5000} width={20000} height={20000} className="dark-room" />}
+        <g ref={setLightLayer} className={dark ? "lights dark" : "lights"} />
       </svg>
-      {hover && <div className="tooltip">{hover.label}</div>}
-      {controlHint && !pending && (
+      {hover && !operate && <div className="tooltip">{hover.label}</div>}
+      {controlHint && !pending && !held && !operate && (
         <div className="control-hint" data-testid="control-hint" style={{
             left: Math.max(4, Math.min(controlHint.x + 14, (svgRef.current?.clientWidth ?? 1200) - 270)),
             top: controlHint.y + 18 > (svgRef.current?.clientHeight ?? 800) - 60 ? controlHint.y - 60 : controlHint.y + 18,
@@ -893,7 +1089,7 @@ export function Canvas({
           {t("배선 중: 다른 핀을 클릭(또는 끌어다 놓기) · 빈 곳 클릭 = 꺾는 점 · Backspace = 점 취소 · Esc/우클릭 = 취소")}
         </div>
       )}
-      <div className="zoom-controls" role="group" aria-label={t("확대/축소")}>
+      {!operate && <div className="zoom-controls" role="group" aria-label={t("확대/축소")}>
         <button onClick={() => zoomBy(1 / 1.25)} aria-label={t("축소")} title={t("축소 (−, 휠)")}>
           −
         </button>
@@ -911,7 +1107,8 @@ export function Canvas({
         <button onClick={fit} title={t("모든 부품이 보이게 맞춤")}>
           {t("⤢ 맞춤")}
         </button>
-      </div>
+      </div>}
     </div>
+    </LightRoomContext.Provider>
   );
 }

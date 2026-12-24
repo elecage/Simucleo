@@ -26,6 +26,7 @@
 //! Visual quantities are integrated over time (in core cycles) between
 //! display frames, so a 25 % PWM duty shows as a dimmer LED.
 
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
@@ -36,6 +37,10 @@ use crate::devices::{
 
 use crate::tft::{Tft, TftConfig};
 use crate::thermocouple::{ProbeFault, TcChip, Thermocouple, TC_VMIN};
+use crate::tier10::{
+    soil_volts, Bh1750, Eeprom, GearMotor, Hx711, Ina219, Pca9685, Process, ProcessKind, Robot,
+    HX711_VMIN, INA219_SHUNT, RIG_VMIN,
+};
 use crate::tier8::{Bmp280, Hc595, Pir, Tm1637, PIR_VMIN};
 use crate::tier9::{
     l298n_bridge, BipolarStepper, CoilDrive, Esc, EscState, HallBldc, PhaseBridge, PhaseDrive,
@@ -308,6 +313,28 @@ pub struct PartVisual {
     /// ([`CircuitSim::tft_pixels`]) when `version` moves.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tft: Option<TftView>,
+    /// What a controlled process or a meter is at now (M40): soil
+    /// moisture %, °C, level %, grams, mA.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value: Option<f64>,
+    /// The robot on its table (M40).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub robot: Option<RobotView>,
+}
+
+/// Where the robot is and what it senses (M40).
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+pub struct RobotView {
+    /// cm on the table, degrees clockwise from "to the right".
+    pub x: f64,
+    pub y: f64,
+    pub heading: f64,
+    /// Line sensors S1–S5 as bits 0–4 (1 = black).
+    pub line: u8,
+    /// Ultrasonic distance (cm).
+    pub range: f64,
+    /// Pushing against a wall.
+    pub hit: bool,
 }
 
 /// What a colour TFT display shows (M35).
@@ -539,6 +566,10 @@ pub struct CircuitSim {
     shift_parts: Vec<ShiftPart>,
     tm_parts: Vec<TmPart>,
     pir_parts: Vec<PirPart>,
+    /// M40: parts with a simulated mechanism or process behind them, and
+    /// current monitors.
+    rig_parts: Vec<RigPart>,
+    meter_parts: Vec<MeterPart>,
     /// NeoPixel parts: (id, DIN, DOUT), for chains.
     pixel_parts: Vec<(String, usize, usize)>,
     /// M21: bipolar steppers, step drivers, L298N modules and ESCs, with
@@ -660,6 +691,28 @@ struct PirPart {
     id: String,
     vcc: usize,
     gnd: usize,
+}
+
+/// A part whose device follows logic inputs (M40): an HX711, a gear motor,
+/// a controlled process, a robot.
+#[derive(Debug, Clone)]
+struct RigPart {
+    id: String,
+    vcc: usize,
+    gnd: usize,
+    vmin: f64,
+    inputs: Vec<usize>,
+    /// The element whose voltage a process sets.
+    sensor: Option<usize>,
+}
+
+/// An INA219's shunt (M40): VIN+ and VIN−.
+#[derive(Debug, Clone)]
+struct MeterPart {
+    id: String,
+    gnd: usize,
+    plus: usize,
+    minus: usize,
 }
 
 /// Where the current in a stepper coil comes from: output pair `bridge`
@@ -951,6 +1004,8 @@ impl CircuitSim {
             shift_parts: Vec::new(),
             tm_parts: Vec::new(),
             pir_parts: Vec::new(),
+            rig_parts: Vec::new(),
+            meter_parts: Vec::new(),
             pixel_parts: Vec::new(),
             stepper_parts: Vec::new(),
             driver_parts: Vec::new(),
@@ -1033,6 +1088,14 @@ impl CircuitSim {
                 Device::Tft(x) => **x = Tft::new(x.cfg),
                 Device::Tc(x) => **x = x.power_cycled(),
                 Device::Can(c) => c.power_cycle(),
+                Device::Light(x) => *x = Bh1750::new(x.address, x.lux),
+                Device::Meter(x) => *x = Ina219::new(x.address),
+                Device::Eeprom(x) => x.power_cycle(),
+                Device::Pwm(x) => **x = Pca9685::new(x.address),
+                Device::Scale(x) => *x = Hx711::new(x.grams),
+                Device::Gear(x) => x.rebase(),
+                Device::Process(x) => x.restart(),
+                Device::Robot(x) => x.restart(),
             }
         }
         self.can.reset_time();
@@ -1055,6 +1118,10 @@ impl CircuitSim {
             e.rebase(0.0);
             *last = None;
         }
+        // What the last program did wrong is over; what is wrong with the
+        // circuit itself is found again by the next solution.
+        self.warnings = self.value_warnings.iter().cloned().collect();
+        self.cache.clear();
         self.clock = (time, 0.0, self.clock.2);
         self.drives = None;
         self.current = None;
@@ -1292,6 +1359,8 @@ impl CircuitSim {
         let mut shift_parts = Vec::new();
         let mut tm_parts = Vec::new();
         let mut pir_parts = Vec::new();
+        let mut rig_parts: Vec<RigPart> = Vec::new();
+        let mut meter_parts: Vec<MeterPart> = Vec::new();
         let mut pixel_parts = Vec::new();
         let mut stepper_parts: Vec<StepperPart> = Vec::new();
         let mut driver_parts: Vec<DriverPart> = Vec::new();
@@ -2369,6 +2438,219 @@ impl CircuitSim {
                         x.set_motion(now_s, motion);
                     }
                 }
+                "soil-moisture" => {
+                    // Capacitive probe with its own regulator.
+                    let vis = add_visual(&p.id, VisualKind::Sensor, 1);
+                    let pin = |n: &str| PinRef::new(&p.id, n);
+                    elements.push(Element::Sensor {
+                        vs: node(pin("VCC"), &mut map),
+                        out: node(pin("AO"), &mut map),
+                        gnd: node(pin("GND"), &mut map),
+                        v: soil_volts(prop_f64(p, "moisture", 40.0)),
+                        r: 1_000.0,
+                        vmin: 3.0,
+                        visual: vis,
+                    });
+                }
+                "gas-mq2" | "flame-sensor" | "sound-sensor" | "water-sensor" | "ir-obstacle"
+                | "touch-ttp223" => {
+                    // Modules without a protocol: an analog divider AO and
+                    // a comparator DO, both between VCC and GND.
+                    let vis = add_visual(&p.id, VisualKind::Sensor, 1);
+                    let pin = |n: &str| PinRef::new(&p.id, n);
+                    let (vcc, gnd) = (node(pin("VCC"), &mut map), node(pin("GND"), &mut map));
+                    let held = self.pressed.contains(&p.id);
+                    // (share of VCC on AO, DO, DO is push-pull, lowest VCC)
+                    let (ao, out, push_pull, vmin) = match p.kind.as_str() {
+                        "gas-mq2" => {
+                            // Log-log curve: 0.3 V in clean air, 3 V at
+                            // 10 000 ppm (of 5 V).
+                            let ppm = prop_f64(p, "ppm", 50.0).clamp(0.0, 20_000.0);
+                            let share = 0.06 + 0.2 * (1.0 + ppm / 20.0).log10();
+                            let over = ppm >= prop_f64(p, "trigger", 1000.0);
+                            (Some(share), Some(!over), false, 4.5)
+                        }
+                        "flame-sensor" => {
+                            let flame = prop_f64(p, "flame", 0.0).clamp(0.0, 100.0);
+                            let over = flame >= prop_f64(p, "trigger", 30.0);
+                            (Some(0.95 - 0.0085 * flame), Some(!over), false, 3.0)
+                        }
+                        "sound-sensor" => {
+                            // A clap (the part held down) is 95 dB.
+                            let db = prop_f64(p, "level", 40.0).clamp(30.0, 110.0);
+                            let db = if held { db.max(95.0) } else { db };
+                            let over = db >= prop_f64(p, "trigger", 75.0);
+                            (Some(0.05 + 0.011 * (db - 30.0)), Some(!over), false, 3.0)
+                        }
+                        "water-sensor" => {
+                            let wet = prop_f64(p, "level", 0.0).clamp(0.0, 100.0);
+                            let share = if wet > 0.0 { 0.2 + 0.0045 * wet } else { 0.001 };
+                            (Some(share), None, false, 3.0)
+                        }
+                        "ir-obstacle" => {
+                            let near = prop_f64(p, "distance", 30.0) <= prop_f64(p, "range", 10.0);
+                            (None, Some(!near), false, 3.0)
+                        }
+                        _ => (None, Some(held), true, 2.0),
+                    };
+                    elements.push(Element::Sense {
+                        a: vcc,
+                        b: gnd,
+                        threshold: vmin,
+                        visual: vis,
+                        channel: 0,
+                    });
+                    if let Some(share) = ao {
+                        let n = node(pin("AO"), &mut map);
+                        for (rail, k) in [(vcc, 1.0 - share), (gnd, share)] {
+                            elements.push(Element::Resistor {
+                                a: rail,
+                                b: n,
+                                r: (10_000.0 * k).max(1.0),
+                            });
+                        }
+                    }
+                    if let Some(high) = out {
+                        let n = node(pin("DO"), &mut map);
+                        // Open collector with a pull-up, or push-pull.
+                        let (up, down) = match (push_pull, high) {
+                            (false, _) => (Some(10_000.0), (!high).then_some(50.0)),
+                            (true, true) => (Some(100.0), None),
+                            (true, false) => (None, Some(100.0)),
+                        };
+                        for (rail, r) in [(vcc, up), (gnd, down)] {
+                            if let Some(r) = r {
+                                elements.push(Element::Resistor { a: rail, b: n, r });
+                            }
+                        }
+                    }
+                }
+                "reed-switch" => {
+                    // Magnetic door contact: closed while the door is shut.
+                    add_visual(&p.id, VisualKind::Switch, 0);
+                    let (a, b) = (
+                        node(PinRef::new(&p.id, "1"), &mut map),
+                        node(PinRef::new(&p.id, "2"), &mut map),
+                    );
+                    if !p.props.get("open").is_some_and(truthy) {
+                        elements.push(Element::Resistor { a, b, r: R_CONTACT });
+                    }
+                }
+                "fan-5v" | "solenoid-lock" => {
+                    // 5 V fan (100 mA), 5 V solenoid (500 mA).
+                    let vis = add_visual(&p.id, VisualKind::BuzzerActive, 1);
+                    elements.push(Element::Load {
+                        a: node(PinRef::new(&p.id, "+"), &mut map),
+                        b: node(PinRef::new(&p.id, "-"), &mut map),
+                        r: if p.kind == "fan-5v" { 50.0 } else { 10.0 },
+                        visual: vis,
+                    });
+                }
+                "hx711" | "motor-encoder" | "plant-pot" | "heat-box" | "water-tank"
+                | "robot-car" => {
+                    let vis = add_visual(&p.id, VisualKind::Sensor, 1);
+                    let pin = |n: &str| PinRef::new(&p.id, n);
+                    let (vcc, gnd) = (node(pin("VCC"), &mut map), node(pin("GND"), &mut map));
+                    let (vmin, ins, outs): (f64, &[&str], &[&str]) = match p.kind.as_str() {
+                        "hx711" => (HX711_VMIN, &["SCK"], &["DT"]),
+                        "motor-encoder" => (RIG_VMIN, &["IA", "IB"], &["A", "B"]),
+                        "plant-pot" => (RIG_VMIN, &["PUMP"], &[]),
+                        "heat-box" => (RIG_VMIN, &["HEAT", "FAN"], &[]),
+                        "water-tank" => (RIG_VMIN, &["PUMP", "VALVE"], &[]),
+                        _ => (
+                            RIG_VMIN,
+                            &["L_IA", "L_IB", "R_IA", "R_IB", "TRIG"],
+                            &["S1", "S2", "S3", "S4", "S5", "ECHO", "ENC_L", "ENC_R"],
+                        ),
+                    };
+                    for (i, name) in outs.iter().enumerate() {
+                        dev_outputs.push((p.id.clone(), node(pin(name), &mut map), i));
+                    }
+                    let inputs: Vec<usize> = ins.iter().map(|n| node(pin(n), &mut map)).collect();
+                    let process = |kind, k: &str, d: f64| {
+                        Process::new(kind, prop_f64(p, k, d), prop_f64(p, "ambient", 25.0))
+                    };
+                    let track = prop_str(p, "track", "oval");
+                    // Where the robot was put (its track's start until then).
+                    let home = crate::tier10::tables()
+                        .tracks
+                        .get(&track)
+                        .map_or([60.0, 40.0, 0.0], |t| t.start);
+                    let placed = [("startX", 0), ("startY", 1), ("startA", 2)]
+                        .map(|(k, i)| prop_f64(p, k, home[i]));
+                    let fresh = match p.kind.as_str() {
+                        "hx711" => Device::Scale(Hx711::new(0.0)),
+                        "motor-encoder" => Device::Gear(GearMotor::new(0.0)),
+                        "plant-pot" => {
+                            Device::Process(process(ProcessKind::Plant, "moisture", 30.0))
+                        }
+                        "heat-box" => Device::Process(process(ProcessKind::HeatBox, "temp", 25.0)),
+                        "water-tank" => Device::Process(process(ProcessKind::Tank, "level", 20.0)),
+                        _ => Device::Robot(Box::new(Robot::new(&track, placed))),
+                    };
+                    let d = match self.devices.entry(p.id.clone()) {
+                        Entry::Occupied(mut e) => {
+                            if std::mem::discriminant(e.get()) != std::mem::discriminant(&fresh) {
+                                e.insert(fresh);
+                            }
+                            e.into_mut()
+                        }
+                        Entry::Vacant(e) => e.insert(fresh),
+                    };
+                    let mut sensor = None;
+                    match d {
+                        Device::Scale(x) => x.grams = prop_f64(p, "grams", 0.0),
+                        Device::Gear(x) => {
+                            x.advance(now_s);
+                            x.load = prop_f64(p, "load", 0.0) / 100.0;
+                        }
+                        Device::Process(x) => {
+                            let (key, d, out) = match x.kind {
+                                ProcessKind::Plant => ("moisture", 30.0, "AO"),
+                                ProcessKind::HeatBox => ("temp", 25.0, "OUT"),
+                                ProcessKind::Tank => ("level", 20.0, "AO"),
+                            };
+                            x.configure(
+                                prop_f64(p, key, d),
+                                prop_f64(p, "ambient", 25.0),
+                                p.props.get("disturb").is_some_and(truthy),
+                            );
+                            sensor = Some(elements.len());
+                            elements.push(Element::Sensor {
+                                vs: vcc,
+                                out: node(pin(out), &mut map),
+                                gnd,
+                                v: x.volts(),
+                                r: 100.0,
+                                vmin,
+                                visual: vis,
+                            });
+                        }
+                        Device::Robot(x) => {
+                            x.advance(now_s);
+                            let o = ["boxX", "boxY"].map(|k| prop_f64(p, k, -50.0));
+                            x.configure(&track, placed, o, prop_f64(p, "look", 0.0));
+                        }
+                        _ => {}
+                    }
+                    if sensor.is_none() {
+                        elements.push(Element::Sense {
+                            a: vcc,
+                            b: gnd,
+                            threshold: vmin,
+                            visual: vis,
+                            channel: 0,
+                        });
+                    }
+                    rig_parts.push(RigPart {
+                        id: p.id.clone(),
+                        vcc,
+                        gnd,
+                        vmin,
+                        inputs,
+                        sensor,
+                    });
+                }
                 "max7219" => {
                     // FC-16 module(s): DIN, CLK, CS (LOAD); taken from
                     // hardware SPI bytes or from bit-banged CLK edges.
@@ -2680,7 +2962,8 @@ impl CircuitSim {
                         self.devices.insert(p.id.clone(), fresh);
                     }
                 }
-                "oled-ssd1306" | "rtc-ds3231" | "aht20" | "lcd-i2c" | "mpu6050" | "bmp280" => {
+                "oled-ssd1306" | "rtc-ds3231" | "aht20" | "lcd-i2c" | "mpu6050" | "bmp280"
+                | "bh1750" | "ina219" | "eeprom-24c32" | "pca9685" => {
                     // Breakout module: the chip plus 4.7 kΩ pull-ups from
                     // its VCC to SCL and SDA.
                     let vis = add_visual(&p.id, VisualKind::Sensor, 1);
@@ -2709,6 +2992,31 @@ impl CircuitSim {
                         sda,
                     });
                     let temp = prop_f64(p, "temp", 25.0);
+                    let address = |default: u8| {
+                        let a = prop_str(p, "address", "");
+                        u8::from_str_radix(a.trim_start_matches("0x"), 16).unwrap_or(default)
+                    };
+                    if p.kind == "ina219" {
+                        let (plus, minus) =
+                            (node(pin("VIN+"), &mut map), node(pin("VIN-"), &mut map));
+                        elements.push(Element::Resistor {
+                            a: plus,
+                            b: minus,
+                            r: INA219_SHUNT,
+                        });
+                        meter_parts.push(MeterPart {
+                            id: p.id.clone(),
+                            gnd,
+                            plus,
+                            minus,
+                        });
+                    }
+                    if p.kind == "pca9685" {
+                        for ch in 0..16 {
+                            let n = node(pin(&format!("PWM{ch}")), &mut map);
+                            dev_outputs.push((p.id.clone(), n, ch));
+                        }
+                    }
                     let fresh = match p.kind.as_str() {
                         "oled-ssd1306" => {
                             let addr = if prop_str(p, "address", "0x3C") == "0x3D" {
@@ -2745,6 +3053,10 @@ impl CircuitSim {
                             };
                             Device::Baro(Box::new(Bmp280::new(addr, temp, 101_325.0)))
                         }
+                        "bh1750" => Device::Light(Bh1750::new(address(0x23), 0.0)),
+                        "ina219" => Device::Meter(Ina219::new(address(0x40))),
+                        "eeprom-24c32" => Device::Eeprom(Box::new(Eeprom::new(address(0x57)))),
+                        "pca9685" => Device::Pwm(Box::new(Pca9685::new(address(0x40)))),
                         _ => Device::Aht(Aht20::new(temp, prop_f64(p, "humidity", 50.0))),
                     };
                     let keep = self.devices.get(&p.id).is_some_and(|d| {
@@ -2773,6 +3085,7 @@ impl CircuitSim {
                             b.temp = temp;
                             b.pressure = prop_f64(p, "pressure", 1013.25) * 100.0;
                         }
+                        Some(Device::Light(l)) => l.lux = prop_f64(p, "lux", 300.0),
                         _ => {}
                     }
                 }
@@ -2839,6 +3152,7 @@ impl CircuitSim {
             .chain(shift_parts.iter().map(|b: &ShiftPart| b.id.as_str()))
             .chain(tm_parts.iter().map(|b: &TmPart| b.id.as_str()))
             .chain(pir_parts.iter().map(|b: &PirPart| b.id.as_str()))
+            .chain(rig_parts.iter().map(|b: &RigPart| b.id.as_str()))
             .chain(bldc_parts.iter().map(|b: &BldcPart| b.id.as_str()))
             .chain(tc_parts.iter().map(|b: &TcPart| b.id.as_str()))
             .chain(encoders)
@@ -2862,6 +3176,8 @@ impl CircuitSim {
         self.shift_parts = shift_parts;
         self.tm_parts = tm_parts;
         self.pir_parts = pir_parts;
+        self.rig_parts = rig_parts;
+        self.meter_parts = meter_parts;
         self.pixel_parts = pixel_parts;
         // Motors: which driver outputs each coil sits across.
         let mut link_warnings = link_steppers(&mut stepper_parts, &driver_parts, &bridge_parts);
@@ -3429,6 +3745,7 @@ impl CircuitSim {
         // the MCU's pins in the drive list, so they are part of the cache key.
         let now_s = self.seconds_at(time);
         let mcu = drives.len();
+        self.advance_processes(time, now_s);
         // The MCU's pins as they were: a 3-phase bridge input may have
         // stopped switching (its outputs then change by themselves).
         let same_pins = self
@@ -3544,6 +3861,7 @@ impl CircuitSim {
         self.observe_shift_registers(&sol);
         self.observe_tm1637(now_s, &sol);
         self.observe_pirs(now_s, &sol);
+        self.observe_rigs(now_s, &sol);
         self.observe_motors(now_s, &sol);
         // A module that powered up or down, a register that latched, a
         // chip that acknowledged: its outputs differ from what was solved
@@ -3574,12 +3892,12 @@ impl CircuitSim {
                     // (A chopper's current ramps between updates.)
                     m.advance(now_s);
                     let e = m.emf_at(now_s);
-                    for k in 0..2 {
+                    for (k, &emf) in e.iter().enumerate().take(2) {
                         let j = part.inputs[k];
                         self.x[j] = if self.winding_cs[j] {
                             m.current[k] * STEPPER_RATED
                         } else {
-                            e[k]
+                            emf
                         };
                     }
                 }
@@ -3587,8 +3905,8 @@ impl CircuitSim {
             for part in &self.bldc_parts {
                 if let Some(Device::Bldc(b)) = self.devices.get(&part.id) {
                     let e = b.emf_at(now_s);
-                    for k in 0..3 {
-                        self.x[part.inputs[k]] = e[k];
+                    for (&j, &emf) in part.inputs.iter().zip(&e) {
+                        self.x[j] = emf;
                     }
                 }
             }
@@ -3964,6 +4282,69 @@ impl CircuitSim {
             }
             if let Some(Device::Pir(x)) = self.devices.get_mut(&part.id) {
                 x.power(now, supply >= PIR_VMIN);
+            }
+        }
+    }
+
+    /// Controlled processes move on by a tick; their sensor's voltage
+    /// follows, which changes the circuit (M40).
+    fn advance_processes(&mut self, time: Cycles, now: f64) {
+        for k in 0..self.rig_parts.len() {
+            let part = &self.rig_parts[k];
+            let (Some(i), Some(Device::Process(x))) = (part.sensor, self.devices.get_mut(&part.id))
+            else {
+                continue;
+            };
+            if !x.advance(now) {
+                continue;
+            }
+            let volts = x.volts();
+            // (A quarter of the ADC's step.)
+            if let Element::Sensor { v, .. } = self.elements[i] {
+                if (v - volts).abs() < 2e-4 {
+                    continue;
+                }
+            }
+            self.integrate(time);
+            if let Element::Sensor { v, .. } = &mut self.elements[i] {
+                *v = volts;
+            }
+            self.cache.clear();
+            self.drives = None;
+        }
+    }
+
+    /// M40: load cell, gear motor, processes and robots take their inputs;
+    /// current monitors their shunt.
+    fn observe_rigs(&mut self, now: f64, sol: &Solution) {
+        for part in &self.rig_parts {
+            let rel = |n: usize| sol.v[n] - sol.v[part.gnd];
+            let supply = rel(part.vcc);
+            let powered = supply >= part.vmin;
+            if supply > 1.0 && !powered {
+                self.warnings.insert(format!(
+                    "{}: VCC is {supply:.1} V — it needs {:.1} V or more (connect VCC to 5V)",
+                    part.id, part.vmin
+                ));
+            }
+            let lv: Vec<bool> = part.inputs.iter().map(|&n| rel(n) > 1.5).collect();
+            match self.devices.get_mut(&part.id) {
+                Some(Device::Scale(x)) => x.pins(now, powered, lv[0]),
+                Some(Device::Gear(x)) => x.inputs(now, powered, lv[0], lv[1]),
+                Some(Device::Process(x)) => {
+                    x.inputs(now, powered, [lv[0], lv.get(1) == Some(&true)]);
+                }
+                Some(Device::Robot(x)) => {
+                    let drive = [lv[0], lv[1], lv[2], lv[3]];
+                    x.inputs(now, powered, drive, lv[4]);
+                }
+                _ => {}
+            }
+        }
+        for part in &self.meter_parts {
+            if let Some(Device::Meter(x)) = self.devices.get_mut(&part.id) {
+                let bus = sol.v[part.minus] - sol.v[part.gnd];
+                x.observe(now, sol.v[part.plus] - sol.v[part.minus], bus);
             }
         }
     }
@@ -4589,6 +4970,63 @@ impl CircuitSim {
                                 .into(),
                             );
                         }
+                        Some(Device::Light(l)) => {
+                            if !powered_now {
+                                *l = Bh1750::new(l.address, l.lux);
+                            }
+                        }
+                        Some(Device::Meter(m)) => {
+                            let t =
+                                self.clock.1 + (time as f64 - self.clock.0 as f64) / self.clock.2;
+                            m.settle(t);
+                            v.value = Some((m.milliamps() * 10.0).round() / 10.0);
+                            v.text = Some(format!("{:.2} V", m.bus));
+                        }
+                        Some(Device::Eeprom(e)) => {
+                            if !powered_now {
+                                e.power_cycle();
+                            }
+                            v.value = Some(f64::from(e.writes));
+                        }
+                        Some(Device::Pwm(x)) => {
+                            if !powered_now {
+                                **x = Pca9685::new(x.address);
+                            }
+                            v.brightness = (0..16)
+                                .map(|ch| x.pulse_us(ch) / (x.period() * 1e6))
+                                .collect();
+                            v.text = Some(if x.asleep() {
+                                "sleep".into()
+                            } else {
+                                format!("{:.0} Hz", 1.0 / x.period())
+                            });
+                        }
+                        Some(Device::Scale(x)) => v.value = Some(x.grams),
+                        Some(Device::Gear(m)) => {
+                            let t =
+                                self.clock.1 + (time as f64 - self.clock.0 as f64) / self.clock.2;
+                            m.advance(t);
+                            v.rpm = Some(m.rpm());
+                            v.angle = Some(m.wheel.theta.to_degrees().rem_euclid(360.0));
+                        }
+                        Some(Device::Process(x)) => {
+                            v.unpowered = !x.powered;
+                            v.value = Some((x.value * 10.0).round() / 10.0);
+                            v.brightness = x.duty.to_vec();
+                        }
+                        Some(Device::Robot(r)) => {
+                            let t =
+                                self.clock.1 + (time as f64 - self.clock.0 as f64) / self.clock.2;
+                            r.advance(t);
+                            v.robot = Some(RobotView {
+                                x: r.x,
+                                y: r.y,
+                                heading: r.heading,
+                                line: r.line,
+                                range: (r.range() * 10.0).round() / 10.0,
+                                hit: r.hit,
+                            });
+                        }
                         Some(Device::Baro(b)) => {
                             // Without its supply it forgets everything but
                             // its address and what it measures.
@@ -4886,6 +5324,13 @@ impl CircuitSim {
             .iter()
             .map(|(id, _, _)| id)
             .chain(self.relay_parts.iter().map(|r| &r.id))
+            // Processes have no logic outputs, but run by themselves.
+            .chain(
+                self.rig_parts
+                    .iter()
+                    .filter(|r| r.sensor.is_some())
+                    .map(|r| &r.id),
+            )
             .filter_map(|id| self.devices.get(id).and_then(|d| d.next_change()))
             .chain(self.phase_state.values().filter_map(|b| b.next_change()))
             .chain(self.can_next())
@@ -5094,6 +5539,10 @@ impl CircuitSim {
             return false;
         };
         if let Some(d) = self.devices.get_mut(&id) {
+            // An EEPROM does not answer during its write cycle.
+            if matches!(d, Device::Eeprom(e) if e.busy(now)) {
+                return false;
+            }
             if let Some(i) = d.i2c() {
                 i.start(read, now);
             }
@@ -7215,6 +7664,197 @@ mod tests {
             "{:?}",
             s.warnings
         );
+    }
+
+    #[test]
+    fn plant_pot_moisture_rises_while_its_pump_runs() {
+        let mut s = sim(
+            vec![part("pot", "plant-pot", &[("moisture", "20")])],
+            vec![
+                wire(("pot", "VCC"), ("mcu", "5V")),
+                wire(("pot", "GND"), ("mcu", "GND")),
+                wire(("pot", "PUMP"), ("mcu", "PA8")),
+                wire(("pot", "AO"), ("mcu", "PA0")),
+            ],
+        );
+        s.set_clock(0, 0.0, 1000.0);
+        let off = drives(&s, |_| Drive::Float);
+        let on = drives(&s, |p| {
+            if p == (0, 8) {
+                Drive::High
+            } else {
+                Drive::Float
+            }
+        });
+        run_to(&mut s, 1000, &off);
+        let dry = s.mcu_voltage(0, 0).unwrap();
+        assert!((dry - 2.486).abs() < 0.01, "{dry}");
+        run_to(&mut s, 4000, &on);
+        let wet = s.mcu_voltage(0, 0).unwrap();
+        assert!((dry - wet - 0.016 * 22.8).abs() < 0.02, "{dry} {wet}");
+        let v = s.end_frame(4000, 0.01);
+        assert!((visual(&v, "pot").value.unwrap() - 42.4).abs() < 1.0);
+        // Moving the slider sets the soil; other edits leave it.
+        set_props(&mut s, "pot", &[("disturb", "1")], 4000);
+        let v = s.end_frame(4001, 0.01);
+        assert!((visual(&v, "pot").value.unwrap() - 42.4).abs() < 1.0);
+        set_props(&mut s, "pot", &[("moisture", "80")], 4002);
+        let v = s.end_frame(4003, 0.01);
+        assert_eq!(visual(&v, "pot").value, Some(80.0));
+    }
+
+    #[test]
+    fn pca9685_turns_the_servos_on_its_channels() {
+        let mut s = sim(
+            vec![
+                part("drv", "pca9685", &[]),
+                part("a", "servo", &[]),
+                part("b", "servo", &[]),
+            ],
+            vec![
+                wire(("drv", "VCC"), ("mcu", "3V3")),
+                wire(("drv", "GND"), ("mcu", "GND")),
+                wire(("drv", "V+"), ("mcu", "5V")),
+                wire(("drv", "SCL"), ("mcu", "PB8")),
+                wire(("drv", "SDA"), ("mcu", "PB9")),
+                wire(("a", "SIG"), ("drv", "PWM0")),
+                wire(("a", "V+"), ("mcu", "5V")),
+                wire(("a", "GND"), ("mcu", "GND")),
+                wire(("b", "SIG"), ("drv", "PWM3")),
+                wire(("b", "V+"), ("mcu", "5V")),
+                wire(("b", "GND"), ("mcu", "GND")),
+            ],
+        );
+        s.set_clock(0, 0.0, 1e6);
+        let d = drives(&s, |_| Drive::Float);
+        s.update(0, &d);
+        let (scl, sda) = ((1, 8), (1, 9));
+        // 0.5 ms (0°) on channel 0, 2.5 ms (180°) on channel 3, at 50 Hz.
+        let frames: [&[u8]; 5] = [
+            &[0x00, 0x10],
+            &[0xFE, 121],
+            &[0x00, 0x20],
+            &[0x06, 0, 0, 102, 0],
+            &[0x12, 0, 0, 0x00, 0x02],
+        ];
+        for f in frames {
+            assert!(s.i2c_start(0, scl, sda, 0x40, false));
+            for &b in f {
+                assert!(s.i2c_write(0, scl, b));
+            }
+            s.i2c_stop(0, scl);
+        }
+        s.end_frame(0, 0.0);
+        let mut angles = (0.0, 0.0);
+        for k in 1..=50u64 {
+            run_to(&mut s, k * 20_000, &d);
+            let v = s.end_frame(k * 20_000, 0.02);
+            angles = (
+                visual(&v, "a").angle.unwrap(),
+                visual(&v, "b").angle.unwrap(),
+            );
+        }
+        assert!(angles.0 < 2.0 && angles.1 > 176.0, "{angles:?}");
+    }
+
+    #[test]
+    fn powering_up_again_forgets_the_last_programs_warnings() {
+        let mut s = sim(vec![], vec![wire(("mcu", "PA9"), ("mcu", "GND"))]);
+        let high = drives(&s, |_| Drive::High);
+        s.update(0, &high);
+        run_to(&mut s, 1000, &high);
+        s.end_frame(1000, 0.01);
+        assert!(!s.warnings.is_empty());
+        s.reset_time(2000);
+        assert!(s.warnings.is_empty());
+        let float = drives(&s, |_| Drive::Float);
+        s.update(2000, &float);
+        s.end_frame(3000, 0.01);
+        assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+        // The same mistake is reported again.
+        s.update(3000, &high);
+        s.end_frame(4000, 0.01);
+        assert!(!s.warnings.is_empty());
+    }
+
+    #[test]
+    fn ina219_measures_the_fan_on_its_shunt() {
+        let mut s = sim(
+            vec![part("cur", "ina219", &[]), part("fan", "fan-5v", &[])],
+            vec![
+                wire(("cur", "VCC"), ("mcu", "3V3")),
+                wire(("cur", "GND"), ("mcu", "GND")),
+                wire(("cur", "VIN+"), ("mcu", "5V")),
+                wire(("cur", "VIN-"), ("fan", "+")),
+                wire(("fan", "-"), ("mcu", "GND")),
+            ],
+        );
+        s.set_clock(0, 0.0, 1000.0);
+        let d = drives(&s, |_| Drive::Float);
+        s.update(0, &d);
+        run_to(&mut s, 1000, &d);
+        let v = s.end_frame(1000, 0.01);
+        let ma = visual(&v, "cur").value.unwrap();
+        assert!((ma - 99.8).abs() < 1.0, "{ma}");
+        assert_eq!(visual(&v, "fan").on, Some(1.0));
+    }
+
+    #[test]
+    fn robot_drives_and_reports_its_line_sensors() {
+        let pins = [
+            ("VCC", "5V"),
+            ("GND", "GND"),
+            ("L_IA", "PA8"),
+            ("L_IB", "PA9"),
+            ("R_IA", "PA10"),
+            ("R_IB", "PA11"),
+            ("S1", "PC0"),
+            ("S3", "PC2"),
+            ("ENC_L", "PB4"),
+        ];
+        let mut s = sim(
+            vec![part("car", "robot-car", &[])],
+            pins.iter()
+                .map(|&(a, b)| wire(("car", a), ("mcu", b)))
+                .collect(),
+        );
+        s.set_clock(0, 0.0, 10_000.0);
+        let d = drives(&s, |p| match p {
+            (0, 8) | (0, 10) => Drive::High,
+            (0, _) => Drive::Low,
+            _ => Drive::Float,
+        });
+        s.update(0, &d);
+        run_to(&mut s, 5_000, &d);
+        let v = s.end_frame(5_000, 0.5);
+        let r = visual(&v, "car").robot.clone().unwrap();
+        assert!(r.x > 72.0 && !r.hit, "{r:?}");
+        assert_eq!(r.line, 4);
+        assert!(s.mcu_voltage(2, 2).unwrap() > 3.0, "S3 sees black");
+        assert!(s.mcu_voltage(2, 0).unwrap() < 0.3, "S1 sees white");
+    }
+
+    #[test]
+    fn comparator_modules_pull_their_output_low() {
+        let level = |kind: &str, props: &[(&str, &str)], pin: &str| {
+            let mut s = sim(
+                vec![part("m", kind, props)],
+                vec![
+                    wire(("m", "VCC"), ("mcu", "5V")),
+                    wire(("m", "GND"), ("mcu", "GND")),
+                    wire(("m", pin), ("mcu", "PA0")),
+                ],
+            );
+            let d = drives(&s, |_| Drive::Float);
+            s.update(0, &d);
+            s.mcu_voltage(0, 0).unwrap()
+        };
+        assert!((level("gas-mq2", &[("ppm", "0")], "AO") - 0.3).abs() < 0.05);
+        assert!((level("gas-mq2", &[("ppm", "10000")], "AO") - 3.0).abs() < 0.1);
+        assert!(level("gas-mq2", &[("ppm", "2000")], "DO") < 0.1);
+        assert!(level("ir-obstacle", &[("distance", "50")], "DO") > 4.0);
+        assert!(level("ir-obstacle", &[("distance", "5")], "DO") < 0.1);
+        assert!(level("touch-ttp223", &[], "DO") < 0.1);
     }
 
     #[test]

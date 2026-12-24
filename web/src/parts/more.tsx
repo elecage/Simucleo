@@ -1,6 +1,7 @@
 // More parts (M8): 7-segment displays, keypad, rotary encoder, thermistor,
 // ultrasonic sensor, DS18B20, I2C character LCD and a stepper motor. Their
 // models live in `simucleo_circuit::sim` and `simucleo_circuit::devices`.
+import { Halo, Lit } from "./light";
 import { FINGER_C, fingerTouch, slideHandle, type Slide } from "./controls";
 import { Fingertip } from "./feedback";
 import { PITCH, type LcdView, type PartDef, type VisualState } from "./types";
@@ -47,13 +48,17 @@ export function Digit({ x, y, levels, color }: { x: number; y: number; levels: n
     h = 5 * P;
   // Multiplexed digits are lit part of the time: boost so they read clearly.
   const op = (b: number) => (b > 0.02 ? 0.35 + 0.65 * Math.min(1, b * 3) : 0.07);
+  const total = levels.reduce((a, b) => a + (b > 0.02 ? Math.min(1, b * 3) : 0), 0) / 7;
   return (
+    <Lit on={total > 0}>
+    {total > 0 && <Halo x={x + w / 2} y={y + h / 2} rx={w * 0.95} ry={h * 0.7} color={color} level={total} />}
     <g transform={`translate(${x} ${y}) skewX(-6)`}>
       {[0, 1, 2, 3, 4, 5, 6].map((s) => (
         <path key={s} d={segPath(s, w, h)} fill={color} opacity={op(levels[s] ?? 0)} data-seg={s} />
       ))}
       <circle cx={w + 0.45 * P} cy={h - 0.1 * P} r={0.25 * P} fill={color} opacity={op(levels[7] ?? 0)} data-seg={7} />
     </g>
+    </Lit>
   );
 }
 
@@ -122,6 +127,7 @@ const KEYS = [
 
 export const keypad: PartDef = {
   kind: "keypad-4x4",
+  pressable: "panel",
   name: t("키패드 4×4"),
   category: "input",
   description:
@@ -164,6 +170,7 @@ export const keypad: PartDef = {
 
 export const rotaryEncoder: PartDef = {
   kind: "rotary-encoder",
+  pressable: "panel",
   name: t("로터리 엔코더"),
   category: "input",
   description:
@@ -415,7 +422,9 @@ export const lcdI2c: PartDef = {
     <g>
       <rect x={0} y={0} width={30 * P} height={11 * P} rx={1.5} className="lcd-pcb" />
       <rect x={-0.5 * P} y={3.4 * P} width={1.8 * P} height={4.2 * P} className="backpack" />
-      <LcdScreen lcd={visual.lcd} x={2.4 * P} y={2.6 * P} />
+      <Lit on={!!visual.lcd?.backlight}>
+        <LcdScreen lcd={visual.lcd} x={2.4 * P} y={2.6 * P} />
+      </Lit>
       {visual.unpowered && <NoPower x={15 * P} y={12.2 * P} />}
     </g>
   ),

@@ -1,0 +1,127 @@
+{
+  "format": "simucleo-project",
+  "version": 1,
+  "name": "서보 시험기",
+  "parts": [
+    { "id": "nucleo", "kind": "nucleo-f401re", "x": 4, "y": 2, "props": {} },
+    { "id": "bb1", "kind": "breadboard-half", "x": 42, "y": 4, "props": {} },
+    { "id": "pot", "kind": "potentiometer", "x": 45, "y": 12, "props": { "position": 0.5 } },
+    { "id": "sv", "kind": "servo", "x": 80, "y": 2, "props": {} },
+    { "id": "sw1", "kind": "tact-switch", "x": 50, "y": 12, "props": {} },
+    { "id": "oled", "kind": "oled-ssd1306", "x": 88, "y": 2, "props": {} }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "a": { "part": "bb1", "pin": "j4" },
+      "b": { "part": "bb1", "pin": "bp4" },
+      "color": "#e53935",
+      "points": [{ "x": 47, "y": 21 }]
+    },
+    {
+      "id": "w2",
+      "a": { "part": "bb1", "pin": "j2" },
+      "b": { "part": "bb1", "pin": "bn2" },
+      "color": "#212121",
+      "points": [{ "x": 45, "y": 21 }]
+    },
+    {
+      "id": "w3",
+      "a": { "part": "bb1", "pin": "j7" },
+      "b": { "part": "bb1", "pin": "bn7" },
+      "color": "#212121",
+      "points": [{ "x": 50, "y": 21 }]
+    },
+    {
+      "id": "w4",
+      "a": { "part": "bb1", "pin": "g2" },
+      "b": { "part": "bb1", "pin": "tn2" },
+      "color": "#212121",
+      "points": [{ "x": 43, "y": 16 }, { "x": 43, "y": 6 }]
+    },
+    {
+      "id": "w5",
+      "a": { "part": "sv", "pin": "GND" },
+      "b": { "part": "bb1", "pin": "tn29" },
+      "color": "#212121",
+      "points": [{ "x": 81, "y": 8 }, { "x": 72, "y": 8 }]
+    },
+    {
+      "id": "w6",
+      "a": { "part": "sv", "pin": "V+" },
+      "b": { "part": "bb1", "pin": "tp29" },
+      "color": "#e53935",
+      "points": [{ "x": 82, "y": 9 }, { "x": 74, "y": 9 }, { "x": 74, "y": 5 }]
+    },
+    {
+      "id": "w7",
+      "a": { "part": "nucleo", "pin": "D4" },
+      "b": { "part": "bb1", "pin": "a7" },
+      "color": "#1e88e5",
+      "points": [{ "x": 29, "y": 0 }, { "x": 50, "y": 0 }]
+    },
+    {
+      "id": "w8",
+      "a": { "part": "nucleo", "pin": "GND_P2" },
+      "b": { "part": "bb1", "pin": "bn1" },
+      "color": "#212121",
+      "points": [{ "x": 25, "y": 36 }, { "x": 44, "y": 36 }]
+    },
+    {
+      "id": "w9",
+      "a": { "part": "nucleo", "pin": "A0" },
+      "b": { "part": "bb1", "pin": "j3" },
+      "color": "#43a047",
+      "points": [{ "x": 28, "y": 37 }, { "x": 46, "y": 37 }]
+    },
+    {
+      "id": "w10",
+      "a": { "part": "nucleo", "pin": "3V3" },
+      "b": { "part": "bb1", "pin": "bp1" },
+      "color": "#e53935",
+      "points": [{ "x": 22, "y": 38 }, { "x": 43, "y": 38 }, { "x": 43, "y": 22 }]
+    },
+    {
+      "id": "w11",
+      "a": { "part": "oled", "pin": "GND" },
+      "b": { "part": "sv", "pin": "GND" },
+      "color": "#212121",
+      "points": [{ "x": 92, "y": 0 }, { "x": 86, "y": 0 }, { "x": 86, "y": 10 }, { "x": 81, "y": 10 }]
+    },
+    {
+      "id": "w12",
+      "a": { "part": "oled", "pin": "VCC" },
+      "b": { "part": "bb1", "pin": "bp29" },
+      "color": "#e53935",
+      "points": [{ "x": 93, "y": -1 }, { "x": 75, "y": -1 }, { "x": 75, "y": 22 }]
+    },
+    {
+      "id": "w13",
+      "a": { "part": "nucleo", "pin": "5V" },
+      "b": { "part": "bb1", "pin": "tp1" },
+      "color": "#e53935",
+      "points": [{ "x": 23, "y": 39 }, { "x": 42, "y": 39 }, { "x": 42, "y": 5 }]
+    },
+    {
+      "id": "w14",
+      "a": { "part": "nucleo", "pin": "D9" },
+      "b": { "part": "sv", "pin": "SIG" },
+      "color": "#fb8c00",
+      "points": [{ "x": 24, "y": -2 }, { "x": 85, "y": -2 }, { "x": 85, "y": 8 }, { "x": 83, "y": 8 }]
+    },
+    {
+      "id": "w15",
+      "a": { "part": "nucleo", "pin": "D15" },
+      "b": { "part": "oled", "pin": "SCL" },
+      "color": "#8e24aa",
+      "points": [{ "x": 16, "y": -3 }, { "x": 94, "y": -3 }]
+    },
+    {
+      "id": "w16",
+      "a": { "part": "nucleo", "pin": "D14" },
+      "b": { "part": "oled", "pin": "SDA" },
+      "color": "#fdd835",
+      "points": [{ "x": 17, "y": -4 }, { "x": 95, "y": -4 }]
+    }
+  ]
+}

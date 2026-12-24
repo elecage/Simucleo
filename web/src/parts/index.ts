@@ -13,6 +13,7 @@ import { canMcp2515 } from "./can";
 import { a4988, battery, bldcHall, bldcSensorless, bridge3ph, escBldc, l298n, stepperNema17 } from "./tier9";
 import { tftIli9341, tftSt7735 } from "./tft";
 import { max31855, max6675 } from "./thermocouple";
+import { TIER10 } from "./tier10";
 import type { PartDef } from "./types";
 
 export const PARTS: PartDef[] = [nucleoF401re, breadboardHalf, led5mm, rgbLed, resistor, tactSwitch, buzzerActive, buzzerPassive,
@@ -20,7 +21,7 @@ export const PARTS: PartDef[] = [nucleoF401re, breadboardHalf, led5mm, rgbLed, r
   sevenSegment, sevenSegment4, lcdI2c, keypad, rotaryEncoder, thermistor, ultrasonic, ds18b20, stepper,
   mpu6050, max7219, irReceiver, hc05, relay, hc595, tm1637, joystick, pir, bmp280,
   battery, stepperNema17, a4988, l298n, escBldc, bldcHall, bldcSensorless, bridge3ph, rfidRc522,
-  tftSt7735, tftIli9341, max6675, max31855, canMcp2515];
+  tftSt7735, tftIli9341, max6675, max31855, canMcp2515, ...TIER10];
 
 export const PART_BY_KIND: Record<string, PartDef> = Object.fromEntries(PARTS.map((p) => [p.kind, p]));
 

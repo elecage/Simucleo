@@ -1,0 +1,157 @@
+{
+  "format": "simucleo-project",
+  "version": 1,
+  "name": "4층 엘리베이터",
+  "parts": [
+    { "id": "nucleo", "kind": "nucleo-f401re", "x": 4, "y": 2, "props": {} },
+    { "id": "bb1", "kind": "breadboard-half", "x": 42, "y": 4, "props": {} },
+    { "id": "mot", "kind": "stepper-28byj48", "x": 80, "y": 2, "props": {} },
+    { "id": "sw1", "kind": "tact-switch", "x": 45, "y": 12, "props": {} },
+    { "id": "sw2", "kind": "tact-switch", "x": 51, "y": 12, "props": {} },
+    { "id": "sw3", "kind": "tact-switch", "x": 57, "y": 12, "props": {} },
+    { "id": "sw4", "kind": "tact-switch", "x": 63, "y": 12, "props": {} },
+    { "id": "lcd", "kind": "lcd-i2c", "x": 83, "y": 16, "props": {} }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "a": { "part": "bb1", "pin": "g5" },
+      "b": { "part": "bb1", "pin": "g8" },
+      "color": "#212121",
+      "points": [{ "x": 50, "y": 16 }]
+    },
+    {
+      "id": "w2",
+      "a": { "part": "bb1", "pin": "g11" },
+      "b": { "part": "bb1", "pin": "g14" },
+      "color": "#212121",
+      "points": [{ "x": 56, "y": 16 }]
+    },
+    {
+      "id": "w3",
+      "a": { "part": "bb1", "pin": "g17" },
+      "b": { "part": "bb1", "pin": "g20" },
+      "color": "#212121",
+      "points": [{ "x": 62, "y": 16 }]
+    },
+    {
+      "id": "w4",
+      "a": { "part": "bb1", "pin": "j2" },
+      "b": { "part": "bb1", "pin": "bn2" },
+      "color": "#212121",
+      "points": [{ "x": 45, "y": 21 }]
+    },
+    {
+      "id": "w5",
+      "a": { "part": "lcd", "pin": "VCC" },
+      "b": { "part": "bb1", "pin": "bp29" },
+      "color": "#e53935",
+      "points": [{ "x": 72, "y": 21 }]
+    },
+    {
+      "id": "w6",
+      "a": { "part": "lcd", "pin": "GND" },
+      "b": { "part": "bb1", "pin": "bn29" },
+      "color": "#212121",
+      "points": [{ "x": 73, "y": 20 }, { "x": 73, "y": 23 }]
+    },
+    {
+      "id": "w7",
+      "a": { "part": "nucleo", "pin": "D3" },
+      "b": { "part": "bb1", "pin": "a2" },
+      "color": "#1e88e5",
+      "points": [{ "x": 30, "y": 0 }, { "x": 45, "y": 0 }]
+    },
+    {
+      "id": "w8",
+      "a": { "part": "nucleo", "pin": "D4" },
+      "b": { "part": "bb1", "pin": "a8" },
+      "color": "#43a047",
+      "points": [{ "x": 29, "y": -1 }, { "x": 51, "y": -1 }]
+    },
+    {
+      "id": "w9",
+      "a": { "part": "nucleo", "pin": "GND_P2" },
+      "b": { "part": "bb1", "pin": "bn1" },
+      "color": "#212121",
+      "points": [{ "x": 25, "y": 36 }, { "x": 44, "y": 36 }]
+    },
+    {
+      "id": "w10",
+      "a": { "part": "nucleo", "pin": "5V" },
+      "b": { "part": "bb1", "pin": "bp1" },
+      "color": "#e53935",
+      "points": [{ "x": 23, "y": 37 }, { "x": 43, "y": 37 }, { "x": 43, "y": 22 }]
+    },
+    {
+      "id": "w11",
+      "a": { "part": "nucleo", "pin": "D5" },
+      "b": { "part": "bb1", "pin": "a14" },
+      "color": "#fb8c00",
+      "points": [{ "x": 28, "y": -2 }, { "x": 57, "y": -2 }]
+    },
+    {
+      "id": "w12",
+      "a": { "part": "nucleo", "pin": "D6" },
+      "b": { "part": "bb1", "pin": "a20" },
+      "color": "#8e24aa",
+      "points": [{ "x": 27, "y": -3 }, { "x": 63, "y": -3 }]
+    },
+    {
+      "id": "w13",
+      "a": { "part": "lcd", "pin": "GND" },
+      "b": { "part": "mot", "pin": "GND" },
+      "color": "#212121",
+      "points": [{ "x": 82, "y": 20 }, { "x": 82, "y": 13 }, { "x": 91, "y": 13 }]
+    },
+    {
+      "id": "w14",
+      "a": { "part": "lcd", "pin": "VCC" },
+      "b": { "part": "mot", "pin": "VCC" },
+      "color": "#e53935",
+      "points": [{ "x": 81, "y": 21 }, { "x": 81, "y": 14 }, { "x": 90, "y": 14 }]
+    },
+    {
+      "id": "w15",
+      "a": { "part": "mot", "pin": "IN1" },
+      "b": { "part": "nucleo", "pin": "D8" },
+      "color": "#fdd835",
+      "points": [{ "x": 86, "y": 12 }, { "x": 74, "y": 12 }, { "x": 74, "y": -4 }, { "x": 25, "y": -4 }]
+    },
+    {
+      "id": "w16",
+      "a": { "part": "mot", "pin": "IN2" },
+      "b": { "part": "nucleo", "pin": "D9" },
+      "color": "#00897b",
+      "points": [{ "x": 87, "y": 15 }, { "x": 75, "y": 15 }, { "x": 75, "y": -5 }, { "x": 24, "y": -5 }]
+    },
+    {
+      "id": "w17",
+      "a": { "part": "mot", "pin": "IN3" },
+      "b": { "part": "nucleo", "pin": "D10" },
+      "color": "#ec407a",
+      "points": [{ "x": 88, "y": 15 }, { "x": 94, "y": 15 }, { "x": 94, "y": -6 }, { "x": 23, "y": -6 }]
+    },
+    {
+      "id": "w18",
+      "a": { "part": "mot", "pin": "IN4" },
+      "b": { "part": "nucleo", "pin": "D11" },
+      "color": "#6d4c41",
+      "points": [{ "x": 89, "y": 14 }, { "x": 95, "y": 14 }, { "x": 95, "y": -7 }, { "x": 22, "y": -7 }]
+    },
+    {
+      "id": "w19",
+      "a": { "part": "lcd", "pin": "SDA" },
+      "b": { "part": "nucleo", "pin": "D14" },
+      "color": "#00acc1",
+      "points": [{ "x": 76, "y": 22 }, { "x": 76, "y": -8 }, { "x": 17, "y": -8 }]
+    },
+    {
+      "id": "w20",
+      "a": { "part": "lcd", "pin": "SCL" },
+      "b": { "part": "nucleo", "pin": "D15" },
+      "color": "#757575",
+      "points": [{ "x": 77, "y": 23 }, { "x": 77, "y": -9 }, { "x": 16, "y": -9 }]
+    }
+  ]
+}

@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -15,7 +15,7 @@ const projects = execFileSync("node", [join(here, "../scripts/examples.mjs"), "-
   .split(/\s+/);
 
 test("the example list names its firmware directories", () => {
-  assert.ok(projects.length > 40, projects.join(" "));
+  assert.ok(projects.length > 110, projects.join(" "));
   for (const p of ["hal-blinky", "hal-imu-matrix", "hal-bldc-sensorless", "lesson-parking", "bare-blinky"]) assert.ok(projects.includes(p), p);
 });
 
@@ -32,6 +32,9 @@ test("CI builds every listed example before copying them, and fails on a missing
   const step = ci.slice(ci.indexOf("make -C firmware/bare-blinky"), ci.indexOf("npm run examples"));
   const built = new Set([...step.matchAll(/make -C firmware\/([\w-]+)/g)].map((m) => m[1]));
   for (const m of step.matchAll(/for d in ([^;]+);/g)) for (const d of m[1].trim().split(/\s+/)) built.add(d);
+  // The application examples are found by their name.
+  assert.match(step, /ls -d firmware\/app-\* \| xargs .*make/);
+  for (const d of readdirSync(join(here, "../../firmware"))) if (d.startsWith("app-")) built.add(d);
   assert.deepEqual(projects.filter((p) => !built.has(p)), []);
   assert.match(ci, /npm run examples -- --strict/);
 });

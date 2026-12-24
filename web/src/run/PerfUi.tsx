@@ -28,7 +28,7 @@ export function PerfStatus({ runner }: { runner: Runner }) {
     <>
       <button
         ref={btn}
-        className={p.notice ? "perf-btn notice" : p.lite ? "perf-btn on" : "perf-btn"}
+        className={p.notice ? "perf-btn just-on" : p.lite ? "perf-btn on" : "perf-btn"}
         data-testid="perf-button"
         data-lite={p.lite ? "1" : "0"}
         onClick={() => {

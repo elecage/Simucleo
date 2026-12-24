@@ -1,7 +1,7 @@
 # Shared build rules for the CubeMX-style HAL examples.
 # A project Makefile sets TARGET, SRCS (its own .c files) and optionally
 # EXTRA_CFLAGS and LDSCRIPT (a linker script of its own), then includes
-# this file.
+# this file. KIT := 1 adds the kit drivers (kit.h) of the app-* examples.
 
 FW      := $(dir $(lastword $(MAKEFILE_LIST)))..
 VENDOR  := $(FW)/vendor
@@ -16,17 +16,38 @@ HAL_SRCS := $(addprefix $(VENDOR)/stm32f4xx_hal_driver/Src/stm32f4xx_hal, \
 COMMON_SRCS := $(COMMON)/Src/stm32f4xx_it.c $(COMMON)/Src/stm32f4xx_hal_msp.c \
                $(COMMON)/Src/clock_config.c $(COMMON)/Src/syscalls.c \
                $(VENDOR)/cmsis_device_f4/Source/system_stm32f4xx.c
+KIT_SRCS := $(if $(KIT),$(wildcard $(COMMON)/Src/kit_*.c) $(COMMON)/Src/font5x7.c)
 STARTUP := $(VENDOR)/cmsis_device_f4/Source/startup_stm32f401xe.s
 
 CFLAGS  := -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard \
-           -DUSE_HAL_DRIVER -DSTM32F401xE -Og -g3 -Wall -fdata-sections -ffunction-sections \
+           -DUSE_HAL_DRIVER -DSTM32F401xE -Og $(if $(KIT),-g,-g3) -Wall -fdata-sections -ffunction-sections \
            -I$(COMMON)/Inc -I$(VENDOR)/stm32f4xx_hal_driver/Inc \
            -I$(VENDOR)/cmsis_device_f4/Include -I$(VENDOR)/CMSIS/Include $(EXTRA_CFLAGS)
 LDFLAGS := -T$(LDSCRIPT) --specs=nano.specs --specs=nosys.specs \
            -Wl,--gc-sections -Wl,-Map=$(BUILD)/$(TARGET).map -lc -lm
 
-$(BUILD)/$(TARGET).elf: $(SRCS) $(COMMON_SRCS) $(HAL_SRCS) $(STARTUP) $(LDSCRIPT) | $(BUILD)
-	$(CC) $(CFLAGS) $(SRCS) $(COMMON_SRCS) $(HAL_SRCS) $(STARTUP) $(LDFLAGS) -o $@
+ifdef KIT
+# The app-* examples differ only in main.c: the rest is compiled once, into
+# hal-common/build. (Written aside and moved, so parallel makes may share it.)
+SHARED := $(COMMON)/build
+SHARED_OBJS := $(addprefix $(SHARED)/,$(addsuffix .o,$(basename $(notdir $(KIT_SRCS) $(COMMON_SRCS) $(HAL_SRCS) $(STARTUP)))))
+vpath %.c $(sort $(dir $(KIT_SRCS) $(COMMON_SRCS) $(HAL_SRCS)))
+vpath %.s $(dir $(STARTUP))
+COMPILE = $(CC) $(CFLAGS) -c $< -o $@.$$$$ && mv $@.$$$$ $@
+
+$(BUILD)/$(TARGET).elf: $(SRCS) $(SHARED_OBJS) $(LDSCRIPT) $(COMMON)/Inc/kit.h | $(BUILD)
+	$(CC) $(CFLAGS) $(SRCS) $(SHARED_OBJS) $(LDFLAGS) -o $@
+$(SHARED)/%.o: %.c $(COMMON)/Inc/kit.h | $(SHARED)
+	$(COMPILE)
+$(SHARED)/%.o: %.s | $(SHARED)
+	$(COMPILE)
+$(SHARED):
+	mkdir -p $@
+else
+$(BUILD)/$(TARGET).elf: $(SRCS) $(KIT_SRCS) $(COMMON_SRCS) $(HAL_SRCS) $(STARTUP) $(LDSCRIPT) | $(BUILD)
+	$(CC) $(CFLAGS) $(SRCS) $(KIT_SRCS) $(COMMON_SRCS) $(HAL_SRCS) $(STARTUP) $(LDFLAGS) -o $@
+
+endif
 
 $(BUILD):
 	mkdir -p $@

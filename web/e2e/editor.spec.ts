@@ -50,7 +50,7 @@ test("LED and resistor on the breadboard form the expected nets", async ({ page 
   await expect(page.locator(".nets li")).toHaveText([
     `${led}.A — ${res}.2`,
     `${led}.K — nucleo.GND`,
-    `nucleo.PA5 — ${res}.1`,
+    `nucleo.PA5 (D13) — ${res}.1`,
   ]);
 });
 
@@ -197,7 +197,7 @@ test("a wire end can be dragged to another pin", async ({ page }) => {
   const a = await pin(page, led, "A");
   await page.mouse.click(d13.x, d13.y);
   await page.mouse.click(a.x, a.y);
-  await expect(page.locator(".nets li")).toHaveText([`${led}.A — nucleo.PA5`]);
+  await expect(page.locator(".nets li")).toHaveText([`${led}.A — nucleo.PA5 (D13)`]);
 
   // Select the wire, then drag its LED end from A to K.
   const mid = await page.locator("path.wire").evaluate((el) => {
@@ -214,7 +214,7 @@ test("a wire end can be dragged to another pin", async ({ page }) => {
   await page.mouse.down();
   await page.mouse.move(k.x + 2, k.y - 2, { steps: 8 });
   await page.mouse.up();
-  await expect(page.locator(".nets li")).toHaveText([`${led}.K — nucleo.PA5`]);
+  await expect(page.locator(".nets li")).toHaveText([`${led}.K — nucleo.PA5 (D13)`]);
   await expect(page.locator("path.wire")).toHaveCount(1);
 });
 

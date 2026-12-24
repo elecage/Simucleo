@@ -1,3 +1,4 @@
+import { Light } from "./light";
 import { PITCH, type PartDef, type PinDef } from "./types";
 import { ARDUINO_BOTTOM, ARDUINO_TOP, CN10, CN7 } from "./nucleo-pins";
 import { t } from "../i18n";
@@ -218,7 +219,7 @@ export const nucleoF401re: PartDef = {
         className="smd-led-glow" data-led="LD2" style={{ opacity: visual.brightness ?? 0 }}
       />
       {(visual.brightness ?? 0) > 0 && (
-        <circle cx={px(16)} cy={px(10.3)} r={px(1.4)} className="smd-led-halo" style={{ opacity: 0.5 * (visual.brightness ?? 0) }} />
+        <Light x={px(16)} y={px(10.3)} r={px(0.5)} color="#3cff3c" level={visual.brightness ?? 0} rays />
       )}
       <text x={px(15.3)} y={px(11.8)} className="silk small">LD2</text>
       {/* Pressable: the canvas turns pointer presses on data-action into

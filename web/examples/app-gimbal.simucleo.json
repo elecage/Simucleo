@@ -1,0 +1,112 @@
+{
+  "format": "simucleo-project",
+  "version": 1,
+  "name": "수평을 지키는 짐벌",
+  "parts": [
+    { "id": "nucleo", "kind": "nucleo-f401re", "x": 4, "y": 2, "props": {} },
+    { "id": "bb1", "kind": "breadboard-half", "x": 42, "y": 4, "props": {} },
+    { "id": "imu", "kind": "mpu6050", "x": 45, "y": 6, "props": {} },
+    { "id": "roll", "kind": "servo", "x": 80, "y": 2, "props": {} },
+    { "id": "pitch", "kind": "servo", "x": 88, "y": 2, "props": {} }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "a": { "part": "bb1", "pin": "j4" },
+      "b": { "part": "bb1", "pin": "bp4" },
+      "color": "#e53935",
+      "points": [{ "x": 47, "y": 21 }]
+    },
+    {
+      "id": "w2",
+      "a": { "part": "bb1", "pin": "j5" },
+      "b": { "part": "bb1", "pin": "bn5" },
+      "color": "#212121",
+      "points": [{ "x": 48, "y": 21 }]
+    },
+    {
+      "id": "w3",
+      "a": { "part": "pitch", "pin": "GND" },
+      "b": { "part": "roll", "pin": "GND" },
+      "color": "#212121",
+      "points": [{ "x": 89, "y": 9 }, { "x": 81, "y": 9 }]
+    },
+    {
+      "id": "w4",
+      "a": { "part": "pitch", "pin": "V+" },
+      "b": { "part": "roll", "pin": "V+" },
+      "color": "#e53935",
+      "points": [{ "x": 90, "y": 10 }, { "x": 82, "y": 10 }]
+    },
+    {
+      "id": "w5",
+      "a": { "part": "bb1", "pin": "g5" },
+      "b": { "part": "bb1", "pin": "tn1" },
+      "color": "#212121",
+      "points": [{ "x": 43, "y": 16 }, { "x": 43, "y": 6 }]
+    },
+    {
+      "id": "w6",
+      "a": { "part": "nucleo", "pin": "GND_P2" },
+      "b": { "part": "bb1", "pin": "bn1" },
+      "color": "#212121",
+      "points": [{ "x": 25, "y": 36 }, { "x": 44, "y": 36 }]
+    },
+    {
+      "id": "w7",
+      "a": { "part": "nucleo", "pin": "3V3" },
+      "b": { "part": "bb1", "pin": "bp1" },
+      "color": "#e53935",
+      "points": [{ "x": 22, "y": 37 }, { "x": 43, "y": 37 }, { "x": 43, "y": 22 }]
+    },
+    {
+      "id": "w8",
+      "a": { "part": "roll", "pin": "GND" },
+      "b": { "part": "bb1", "pin": "tn29" },
+      "color": "#212121",
+      "points": [{ "x": 81, "y": 8 }, { "x": 72, "y": 8 }]
+    },
+    {
+      "id": "w9",
+      "a": { "part": "roll", "pin": "V+" },
+      "b": { "part": "bb1", "pin": "tp29" },
+      "color": "#e53935",
+      "points": [{ "x": 82, "y": 9 }, { "x": 74, "y": 9 }, { "x": 74, "y": 5 }]
+    },
+    {
+      "id": "w10",
+      "a": { "part": "bb1", "pin": "g6" },
+      "b": { "part": "nucleo", "pin": "D15" },
+      "color": "#1e88e5",
+      "points": [{ "x": 49, "y": 17 }, { "x": 40, "y": 17 }, { "x": 40, "y": 0 }, { "x": 16, "y": 0 }]
+    },
+    {
+      "id": "w11",
+      "a": { "part": "bb1", "pin": "g7" },
+      "b": { "part": "nucleo", "pin": "D14" },
+      "color": "#43a047",
+      "points": [{ "x": 50, "y": 20 }, { "x": 41, "y": 20 }, { "x": 41, "y": -1 }, { "x": 17, "y": -1 }]
+    },
+    {
+      "id": "w12",
+      "a": { "part": "nucleo", "pin": "5V" },
+      "b": { "part": "bb1", "pin": "tp1" },
+      "color": "#e53935",
+      "points": [{ "x": 23, "y": 38 }, { "x": 42, "y": 38 }, { "x": 42, "y": 5 }]
+    },
+    {
+      "id": "w13",
+      "a": { "part": "nucleo", "pin": "D9" },
+      "b": { "part": "roll", "pin": "SIG" },
+      "color": "#fb8c00",
+      "points": [{ "x": 24, "y": -2 }, { "x": 86, "y": -2 }, { "x": 86, "y": 8 }, { "x": 83, "y": 8 }]
+    },
+    {
+      "id": "w14",
+      "a": { "part": "nucleo", "pin": "D10" },
+      "b": { "part": "pitch", "pin": "SIG" },
+      "color": "#8e24aa",
+      "points": [{ "x": 23, "y": -3 }, { "x": 94, "y": -3 }, { "x": 94, "y": 8 }, { "x": 91, "y": 8 }]
+    }
+  ]
+}

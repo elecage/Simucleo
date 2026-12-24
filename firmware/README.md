@@ -39,6 +39,69 @@ CI builds every project here and runs it through `simucleo` as a regression test
 | `hal-bldc-sensorless` | CubeMX HAL | Sensorless BLDC (no halls): TIM1 center-aligned mode 1 at 20 kHz with complementary outputs and 500 ns dead time, RCR = 1 so the update interrupt comes once per period at the underflow (the middle of the on-time); there it reads the floating phase (10 k/2.2 k dividers on A1/A2/A4) and a virtual neutral (three 10 k on A5) on ADC1 in turn. Align 500 ms, open-loop ramp by TIM2 one-pulse, then closed loop: commutation 30° after each back-EMF zero crossing (TIM2 delay, TIM5 as a µs clock), the pot on A0 sets the duty; sleeps in WFI between interrupts; prints state (align/ramp/closed), duty, rpm and the crossings | M28 ✅ |
 | `freertos-two-tasks` | CubeMX + FreeRTOS (CMSIS-RTOS v2) | Blink/Count/Button/Flags threads, mutex, B1 EXTI → semaphore → thread flags; SVC/PendSV/SysTick, PSP, BASEPRI, HAL tick on TIM11 | M4 ✅ |
 | `freertos-queue-uart` | CubeMX + FreeRTOS (CMSIS-RTOS v2) | UART RX ISR → message queue → echo task; producer/consumer queue; heap and stack statistics | M4 ✅ |
+| `app-keypad-lock` | CubeMX HAL + kit | Keypad door lock: A 4-digit code opens a solenoid lock. The code survives a power cut. | M40 ✅ |
+| `app-rfid-lock` | CubeMX HAL + kit | Card door lock: A registered card opens the door for 3 seconds; unknown cards are refused. | M40 ✅ |
+| `app-door-alarm` | CubeMX HAL + kit | Door burglar alarm: Arm it when you leave: an opened door sets off the siren. A first state machine. | M40 ✅ |
+| `app-motion-light` | CubeMX HAL + kit | Entrance light: When someone comes in the dark, the light fades on, and off again after 5 s. | M40 ✅ |
+| `app-auto-curtain` | CubeMX HAL + kit | Automatic curtain: Closes the curtain in strong sun and opens it when it gets darker. | M40 ✅ |
+| `app-smart-plug` | CubeMX HAL + kit | Energy-measuring smart plug: Measures the current and energy of a device and cuts it off above a limit. | M40 ✅ |
+| `app-gas-alarm` | CubeMX HAL + kit | Gas alarm with ventilation: A small leak starts the fan; a dangerous one sounds the alarm. | M40 ✅ |
+| `app-fire-alarm` | CubeMX HAL + kit | Fire detector: Judges by flame and heat together, for fewer false alarms. | M40 ✅ |
+| `app-leak-guard` | CubeMX HAL + kit | Water leak guard: Closes the water valve and warns when the floor under the washing machine gets wet. | M40 ✅ |
+| `app-remote-fan` | CubeMX HAL + kit | Fan with remote control: An infrared remote sets the speed and an off timer. | M40 ✅ |
+| `app-clap-lamp` | CubeMX HAL + kit | Clap switch: Two claps switch the lamp on, two more switch it off. | M40 ✅ |
+| `app-bluetooth-home` | CubeMX HAL + kit | Home control from a phone: Text from a phone moves a lamp, a fan and a blind. | M40 ✅ |
+| `app-mood-lamp` | CubeMX HAL + kit | Mood lamp with a dial: A NeoPixel lamp: a dial chooses colour, brightness and pattern. | M40 ✅ |
+| `app-sunrise-alarm` | CubeMX HAL + kit | Sunrise alarm clock: The lamp brightens like a sunrise before the alarm rings. | M40 ✅ |
+| `app-doorbell` | CubeMX HAL + kit | Doorbell with a visitor log: Rings, and notes down when each visitor came. | M40 ✅ |
+| `app-weather-station` | CubeMX HAL + kit | Room climate station: Measures temperature, humidity and light and rates the comfort. | M40 ✅ |
+| `app-garage-door` | CubeMX HAL + kit | Safe garage door: One button opens and closes it; if something is in the way, it opens again. | M40 ✅ |
+| `app-pet-feeder` | CubeMX HAL + kit | Automatic pet feeder: Weighs the bowl while pouring and gives just the right amount. | M40 ✅ |
+| `app-humidifier` | CubeMX HAL + kit | Humidifier control: Keeps the humidity near a target and works out the dew point. | M40 ✅ |
+| `app-pomodoro` | CubeMX HAL + kit | Study timer: A Pomodoro timer: focus and rest in turn. | M40 ✅ |
+| `app-kitchen-timer` | CubeMX HAL + kit | Kitchen timer: Turn the dial to set the time, press to start. | M40 ✅ |
+| `app-kitchen-scale` | CubeMX HAL + kit | Kitchen scale: A scale with tare and conversion to ml of milk or oil. | M40 ✅ |
+| `app-dday-clock` | CubeMX HAL + kit | D-day clock: Shows how many days are left until an exam or New Year. | M40 ✅ |
+| `app-desk-lamp` | CubeMX HAL + kit | Self-adjusting desk lamp: The darker the room, the brighter the lamp: always 500 lx on the desk. | M40 ✅ |
+| `app-posture-coach` | CubeMX HAL + kit | Posture coach: Warns when your face stays too close to the screen. | M40 ✅ |
+| `app-pill-box` | CubeMX HAL + kit | Pill box reminder: Reminds you to take your pills until the lid is opened. | M40 ✅ |
+| `app-parking-lot` | CubeMX HAL + kit | Car park barrier: Counts cars in and out, shows the free places and opens the barrier. | M40 ✅ |
+| `app-queue-number` | CubeMX HAL + kit | Waiting numbers: Hands out numbers, calls them in order and shows the average wait. | M40 ✅ |
+| `app-people-counter` | CubeMX HAL + kit | People counter: Tells in from out by which of two sensors is covered first. | M40 ✅ |
+| `app-noise-meter` | CubeMX HAL + kit | Classroom noise light: A bar of LEDs turns from green to red as the class gets loud. | M40 ✅ |
+| `app-reaction-game` | CubeMX HAL + kit | Reaction duel: Whoever presses first after the light goes on wins; interrupts take the time. | M40 ✅ |
+| `app-memory-game` | CubeMX HAL + kit | Memory game: Remember the order of lights and tones and repeat it. | M40 ✅ |
+| `app-shake-dice` | CubeMX HAL + kit | Shake the dice: Shake the sensor and two dice roll on the OLED. | M40 ✅ |
+| `app-digital-level` | CubeMX HAL + kit | Digital spirit level: Shows the tilt as a bubble and in degrees. | M40 ✅ |
+| `app-fridge-guard` | CubeMX HAL + kit | Fridge door guard: Warns when the fridge is left open or gets warm. | M40 ✅ |
+| `app-plant-watering` | CubeMX HAL + kit | Automatic plant watering: Waters dry soil in small portions, measuring in between. | M40 ✅ |
+| `app-soil-monitor` | CubeMX HAL + kit | Plant mood display: A face on the OLED tells whether the plant is thirsty. | M40 ✅ |
+| `app-smart-farm` | CubeMX HAL + kit | Mini smart farm: Looks after water, light and air at the same time. | M40 ✅ |
+| `app-water-tank` | CubeMX HAL + kit | Water tank level: Fills the tank from 30 % to 80 %, and notices a failed pump. | M40 ✅ |
+| `app-incubator` | CubeMX HAL + kit | Incubator with PID control: PID keeps a box at 37.5 °C and the eggs are turned. | M40 ✅ |
+| `app-temp-logger` | CubeMX HAL + kit | Power-cut-proof logger: Stores temperature and humidity with the time in an EEPROM. | M40 ✅ |
+| `app-robot-bluetooth` | CubeMX HAL + kit | Bluetooth robot car: Drive a robot car from a phone; it stops before obstacles by itself. | M40 ✅ |
+| `app-line-follower` | CubeMX HAL + kit | First line follower: Follows a black line with three cases: left, middle, right. | M40 ✅ |
+| `app-line-pid` | CubeMX HAL + kit | Line follower with PD control: Steers in proportion to its error and takes curves smoothly. | M40 ✅ |
+| `app-robot-avoid` | CubeMX HAL + kit | Obstacle-avoiding robot: Drives around a room by ultrasound without bumping into things. | M40 ✅ |
+| `app-wall-follower` | CubeMX HAL + kit | Wall follower: Keeps about 10 cm from the wall on its right, as a robot vacuum does. | M40 ✅ |
+| `app-robot-square` | CubeMX HAL + kit | Drive a square: Counts wheel turns to drive a 40 cm square. | M40 ✅ |
+| `app-robot-parking` | CubeMX HAL + kit | Parking by distance: Slows down as it nears a wall and stops 15 cm before it. | M40 ✅ |
+| `app-motor-speed` | CubeMX HAL + kit | Motor speed with PID: Keeps a motor at its speed whatever the load. | M40 ✅ |
+| `app-motor-position` | CubeMX HAL + kit | Motor position control: Turns a motor to an angle and holds it there. | M40 ✅ |
+| `app-robot-arm` | CubeMX HAL + kit | Four-joint robot arm: An arm of four servos picks something up and moves it. | M40 ✅ |
+| `app-arm-teach` | CubeMX HAL + kit | Teachable robot arm: Teach it poses with knobs and it repeats them. | M40 ✅ |
+| `app-radar` | CubeMX HAL + kit | Ultrasonic radar: A servo sweeps an ultrasonic sensor and the OLED draws a radar picture. | M40 ✅ |
+| `app-pan-tilt` | CubeMX HAL + kit | Joystick camera head: A joystick moves the two servos of a camera head. | M40 ✅ |
+| `app-gimbal` | CubeMX HAL + kit | Levelling gimbal: When the sensor tilts, the servos turn the other way to keep a camera level. | M40 ✅ |
+| `app-conveyor` | CubeMX HAL + kit | Sorting conveyor: Stops each parcel, weighs it and pushes the heavy ones off. | M40 ✅ |
+| `app-elevator` | CubeMX HAL + kit | Four-floor lift: A lift that serves its calls in the direction it travels. | M40 ✅ |
+| `app-quadruped` | CubeMX HAL + kit | Four-legged walk: Eight servos move diagonal legs together to walk. | M40 ✅ |
+| `app-i2c-scanner` | CubeMX HAL + kit | I2C address scanner: Finds the address of everything on the I2C bus and names it. | M40 ✅ |
+| `app-servo-tester` | CubeMX HAL + kit | Servo tester: Finds the centre and range of a servo before you build a robot. | M40 ✅ |
+| `app-morse` | CubeMX HAL + kit | Morse code trainer: Turns Morse from a button into letters, and text into Morse. | M40 ✅ |
+| `app-metronome` | CubeMX HAL + kit | Metronome: Keeps the beat for music, and can follow your tapping. | M40 ✅ |
+| `app-command-shell` | CubeMX HAL + kit | Command shell: Try pins and parts from the console without writing a program. | M40 ✅ |
 | `lesson-blink-2hz` | CubeMX HAL | solution to the "upload your own firmware" lesson (PA5 at 2 Hz); used only by the tests, not bundled with the site | M16 ✅ |
 | `lesson-led-on` | CubeMX HAL | lesson "LED 켜기": D7 driven high once, then WFI | M32 ✅ |
 | `lesson-button-poll` | CubeMX HAL | lesson "버튼 폴링": D2 with the internal pull-up read every 10 ms, the LED on D7 follows | M32 ✅ |
@@ -74,3 +137,19 @@ configuration and the linker script). The FreeRTOS examples share
 SVC/PendSV/SysTick owned by FreeRTOS, and the HAL time base on TIM11).
 HAL, CMSIS, FreeRTOS and the device files are vendored under `vendor/` (see `vendor/README.md` for sources and licenses).
 Building them needs `libnewlib-arm-none-eabi` for `printf`.
+
+## The kit (`app-*` examples)
+
+The application examples set `KIT := 1` in their Makefile, which adds
+`hal-common/Src/kit_*.c`: a small library over the HAL (`Inc/kit.h`) for
+pins by Arduino name, buttons that keep a press made during a wait, PWM,
+tones and servos, the ADC, the I2C and SPI modules, IR, RFID, Bluetooth,
+NeoPixels and a two-wheel robot. A `main.c` then holds only what the
+application does, and can be edited and built in the browser like any other.
+Unused functions are dropped by the linker.
+
+```sh
+ls -d firmware/app-* | xargs -P 4 -n 1 make -s -C
+cd web && npm run test:apps             # uses every app as a person would
+cd web && npm run test:apps -- app-morse
+```

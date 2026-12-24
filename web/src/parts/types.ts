@@ -41,6 +41,13 @@ export interface PartDef {
    * inspector sliders.
    */
   controls?: Record<string, PartControl>;
+  /**
+   * The drawing has pressable elements (`data-action`): the part is one
+   * button ("button"), or has several or other controls too ("panel").
+   * The phone screen shows a big button for the first, the part itself,
+   * enlarged, for the second. (The board's B1 and RESET are always buttons there.)
+   */
+  pressable?: "button" | "panel";
   /** Renders the body. Pin markers are drawn by the editor. */
   render: (props: Record<string, string | number>, visual: VisualState) => JSX.Element;
 }
@@ -125,12 +132,29 @@ export interface VisualState {
   motor?: MotorView;
   /** Colour TFT display (M35); its pixels are in `tftPicture(id)`. */
   tft?: TftView & { id: string };
+  /** The quantity a part measures or holds (M40): mA, bytes, %, °C. */
+  value?: number;
+  /** The robot car (M40). */
+  robot?: RobotView;
   /** The control (`data-drag`) being operated now. */
   control?: string;
   /** The pressable element held down now (`data-action`). */
   action?: string;
   pressed?: boolean;
   burnt?: boolean;
+}
+
+/** Where the robot car is and what it senses (`simucleo_circuit::sim::RobotView`). */
+export interface RobotView {
+  /** cm on its table; degrees clockwise from "to the right". */
+  x: number;
+  y: number;
+  heading: number;
+  /** Line sensors S1–S5 as bits 0–4 (1 = black). */
+  line: number;
+  /** Ultrasonic distance (cm). */
+  range: number;
+  hit: boolean;
 }
 
 /** What a character LCD shows (`simucleo_circuit::sim::LcdView`). */

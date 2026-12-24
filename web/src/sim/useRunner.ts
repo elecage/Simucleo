@@ -96,9 +96,13 @@ export interface Runner {
   console: string;
   memory: { addr: number; bytes: Uint8Array } | null;
   load(name: string, bytes: ArrayBuffer, example?: string): void;
+  /** Take the firmware out. */
+  unload(): void;
   run(): void;
   /** Pause; `reason` "trigger" for the waveform view's content trigger. */
   pause(reason?: string): void;
+  /** Stop because other firmware is about to load (the debugger does not show it). */
+  halt(): void;
   reset(): void;
   /** Reset, tagging the frames that follow with `epoch` (see `onFrame`). */
   resetEpoch(epoch: number): void;
@@ -336,7 +340,7 @@ export function useRunner(): Runner {
           setReady(true);
           break;
         case "loaded":
-          setFirmware(m.error ? null : m.name);
+          setFirmware(m.error || !m.name ? null : m.name);
           if (!m.error) setLoadGen((g) => g + 1);
           setLoadError(m.error ?? null);
           setConsole("");
@@ -411,9 +415,16 @@ export function useRunner(): Runner {
         setFirmwareExample(example ?? null);
         send({ type: "load", name, bytes }, [bytes]);
       },
+      /** Take the firmware out: an empty board ("새로"). */
+      unload: () => {
+        setFirmwareBytes(null);
+        setFirmwareExample(null);
+        send({ type: "unload" });
+      },
       run: () => send({ type: "run" }),
       // (A button's click event is no reason.)
       pause: (reason?: unknown) => send({ type: "pause", ...(typeof reason === "string" ? { reason } : {}) }),
+      halt: () => send({ type: "halt" }),
       reset: () => send({ type: "reset" }),
       resetEpoch: (epoch: number) => send({ type: "reset", epoch }),
       onFrame: (l: FrameListener) => {

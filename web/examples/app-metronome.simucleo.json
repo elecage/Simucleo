@@ -1,0 +1,137 @@
+{
+  "format": "simucleo-project",
+  "version": 1,
+  "name": "메트로놈",
+  "parts": [
+    { "id": "nucleo", "kind": "nucleo-f401re", "x": 4, "y": 2, "props": {} },
+    { "id": "bb1", "kind": "breadboard-half", "x": 42, "y": 4, "props": {} },
+    { "id": "pot", "kind": "potentiometer", "x": 45, "y": 12, "props": { "position": 0.48 } },
+    { "id": "sw1", "kind": "tact-switch", "x": 49, "y": 12, "props": {} },
+    { "id": "sw2", "kind": "tact-switch", "x": 54, "y": 12, "props": {} },
+    { "id": "bz", "kind": "buzzer-passive", "x": 59, "y": 12, "props": {} },
+    { "id": "led", "kind": "led-5mm", "x": 66, "y": 12, "props": { "color": "red" } },
+    { "id": "r_led", "kind": "resistor", "x": 63, "y": 16, "props": { "ohms": "330" } },
+    { "id": "oled", "kind": "oled-ssd1306", "x": 80, "y": 2, "props": {} }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "a": { "part": "bb1", "pin": "g9" },
+      "b": { "part": "bb1", "pin": "g11" },
+      "color": "#212121",
+      "points": [{ "x": 53, "y": 16 }]
+    },
+    {
+      "id": "w2",
+      "a": { "part": "bb1", "pin": "j4" },
+      "b": { "part": "bb1", "pin": "bp4" },
+      "color": "#e53935",
+      "points": [{ "x": 47, "y": 21 }]
+    },
+    {
+      "id": "w3",
+      "a": { "part": "bb1", "pin": "g18" },
+      "b": { "part": "bb1", "pin": "g14" },
+      "color": "#212121",
+      "points": [{ "x": 61, "y": 17 }, { "x": 57, "y": 17 }]
+    },
+    {
+      "id": "w4",
+      "a": { "part": "bb1", "pin": "j23" },
+      "b": { "part": "bb1", "pin": "bn23" },
+      "color": "#212121",
+      "points": [{ "x": 66, "y": 21 }]
+    },
+    {
+      "id": "w5",
+      "a": { "part": "bb1", "pin": "g2" },
+      "b": { "part": "bb1", "pin": "g6" },
+      "color": "#212121",
+      "points": [{ "x": 47, "y": 16 }]
+    },
+    {
+      "id": "w6",
+      "a": { "part": "bb1", "pin": "j2" },
+      "b": { "part": "bb1", "pin": "bn2" },
+      "color": "#212121",
+      "points": [{ "x": 45, "y": 21 }]
+    },
+    {
+      "id": "w7",
+      "a": { "part": "nucleo", "pin": "D4" },
+      "b": { "part": "bb1", "pin": "a6" },
+      "color": "#1e88e5",
+      "points": [{ "x": 29, "y": 0 }, { "x": 49, "y": 0 }]
+    },
+    {
+      "id": "w8",
+      "a": { "part": "nucleo", "pin": "GND_P2" },
+      "b": { "part": "bb1", "pin": "bn1" },
+      "color": "#212121",
+      "points": [{ "x": 25, "y": 36 }, { "x": 44, "y": 36 }]
+    },
+    {
+      "id": "w9",
+      "a": { "part": "nucleo", "pin": "D5" },
+      "b": { "part": "bb1", "pin": "a11" },
+      "color": "#43a047",
+      "points": [{ "x": 28, "y": -1 }, { "x": 54, "y": -1 }]
+    },
+    {
+      "id": "w10",
+      "a": { "part": "nucleo", "pin": "A0" },
+      "b": { "part": "bb1", "pin": "j3" },
+      "color": "#fb8c00",
+      "points": [{ "x": 28, "y": 37 }, { "x": 46, "y": 37 }]
+    },
+    {
+      "id": "w11",
+      "a": { "part": "nucleo", "pin": "3V3" },
+      "b": { "part": "bb1", "pin": "bp1" },
+      "color": "#e53935",
+      "points": [{ "x": 22, "y": 38 }, { "x": 43, "y": 38 }, { "x": 43, "y": 22 }]
+    },
+    {
+      "id": "w12",
+      "a": { "part": "bb1", "pin": "h23" },
+      "b": { "part": "oled", "pin": "GND" },
+      "color": "#212121",
+      "points": [{ "x": 69, "y": 17 }, { "x": 69, "y": 0 }, { "x": 84, "y": 0 }]
+    },
+    {
+      "id": "w13",
+      "a": { "part": "oled", "pin": "VCC" },
+      "b": { "part": "bb1", "pin": "bp29" },
+      "color": "#e53935",
+      "points": [{ "x": 85, "y": -1 }, { "x": 74, "y": -1 }, { "x": 74, "y": 22 }]
+    },
+    {
+      "id": "w14",
+      "a": { "part": "bb1", "pin": "g16" },
+      "b": { "part": "nucleo", "pin": "D8" },
+      "color": "#8e24aa",
+      "points": [{ "x": 58, "y": 16 }, { "x": 58, "y": -2 }, { "x": 25, "y": -2 }]
+    },
+    {
+      "id": "w15",
+      "a": { "part": "nucleo", "pin": "D6" },
+      "b": { "part": "bb1", "pin": "f20" },
+      "color": "#fdd835",
+      "points": [{ "x": 27, "y": -3 }, { "x": 63, "y": -3 }]
+    },
+    {
+      "id": "w16",
+      "a": { "part": "nucleo", "pin": "D15" },
+      "b": { "part": "oled", "pin": "SCL" },
+      "color": "#00897b",
+      "points": [{ "x": 16, "y": -4 }, { "x": 86, "y": -4 }]
+    },
+    {
+      "id": "w17",
+      "a": { "part": "nucleo", "pin": "D14" },
+      "b": { "part": "oled", "pin": "SDA" },
+      "color": "#ec407a",
+      "points": [{ "x": 17, "y": -5 }, { "x": 87, "y": -5 }]
+    }
+  ]
+}

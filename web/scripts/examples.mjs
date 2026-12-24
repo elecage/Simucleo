@@ -16,6 +16,8 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { APPS } from "./catalog-apps.mjs";
+import { CATALOG } from "./catalog.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "firmware");
 const out = join(dirname(fileURLToPath(import.meta.url)), "..", "public", "examples");
@@ -87,6 +89,8 @@ const EXAMPLES = [
     },
   ],
   ["bare-blinky", "bare-blinky.elf", "Bare metal: toggle PA5 with register writes"],
+  // The application examples: described in catalog-apps.mjs.
+  ...Object.entries(APPS).map(([name, a]) => [name, `${name}.elf`, `Application: ${a.en.summary}`]),
 ];
 
 /** Every firmware directory the examples and their files to send come from. */
@@ -118,6 +122,22 @@ function editable(project, file) {
   return { template: "hal", main: `${project}/main.c` };
 }
 
+/** Try-its (by index) that need what only the PC screen has: other tabs, editing code or wires. */
+const PC_ONLY = /(코드|파형|레지스터|디버그|SWV|RTOS) 탭|코드에서|와이어를|선을 지우고|상태 줄/;
+const pcOnly = (entry) => (entry.ko?.tryIt ?? []).flatMap((s, i) => (PC_ONLY.test(s) ? [i] : []));
+
+/** Does the example read the board's button B1 (PC13)? The phone screen leaves out one that does nothing. */
+function usesB1(project) {
+  const files = (dir) =>
+    !existsSync(dir)
+      ? []
+      : readdirSync(dir, { withFileTypes: true }).flatMap((d) =>
+          d.isDirectory() ? (d.name === "build" ? [] : files(join(dir, d.name))) : /\.[ch]$/i.test(d.name) ? [join(dir, d.name)] : [],
+        );
+  const code = files(join(root, project)).map((f) => readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, ""));
+  return !code.length || code.some((c) => /\bBUTTON\b|PIN_13\b|\bB1|EXTI15_10|GPIOC\b/.test(c));
+}
+
 mkdirSync(out, { recursive: true });
 const index = [];
 const missing = [];
@@ -129,7 +149,12 @@ for (const [project, file, description, opt] of EXAMPLES) {
     continue;
   }
   copyFileSync(src, join(out, file));
-  const entry = { name: file.replace(/\.elf$/, ""), file, description };
+  const name = file.replace(/\.elf$/, "");
+  // Category, level, titles and hints of the example window (scripts/catalog.mjs).
+  const entry = { name, file, description, ...CATALOG[name] };
+  const pc = pcOnly(entry);
+  if (pc.length) entry.pcOnly = pc;
+  if (!usesB1(project)) entry.b1 = false;
   const code = editable(project, file);
   if (code) entry.code = code;
   // A project with the wiring the firmware expects (web/examples/<name>.simucleo.json).

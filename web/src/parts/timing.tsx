@@ -2,6 +2,7 @@
 // DHT11/DHT22 sensors. Their decoders live in `simucleo_circuit::devices`.
 import { BREATH_RH, FINGER_C, fingerTouch } from "./controls";
 import { Fingertip } from "./feedback";
+import { Light } from "./light";
 import { PITCH, type PartDef, type VisualState } from "./types";
 import { t } from "../i18n";
 
@@ -27,8 +28,9 @@ function Pixel({ x, y, c, i }: { x: number; y: number; c: number; i: number }) {
   return (
     <g data-led={i} data-color={hex(c)}>
       <rect x={x - 3.2} y={y - 3.2} width={6.4} height={6.4} rx={0.8} className="ws2812" />
-      {level > 0 && <circle cx={x} cy={y} r={3 + 4 * level} fill={shown} opacity={0.25 + 0.45 * level} />}
       <circle cx={x} cy={y} r={2.2} fill={shown} />
+      {/* Even a tenth of full scale dazzles on a real one. */}
+      <Light x={x} y={y} r={5.5} color={shown} level={level > 0 ? 0.3 + 0.7 * Math.sqrt(level) : 0} />
     </g>
   );
 }

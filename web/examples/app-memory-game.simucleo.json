@@ -1,0 +1,165 @@
+{
+  "format": "simucleo-project",
+  "version": 1,
+  "name": "기억력 게임",
+  "parts": [
+    { "id": "nucleo", "kind": "nucleo-f401re", "x": 4, "y": 2, "props": {} },
+    { "id": "bb1", "kind": "breadboard-half", "x": 42, "y": 4, "props": {} },
+    { "id": "sw1", "kind": "tact-switch", "x": 56, "y": 36, "props": {} },
+    { "id": "sw2", "kind": "tact-switch", "x": 55, "y": 12, "props": {} },
+    { "id": "sw3", "kind": "tact-switch", "x": 45, "y": 12, "props": {} },
+    { "id": "sw4", "kind": "tact-switch", "x": 50, "y": 12, "props": {} },
+    { "id": "red", "kind": "led-5mm", "x": 64, "y": 36, "props": { "color": "red" } },
+    { "id": "r_red", "kind": "resistor", "x": 61, "y": 40, "props": { "ohms": "330" } },
+    { "id": "green", "kind": "led-5mm", "x": 70, "y": 12, "props": { "color": "green" } },
+    { "id": "r_green", "kind": "resistor", "x": 67, "y": 16, "props": { "ohms": "330" } },
+    { "id": "blue", "kind": "led-5mm", "x": 63, "y": 12, "props": { "color": "blue" } },
+    { "id": "r_blue", "kind": "resistor", "x": 60, "y": 16, "props": { "ohms": "330" } },
+    { "id": "yellow", "kind": "led-5mm", "x": 48, "y": 36, "props": { "color": "yellow" } },
+    { "id": "r_yellow", "kind": "resistor", "x": 45, "y": 40, "props": { "ohms": "330" } },
+    { "id": "bz", "kind": "buzzer-passive", "x": 52, "y": 36, "props": {} },
+    { "id": "bb2", "kind": "breadboard-half", "x": 42, "y": 28, "props": {} }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "a": { "part": "bb2", "pin": "g11" },
+      "b": { "part": "bb2", "pin": "g13" },
+      "color": "#212121",
+      "points": [{ "x": 55, "y": 40 }]
+    },
+    {
+      "id": "w2",
+      "a": { "part": "bb1", "pin": "g12" },
+      "b": { "part": "bb1", "pin": "g10" },
+      "color": "#212121",
+      "points": [{ "x": 54, "y": 16 }]
+    },
+    {
+      "id": "w3",
+      "a": { "part": "bb1", "pin": "g5" },
+      "b": { "part": "bb1", "pin": "g7" },
+      "color": "#212121",
+      "points": [{ "x": 49, "y": 16 }]
+    },
+    {
+      "id": "w4",
+      "a": { "part": "bb1", "pin": "j20" },
+      "b": { "part": "bb1", "pin": "bn20" },
+      "color": "#212121",
+      "points": [{ "x": 63, "y": 21 }]
+    },
+    {
+      "id": "w5",
+      "a": { "part": "bb2", "pin": "j11" },
+      "b": { "part": "bb2", "pin": "bn11" },
+      "color": "#212121",
+      "points": [{ "x": 54, "y": 45 }]
+    },
+    {
+      "id": "w6",
+      "a": { "part": "bb1", "pin": "j27" },
+      "b": { "part": "bb1", "pin": "bn27" },
+      "color": "#212121",
+      "points": [{ "x": 70, "y": 21 }]
+    },
+    {
+      "id": "w7",
+      "a": { "part": "bb2", "pin": "j21" },
+      "b": { "part": "bb2", "pin": "bn21" },
+      "color": "#212121",
+      "points": [{ "x": 64, "y": 45 }]
+    },
+    {
+      "id": "w8",
+      "a": { "part": "bb1", "pin": "j15" },
+      "b": { "part": "bb1", "pin": "bn15" },
+      "color": "#212121",
+      "points": [{ "x": 58, "y": 21 }]
+    },
+    {
+      "id": "w9",
+      "a": { "part": "bb2", "pin": "j5" },
+      "b": { "part": "bb2", "pin": "bn5" },
+      "color": "#212121",
+      "points": [{ "x": 48, "y": 45 }]
+    },
+    {
+      "id": "w10",
+      "a": { "part": "nucleo", "pin": "D4" },
+      "b": { "part": "bb1", "pin": "a2" },
+      "color": "#1e88e5",
+      "points": [{ "x": 29, "y": 0 }, { "x": 45, "y": 0 }]
+    },
+    {
+      "id": "w11",
+      "a": { "part": "bb2", "pin": "h11" },
+      "b": { "part": "bb1", "pin": "bn11" },
+      "color": "#212121",
+      "points": [{ "x": 55, "y": 41 }, { "x": 55, "y": 23 }]
+    },
+    {
+      "id": "w12",
+      "a": { "part": "nucleo", "pin": "D5" },
+      "b": { "part": "bb1", "pin": "a7" },
+      "color": "#43a047",
+      "points": [{ "x": 28, "y": -1 }, { "x": 50, "y": -1 }]
+    },
+    {
+      "id": "w13",
+      "a": { "part": "nucleo", "pin": "GND_P2" },
+      "b": { "part": "bb1", "pin": "bn1" },
+      "color": "#212121",
+      "points": [{ "x": 25, "y": 36 }, { "x": 43, "y": 36 }, { "x": 43, "y": 23 }]
+    },
+    {
+      "id": "w14",
+      "a": { "part": "nucleo", "pin": "D3" },
+      "b": { "part": "bb1", "pin": "a12" },
+      "color": "#fb8c00",
+      "points": [{ "x": 30, "y": -2 }, { "x": 55, "y": -2 }]
+    },
+    {
+      "id": "w15",
+      "a": { "part": "nucleo", "pin": "D9" },
+      "b": { "part": "bb1", "pin": "f17" },
+      "color": "#8e24aa",
+      "points": [{ "x": 24, "y": -3 }, { "x": 60, "y": -3 }]
+    },
+    {
+      "id": "w16",
+      "a": { "part": "nucleo", "pin": "D7" },
+      "b": { "part": "bb1", "pin": "f24" },
+      "color": "#fdd835",
+      "points": [{ "x": 26, "y": -4 }, { "x": 67, "y": -4 }]
+    },
+    {
+      "id": "w17",
+      "a": { "part": "nucleo", "pin": "D2" },
+      "b": { "part": "bb2", "pin": "a13" },
+      "color": "#00897b",
+      "points": [{ "x": 31, "y": 1 }, { "x": 43, "y": 1 }, { "x": 43, "y": 21 }, { "x": 56, "y": 21 }]
+    },
+    {
+      "id": "w18",
+      "a": { "part": "nucleo", "pin": "D10" },
+      "b": { "part": "bb2", "pin": "f2" },
+      "color": "#ec407a",
+      "points": [{ "x": 23, "y": -5 }, { "x": 42, "y": -5 }, { "x": 42, "y": 39 }]
+    },
+    {
+      "id": "w19",
+      "a": { "part": "bb2", "pin": "g9" },
+      "b": { "part": "nucleo", "pin": "D8" },
+      "color": "#6d4c41",
+      "points": [{ "x": 52, "y": 44 }, { "x": 40, "y": 44 }, { "x": 40, "y": -6 }, { "x": 25, "y": -6 }]
+    },
+    {
+      "id": "w20",
+      "a": { "part": "nucleo", "pin": "D6" },
+      "b": { "part": "bb2", "pin": "f18" },
+      "color": "#00acc1",
+      "points": [{ "x": 27, "y": -7 }, { "x": 59, "y": -7 }, { "x": 59, "y": 21 }, { "x": 61, "y": 21 }]
+    }
+  ]
+}

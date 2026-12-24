@@ -27,6 +27,7 @@
       ]
     }
   },
+  "finished": "hal-pir-alarm.simucleo.json",
   "firmware": { "example": "hal-pir-alarm.elf" },
   "grade": {
     "ms": 6000,

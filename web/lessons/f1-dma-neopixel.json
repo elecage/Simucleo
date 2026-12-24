@@ -13,6 +13,7 @@
   ],
   "prereq": "**PWM으로 RGB 색 혼합**, **SPI로 74HC595**.",
   "start": "empty",
+  "finished": "hal-neopixel-dma.simucleo.json",
   "firmware": { "example": "hal-neopixel-dma.elf" },
   "grade": {
     "ms": 3000,

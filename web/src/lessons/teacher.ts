@@ -278,6 +278,8 @@ export interface LessonCell {
   unknownTotal: boolean;
   completed: boolean;
   attempts: number;
+  /** Graded on the phone screen. */
+  phone?: boolean;
   /** Start to completion. */
   timeMs?: number;
   steps: Record<number, StepCell>;
@@ -314,6 +316,7 @@ export function lessonCell(e: Entry): LessonCell {
     unknownTotal: !e.known && !l.completedAt && passed === total,
     completed: !!l.completedAt,
     attempts: l.attempts ?? 0,
+    ...(l.phone ? { phone: true } : {}),
     ...(time !== undefined ? { timeMs: time } : {}),
     steps,
     integrity: e.integrity,

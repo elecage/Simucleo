@@ -3,11 +3,9 @@
 import type { PlacedPart } from "../editor/model";
 import type { PartDef } from "../parts/types";
 
-/** Parts only wired, never looked at closely. */
-const PLAIN = new Set(["resistor"]);
-/** Worth enlarging when tapped: anything but the boards and plain parts. */
+/** Worth enlarging when tapped: anything but the boards. */
 export const enlargeable = (p: PlacedPart, defs: Record<string, Pick<PartDef, "category">>) =>
-  !!defs[p.kind] && defs[p.kind].category !== "board" && !p.kind.startsWith("breadboard") && !PLAIN.has(p.kind);
+  !!defs[p.kind] && defs[p.kind].category !== "board" && !p.kind.startsWith("breadboard");
 
 export interface Operable {
   buttons: PlacedPart[];

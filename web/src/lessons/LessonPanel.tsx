@@ -1,7 +1,7 @@
 // "실습": guided exercises with automatic grading (M16). Wiring checks
 // follow the circuit live; "채점" runs the firmware for long enough and
 // judges the behaviour checks on what the frames showed.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Project } from "../editor/model";
 import { lang, t } from "../i18n";
 import { download, idbGet, idbSet } from "../editor/project";
@@ -56,6 +56,17 @@ interface Props {
   onRestoreBackup?: () => void;
   hasBackup: boolean;
   onClose(): void;
+  /**
+   * The phone screen: this lesson alone, without the list. The screen has
+   * loaded its circuit already; `onStart` puts it back to the beginning.
+   */
+  solo?: {
+    lesson: Lesson;
+    /** Said before the steps. */
+    intro: ReactNode;
+    /** Someone else's circuit, from a link: graded for show, the student's own results stay as they are. */
+    guest?: boolean;
+  };
   /** "내 레슨" (M24). */
   myLessons?: Lesson[];
   /** "내 레슨" have been read (a lesson open before a reload may be one of them). */
@@ -85,6 +96,7 @@ const TRACKS: [string | undefined, LessonEntry[]][] = (() => {
 const items = (list: string[]) => list.map((s) => `- ${s}`);
 
 const now = () => new Date().toISOString();
+const fresh = (l: Lesson): LessonProgress => ({ id: l.id, title: l.title, startedAt: now(), attempts: 0, checks: {}, def: lessonFingerprint(l) });
 const fmtTime = (iso: string) => new Date(iso).toLocaleString(lang() === "ko" ? "ko-KR" : "en-US");
 const KINDS = new Set(Object.keys(PART_BY_KIND));
 
@@ -97,6 +109,7 @@ export function LessonPanel({
   onRestoreBackup,
   hasBackup,
   onClose,
+  solo,
   myLessons = [],
   mineLoaded = true,
   onSaveMine,
@@ -108,7 +121,7 @@ export function LessonPanel({
   onSendToTeacher,
   onActive,
 }: Props) {
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(solo?.lesson.id ?? null);
   // Progress as stored; `progress` below is it matched to the lessons' current checks.
   const [rawProgress, setRawProgress] = useState<Progress>({});
   const [student, setStudent] = useState("");
@@ -122,16 +135,19 @@ export function LessonPanel({
       setProgress(() => p ?? {});
       setStudent(s ?? "");
       // "내 레슨" may still be loading: an id not found just shows the list.
-      if (a && a !== PREVIEW_ID) setActiveId(a);
+      if (!solo && a && a !== PREVIEW_ID) setActiveId(a);
+      // On the phone opening a lesson starts it, or goes on with it.
+      if (solo) setProgress((all) => (all[solo.lesson.id] && !solo.guest ? all : { ...all, [solo.lesson.id]: fresh(solo.lesson) }));
       setLoaded(true);
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
     if (loaded) void idbSet(STUDENT_KEY, student);
   }, [student, loaded]);
   useEffect(() => {
-    if (loaded) void idbSet(ACTIVE_KEY, activeId && activeId !== PREVIEW_ID ? activeId : "");
-  }, [activeId, loaded]);
+    if (loaded && !solo) void idbSet(ACTIVE_KEY, activeId && activeId !== PREVIEW_ID ? activeId : "");
+  }, [activeId, loaded, solo]);
   // Stop a grading run when the panel goes away.
   useEffect(() => () => cancelGrade.current?.(), []);
 
@@ -167,8 +183,8 @@ export function LessonPanel({
     if (progress !== rawProgress) setProgress((p) => p);
   }, [progress, rawProgress, setProgress]);
   useEffect(() => {
-    if (loaded) void idbSet(PROGRESS_KEY, progress);
-  }, [progress, loaded]);
+    if (loaded && !solo?.guest) void idbSet(PROGRESS_KEY, progress);
+  }, [progress, loaded, solo?.guest]);
   const lesson = all.find((e) => e.lesson.id === activeId)?.lesson ?? null;
   const mine = lesson ? progress[lesson.id] : undefined;
   // The open lesson, for share links (M30); none once the panel closes.
@@ -239,6 +255,15 @@ export function LessonPanel({
 
   // --------------------------------------------------------------- start
   const start = async (l: Lesson) => {
+    if (solo) {
+      if (!window.confirm(t("이 실습을 처음부터 다시 할까요? 꽂은 선과 고친 코드가 지워집니다."))) return;
+      // Written first: the screen opens the lesson afresh, with a new panel.
+      const p = progress[l.id];
+      await idbSet(PROGRESS_KEY, { ...progress, [l.id]: p ? { ...p, checks: {}, gradedAt: undefined } : fresh(l) });
+      cancelGrade.current?.();
+      await onStart(l);
+      return;
+    }
     if (!(await onStart(l))) return;
     setActiveId(l.id);
     setMessage(null);
@@ -248,7 +273,7 @@ export function LessonPanel({
       ...all,
       [l.id]: all[l.id]
         ? { ...all[l.id], checks: {}, def: lessonFingerprint(l) }
-        : { id: l.id, title: l.title, startedAt: now(), attempts: 0, checks: {}, def: lessonFingerprint(l) },
+        : fresh(l),
     }));
   };
 
@@ -292,7 +317,9 @@ export function LessonPanel({
     if (!runner.firmware) {
       setMessage(
         lesson.firmware === "upload"
-          ? lesson.code
+          ? solo
+            ? t("먼저 '코드' 탭에서 코드를 고치고 '빌드'하세요.")
+            : lesson.code
             ? t("먼저 아래 '코드' 탭에서 코드를 고치고 '빌드'하세요 (또는 직접 만든 펌웨어를 'ELF 업로드'로 올리세요).")
             : t("먼저 직접 만든 펌웨어를 'ELF 업로드'로 올리세요.")
           : t("펌웨어가 없습니다. 실습을 다시 시작하거나 예제를 불러오세요."),
@@ -351,7 +378,7 @@ export function LessonPanel({
         }),
       );
       const at = now();
-      update(lesson.id, (p) => ({ ...record(p, results, at), gradedAt: at, attempts: p.attempts + 1 }));
+      update(lesson.id, (p) => ({ ...record(p, results, at), gradedAt: at, attempts: p.attempts + 1, phone: solo ? true : undefined }));
       setGrading(null);
       setMarksOn(true);
     };
@@ -523,8 +550,8 @@ export function LessonPanel({
   );
 
   return (
-    <aside className="lesson-panel" aria-label={t("실습")}>
-      <header>
+    <aside className={solo ? "lesson-panel solo" : "lesson-panel"} aria-label={t("실습")}>
+      {!solo && <header>
         <b>{t("실습")}</b>
         {lesson && (
           <button onClick={() => (cancelGrade.current?.(), setActiveId(null))} title={t("실습 목록으로")}>
@@ -534,7 +561,7 @@ export function LessonPanel({
         <button className="close" onClick={onClose} aria-label={t("실습 닫기")}>
           ×
         </button>
-      </header>
+      </header>}
 
       {!loaded || !mineLoaded ? (
         // Until the saved progress is read: the list would otherwise flip to the
@@ -611,7 +638,7 @@ export function LessonPanel({
         </>
       ) : (
         <>
-          <h2 className="lesson-title">{lesson.title}</h2>
+          {!solo && <h2 className="lesson-title">{lesson.title}</h2>}
           {lesson.id === PREVIEW_ID && (
             <div className="lesson-preview" data-testid="lesson-preview">
               {t("편집 중인 레슨을 ")}
@@ -625,7 +652,7 @@ export function LessonPanel({
             {lesson.minutes !== undefined && <span className="lesson-level">{t("약 {n}분", { n: lesson.minutes })}</span>} {lesson.goal}
           </p>
           {(lesson.objectives?.length || lesson.prereq) && (
-            <details className="lesson-intro" open={!mine?.gradedAt}>
+            <details className="lesson-intro" open={!solo && !mine?.gradedAt}>
               <summary>
                 {t("학습 목표")}
                 {lesson.prereq ? t(" · 선수 학습") : ""}
@@ -638,11 +665,12 @@ export function LessonPanel({
               )}
             </details>
           )}
-          <p className="hint" data-testid="lesson-firmware">
+          {solo?.intro}
+          {!solo && <p className="hint" data-testid="lesson-firmware">
             {t("펌웨어: {name}", { name: runner.firmware ?? t("없음") })}
             {lesson.firmware === "upload" &&
               (lesson.code ? t(" — 아래 '코드' 탭에서 고치고 '빌드'하면 그 펌웨어로 채점합니다.") : t(" — 직접 빌드한 ELF를 'ELF 업로드'로 올리세요."))}
-          </p>
+          </p>}
           {complete && mine?.completedAt && (
             <div className="lesson-complete" data-testid="lesson-complete" role="status">
               {t("🎉 실습 완료!")} <span className="dim">({fmtTime(mine.completedAt)})</span>
@@ -732,6 +760,12 @@ export function LessonPanel({
                 <button className="primary" onClick={grade} title={t("펌웨어를 리셋하고 정해진 시간 동안 실행해 동작을 검사합니다")}>
                   {t("채점")}
                 </button>{" "}
+                {solo && mine?.gradedAt && (
+                  // The steps scroll behind this row: the outcome is said here too.
+                  <b data-testid="grade-result" role="status">
+                    {complete ? t("🎉 실습 완료!") : t("❌ {n}개가 아직 통과하지 못했습니다", { n: allChecks.filter((k) => !passed(k)).length })}
+                  </b>
+                )}{" "}
                 <span className="dim">
                   {t("{s} s 동안 실행합니다", { s: (gradeMs(lesson) / 1000).toFixed(1) })}
                   {mine?.gradedAt ? t(" · 마지막 채점 {time}", { time: fmtTime(mine.gradedAt) }) : ""}
@@ -743,13 +777,18 @@ export function LessonPanel({
                 {message}
               </div>
             )}
-            {marks && !grading && (
+            {marks && !grading && onMarks && (
               <div className="hint lesson-marks" data-testid="lesson-marks">
                 {t("🔴 틀린 배선 검사 {n}개와 관련된 핀·넷을 회로도와 브레드보드에 빨갛게 표시했습니다.", { n: marks.length })}
               </div>
             )}
           </div>
-          {studentRow}
+          {!solo?.guest && studentRow}
+          {solo && !solo.guest && (
+            <div className="lesson-actions">
+              <button onClick={() => void start(lesson)}>{t("처음부터 다시 하기")}</button>
+            </div>
+          )}
         </>
       )}
     </aside>

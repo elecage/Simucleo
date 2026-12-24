@@ -28,6 +28,8 @@ export interface LessonProgress {
   /** `lessonFingerprint` of the lesson these results are for. Progress
    * saved before it existed has none and takes the current one. */
   def?: string;
+  /** The last grading ran on the phone screen, where the parts are plugged in already. */
+  phone?: boolean;
 }
 
 export type Progress = Record<string, LessonProgress>;
@@ -141,6 +143,8 @@ export interface ResultsFile {
     startedAt: string;
     completedAt: string | null;
     attempts: number;
+    /** Done on the phone screen (only the board's wires were chosen). */
+    phone?: true;
     passed: number;
     total: number;
     /** Every check of the lesson, `pending` ones too (older files: the
@@ -180,6 +184,7 @@ export function resultsJson(
         startedAt: p.startedAt,
         completedAt: p.completedAt ?? null,
         attempts: p.attempts,
+        ...(p.phone ? { phone: true as const } : {}),
         passed: checks.filter((c) => c.pass).length,
         total: checks.length,
         checks,

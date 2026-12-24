@@ -13,6 +13,7 @@
   ],
   "prereq": "없음. Simucleo 화면(부품 목록, 캔버스, ▶ 실행)만 알면 됩니다.",
   "start": "empty",
+  "finished": "lesson-led-on.simucleo.json",
   "firmware": { "example": "lesson-led-on.elf" },
   "grade": { "ms": 1500 },
   "steps": [

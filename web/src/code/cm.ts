@@ -9,8 +9,10 @@ import { cpp } from "@codemirror/lang-cpp";
 import { bracketMatching, defaultHighlightStyle, foldGutter, indentOnInput, syntaxHighlighting } from "@codemirror/language";
 import { linter, lintGutter, lintKeymap, type Diagnostic as CmDiagnostic } from "@codemirror/lint";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
-import { EditorState, StateEffect, StateField, type Extension } from "@codemirror/state";
+import { Compartment, EditorState, StateEffect, StateField, type Extension } from "@codemirror/state";
 import {
+  Decoration,
+  type DecorationSet,
   drawSelection,
   EditorView,
   highlightActiveLine,
@@ -20,10 +22,13 @@ import {
   lineNumbers,
   showTooltip,
   type Tooltip,
+  ViewPlugin,
+  type ViewUpdate,
 } from "@codemirror/view";
 import { t } from "../i18n/index.ts";
 import { candidates, signatureAt, type Candidate, type SymbolTable } from "./complete.ts";
 import type { Diagnostic } from "./diagnostics.ts";
+import { literals } from "./numbers.ts";
 import { lint, RULE_TITLE, type LintFile, type LintIssue, type MacroLookup } from "./lint.ts";
 
 /** Build messages for one file, kept in place while the text is edited. */
@@ -162,6 +167,33 @@ export interface EditorHooks {
   onChange?: (text: string) => void;
   /** "왜?" on a rule's diagnostic. */
   onWhy?: (issue: LintIssue) => void;
+  /**
+   * The phone screen: long lines wrap, numbers are marked, and typing starts
+   * switched off (`setTyping`), so that a tap brings up no keyboard.
+   */
+  phone?: boolean;
+}
+
+const typing = new Compartment();
+export const isTyping = (state: EditorState) => state.facet(EditorView.editable);
+export const setTyping = (on: boolean) => typing.reconfigure(EditorView.editable.of(on));
+
+/** Numbers in the code, underlined: a tap on one offers to change it. */
+const numberMarks = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet;
+    constructor(view: EditorView) {
+      this.decorations = markNumbers(view.state);
+    }
+    update(u: ViewUpdate) {
+      if (u.docChanged) this.decorations = markNumbers(u.state);
+    }
+  },
+  { decorations: (v) => v.decorations },
+);
+const NUMBER = Decoration.mark({ class: "cm-tap-number" });
+function markNumbers(state: EditorState): DecorationSet {
+  return Decoration.set(literals(state.doc.toString()).map((n) => NUMBER.range(n.from, n.to)));
 }
 
 const BUILD_SEVERITY = { error: "error", warning: "warning", note: "info" } as const;
@@ -172,7 +204,7 @@ export function extensions(h: EditorHooks): Extension[] {
     highlightActiveLineGutter(),
     highlightSpecialChars(),
     history(),
-    foldGutter(),
+    ...(h.phone ? [EditorView.lineWrapping, typing.of(EditorView.editable.of(false)), numberMarks] : [foldGutter()]),
     drawSelection(),
     EditorState.allowMultipleSelections.of(true),
     indentOnInput(),

@@ -13,6 +13,7 @@
   ],
   "prereq": "**LED 켜기** 실습(LED 극성, 전류 제한 저항).",
   "start": "empty",
+  "finished": "led-blink.simucleo.json",
   "firmware": { "example": "hal-blinky.elf" },
   "steps": [
     {

@@ -13,6 +13,7 @@ interface Lesson {
   id: string;
   track?: string;
   title: string;
+  finished?: string;
   firmware?: { example: string } | "upload";
   grade?: { ms?: number };
   steps: { checks: { type: string; label?: string }[] }[];
@@ -23,60 +24,22 @@ const LESSONS: Lesson[] = readdirSync("lessons")
   .map((f) => JSON.parse(readFileSync(join("lessons", f), "utf8")) as Lesson);
 
 const example = (name: string) => `public/examples/${name}.simucleo.json`;
-const solution = (name: string) => `e2e/solutions/${name}.simucleo.json`;
 const elf = (dir: string, name = dir) => `../firmware/${dir}/build/${name}.elf`;
 
 /**
  * The reference solution of each lesson: the circuit to open over the
- * start circuit (none: the start circuit is the solution) and, for the
- * lessons where the student builds or fixes the firmware, the ELF.
+ * start circuit (the lesson's `finished`, which the phone screen opens too;
+ * none: the start circuit is the solution) and, for the lessons where the
+ * student builds or fixes the firmware, the ELF.
  */
 const SOLUTIONS: Record<string, { project?: string; elf?: string }> = {
-  // A. 기초
-  "led-on": { project: example("lesson-led-on") },
-  "led-blink": { project: solution("led-blink") },
+  ...Object.fromEntries(LESSONS.filter((l) => l.finished).map((l) => [l.id, { project: `public/examples/${l.finished}` }])),
   "blink-2hz": { elf: elf("lesson-blink-2hz") },
-  "button-poll": { project: example("lesson-button-poll") },
-  "button-exti": { project: example("hal-button-exti") },
-  "knight-rider": { project: example("lesson-knight-rider") },
-  "seven-segment": { project: example("hal-7seg-keypad") },
-  // B. 타이머·PWM
-  "timer-irq": { project: example("lesson-timer-irq") },
-  "pwm-breathe": { project: solution("pwm-breathe") },
-  "pwm-rgb": { project: example("hal-pwm-led") },
-  "buzzer-melody": { project: example("hal-buzzer-melody") },
-  "servo-angle": { project: example("hal-servos-multi") },
-  // C. 아날로그
-  "pot-serial": { project: example("hal-adc-servo") },
-  "adc-servo": { project: example("hal-adc-servo") },
-  "ldr-nightlight": { project: example("lesson-ldr-nightlight") },
-  "tmp36": { project: example("hal-adc-servo") },
-  "joystick-servos": { project: example("lesson-joystick-servos") },
-  // D. 통신
   "uart-command": {},
-  "i2c-oled": { project: example("hal-i2c-oled") },
-  "i2c-rtc": { project: example("hal-i2c-oled") },
-  "spi-595": { project: example("hal-shift-register") },
-  "tm1637": { project: example("hal-tm1637-clock") },
-  "onewire-ds18b20": { project: example("hal-onewire-multi") },
-  "bluetooth-hc05": { project: example("hal-bluetooth-led") },
-  // E. 센서·액추에이터
-  "sonar-alarm": { project: example("lesson-parking") },
-  "pir-alarm": { project: example("hal-pir-alarm") },
-  "dht-logger": { project: example("hal-dht-capture") },
-  "stepper-a4988": { project: example("hal-stepper-a4988") },
-  "dc-motor": { project: example("hal-adc-servo") },
-  "relay": { project: example("hal-relay") },
-  // F. 고급
-  "dma-neopixel": { project: example("hal-neopixel-dma") },
   "rtos-queue": {},
-  "sleep-wfi": { project: example("lesson-sleep-wfi") },
+  // On the PC screen only: no `finished` circuit.
   "scope-measure": { project: example("lesson-scope-mystery") },
   "debugger": { project: example("lesson-debug-average"), elf: elf("lesson-debug-average-fixed") },
-  // G. 프로젝트
-  "thermostat": { project: example("lesson-thermostat") },
-  "parking-assist": { project: example("lesson-parking") },
-  "digital-clock": { project: example("lesson-digital-clock") },
 };
 
 const panel = (page: Page) => page.getByRole("complementary", { name: "실습" });

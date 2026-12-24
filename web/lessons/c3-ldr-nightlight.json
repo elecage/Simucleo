@@ -25,6 +25,7 @@
       "wires": []
     }
   },
+  "finished": "lesson-ldr-nightlight.simucleo.json",
   "firmware": { "example": "lesson-ldr-nightlight.elf" },
   "grade": {
     "ms": 3000,

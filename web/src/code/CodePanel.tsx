@@ -28,6 +28,7 @@ import { readZip } from "../upload/zip.ts";
 import { decodeSource } from "../upload/folder.ts";
 import { download } from "../editor/project.ts";
 import { t } from "../i18n/index.ts";
+import { PhoneCode } from "./PhoneCode.tsx";
 import "./code.css";
 
 // ---------------------------------------------------------- shared data
@@ -90,9 +91,12 @@ export interface CodePanelProps {
   restored?: boolean;
   /** M36: MCU pin → parts wired to it on the canvas, for the configuration tool's wiring check. */
   wired?: WiredPins;
+  /** The phone screen: the editor and the build, without the configuration tool and files; told when typing goes on and off. */
+  phone?: { onTyping: (on: boolean) => void };
 }
 
-export default function CodePanel({ runner, code, onCode, examples, codeSeq, autoBuild = false, onAutoBuilt, visible = true, restored = true, wired }: CodePanelProps) {
+export default function CodePanel({ runner, code, onCode, examples, codeSeq, autoBuild = false, onAutoBuilt, visible = true, restored = true, wired, phone }: CodePanelProps) {
+  const isPhone = !!phone;
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const states = useRef(new Map<string, EditorState>());
@@ -168,9 +172,10 @@ export default function CodePanel({ runner, code, onCode, examples, codeSeq, aut
           macros: macroLookup,
           onChange: (text) => onText(path, text),
           onWhy: (i) => setWhy(`${i.file}:${i.line}:${i.rule}`),
+          phone: isPhone,
         }),
       }),
-    [macroLookup, onText],
+    [macroLookup, onText, isPhone],
   );
 
   // (Re)build every file's state when the code is replaced from outside.
@@ -490,6 +495,39 @@ export default function CodePanel({ runner, code, onCode, examples, codeSeq, aut
   else if (result?.ok) status = t("빌드 성공 ({s}초)", { s: (result.ms.total / 1000).toFixed(1) }) + (loadedIsCode ? t(" · 실행 중인 펌웨어") : "") + (stale ? t(" · 그 뒤 고침") : "");
   else if (loadedIsCode) status = stale ? t("고친 뒤 아직 빌드하지 않았습니다") : t("이 코드로 빌드한 펌웨어가 실행 중입니다");
   else status = code?.built && !loadedIsCode ? t("지금 펌웨어는 이 코드로 빌드한 것이 아닙니다") : t("‘빌드’를 누르면 브라우저 안에서 컴파일합니다");
+
+  if (phone && !code) {
+    const why = runner.firmwareExample && !editable.some((e) => e.file === runner.firmwareExample);
+    return (
+      <p className="hint" data-testid="code-panel">
+        {notice ?? (why ? t("이 예제는 소스 파일이 여럿이라 폰에서 고칠 수 없습니다. PC 화면의 디버그 탭에서 소스를 볼 수 있습니다.") : t("불러오는 중…"))}
+      </p>
+    );
+  }
+  if (phone && code) {
+    return (
+      <PhoneCode
+        host={host}
+        view={view}
+        // Another document in the view: typing is off again.
+        doc={`${codeSeq}.${localSeq}.${active}`}
+        text={code.files.find((f) => f.path === active)?.text ?? ""}
+        files={code.files.map((f) => f.path)}
+        active={active}
+        onFile={switchTo}
+        comp={comp}
+        downloaded={offline.state === "ready"}
+        status={status}
+        failed={!!result && !result.ok}
+        problems={problems.filter((p) => p.severity === "error" || (p.key.startsWith("b") && p.severity === "warning"))}
+        notice={notice}
+        onGoto={goto}
+        onBuild={() => void build()}
+        onReset={code.base ? () => void resetToExample() : undefined}
+        onTyping={phone.onTyping}
+      />
+    );
+  }
 
   if (!code) {
     const intro = around(t("예제의 {at}를 고쳐 브라우저 안에서 빌드하고 바로 실행합니다. 회로는 그대로 둡니다. 처음 빌드할 때 컴파일러(약 20 MB)를 한 번 받습니다."));

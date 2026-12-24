@@ -40,11 +40,14 @@
 .bench-panel { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--panel); border-top: 1px solid var(--border); }
 .bench-tabs { display: flex; padding: 4px 6px; flex: none; }
 .tab-row { flex: 1; min-width: 0; display: flex; gap: 2px; overflow-x: auto; }
-.bench-tools { flex: none; display: flex; }
+.mobile [hidden] { display: none !important; }
+/* Over the circuit's lower right corner; the tabs need the width. */
+.bench-tools { position: absolute; right: 4px; bottom: 4px; display: flex; border-radius: 10px; background: color-mix(in srgb, var(--panel) 80%, transparent); }
+.mobile .bench-tools button { border-color: transparent; background: transparent; }
 .bench-tabs button { border-color: transparent; flex: none; background: transparent; }
 .tab-row button { padding: 5px 8px; }
 .bench-tabs button.on { color: var(--accent); border-bottom: 2px solid var(--accent); border-radius: 6px 6px 0 0; }
-@media (max-width: 380px) { .mobile .bench-tabs button.icon, .mobile .bench-tabs .fold { min-width: 32px; } .tab-row button { padding: 5px 6px; } }
+@media (max-width: 380px) { .mobile .bench-tabs .fold { min-width: 32px; } .tab-row button { padding: 5px 6px; } }
 .bench-tabs .fold { min-width: 40px; padding: 0; }
 .bench-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 0 8px 8px; overflow: auto; }
 .bench-body > * { flex: none; }
@@ -81,20 +84,105 @@
 .touch-hint:not(.all) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .bench-body > .enlarged { flex: 1 1 150px; min-height: 150px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
 
+/* ---- lessons */
+.mobile-top { display: flex; flex-direction: column; gap: 8px; }
+.segmented { display: flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.mobile .segmented button { flex: 1; border: none; border-radius: 0; background: transparent; }
+.mobile .segmented button.on { background: var(--accent); color: #fff; font-weight: 600; }
+.mobile .gallery-card:disabled { opacity: 0.6; }
+.lesson-cards .gallery-card > span:not(.dim) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.bench-lesson, .bench-code { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.lesson-panel.solo { flex: 1; border: none; padding: 0 12px; font-size: 15px; line-height: 1.5; -webkit-overflow-scrolling: touch; }
+.solo .hint { font-size: 13.5px; }
+.solo .lesson-step h3 { font-size: 15px; }
+.solo .lesson-text code, .solo .lesson-code { font-size: 13px; }
+.solo .lesson-step { padding: 4px 12px; }
+.solo summary { min-height: 36px; display: flex; align-items: center; }
+.solo .lesson-grade { bottom: 0; }
+.solo .lesson-grade b { font-size: 14px; }
+.solo .lesson-grade button.primary { min-width: 84px; }
+.solo .lesson-student { padding-bottom: 12px; }
+.solo .lesson-student button { margin: 0 0 6px; }
+.lesson-phone { margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 12%, transparent); font-size: 13.5px; }
+.lesson-phone button { display: block; width: 100%; margin-top: 6px; border-color: var(--accent); }
+
+.wires > .touch-hint { margin: 0; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.wires ul { list-style: none; margin: 4px 0; padding: 0; }
+.wires > ul > li { border: 1px solid var(--border); border-radius: 10px; margin-bottom: 6px; overflow: hidden; }
+.wires > ul > li.open { border-color: var(--accent); }
+.mobile .wire-row { width: 100%; min-height: 46px; display: flex; align-items: center; gap: 10px; text-align: left; border: none; border-radius: 0; background: transparent; }
+.wire-row i { flex: none; width: 22px; height: 6px; border-radius: 3px; border: 1px solid color-mix(in srgb, var(--text) 25%, transparent); }
+.wire-row span { flex: 1; line-height: 1.3; }
+.wire-row b { flex: none; min-width: 48px; text-align: center; padding: 3px 8px; border-radius: 8px; background: var(--accent); color: #fff; }
+.wire-row b.none { background: none; color: var(--accent); font-weight: 500; font-size: 14px; }
+.pin-group { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 8px 8px; }
+.pin-group > span { flex: 0 0 100%; font-size: 12px; color: var(--muted); }
+.mobile .pin-group button { flex: 0 0 calc((100% - 25px) / 6); min-height: 42px; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.15; }
+.pin-group small { font-size: 10.5px; color: var(--muted); }
+.pin-group button.on { background: var(--accent); color: #fff; }
+.pin-group button.on small { color: inherit; }
+.wires-result { margin: 4px 0 0; font-size: 14px; }
+.wires-result button { min-height: 36px; margin-left: 6px; }
+.wires-result li { margin: 4px 0; }
+.wires-result .check-hint { display: block; color: #b45309; }
+/* Where the wire being placed ends. */
+.bench .pin.marked { fill: #2563eb88; stroke: #2563eb; animation: wire-end 1s infinite alternate; }
+@keyframes wire-end { to { stroke-width: 6; } }
+@media (prefers-reduced-motion: reduce) { .bench .pin.marked { animation: none; stroke-width: 5; } }
+
+.bench-restored { flex: none; display: flex; align-items: center; gap: 6px; margin: 0; padding: 2px 4px 2px 12px; font-size: 13.5px; background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.bench-restored button { margin-left: auto; min-height: 34px; font-size: 13.5px; }
+.bench-restored button.icon { margin-left: 0; border-color: transparent; background: transparent; }
+.settings .prop { margin: 4px 0 8px; }
+
+/* ---- code */
+.phone-code { flex: 1; min-height: 0; padding: 0 8px 6px; gap: 6px; }
+.phone-code > * { flex: none; }
+.phone-code > .code-editor { flex: 1 1 120px; min-height: 90px; }
+.phone-code > .touch-hint { margin: 0; font-size: 12.5px; color: var(--muted); }
+.phone-code-bar { display: flex; gap: 6px; overflow-x: auto; }
+.phone-code-bar button { flex: none; }
+.mobile .phone-code button.primary, .mobile .code-ask button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.phone-code button.primary:disabled { opacity: 0.5; }
+.phone-code-status { margin: 0; font-size: 13px; color: var(--muted); }
+.phone-code-status.error { color: #dc2626; font-weight: 600; }
+.phone-problems { list-style: none; margin: 0; padding: 0; max-height: 96px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+.mobile .phone-problems button { width: 100%; min-height: 36px; text-align: left; font-size: 13px; border: none; background: transparent; }
+.phone-problems .p-error b { color: #dc2626; }
+.code-ask { padding: 8px 10px; border: 1px solid var(--accent); border-radius: 10px; font-size: 14px; }
+.code-ask p { margin: 0 0 8px; }
+.cm-tap-number { text-decoration: underline dotted 1.5px; text-underline-offset: 3px; text-decoration-color: var(--accent); }
+.number-bar { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--accent); border-radius: 10px; }
+.number-name { flex: 1 1 30%; min-width: 0; max-height: 3.9em; overflow: hidden; font-size: 12.5px; line-height: 1.3; overflow-wrap: anywhere; }
+.mobile .number-bar input { width: 96px; min-width: 0; text-align: center; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); }
+.number-bar input[aria-invalid=true] { border-color: #dc2626; }
+.code-keys { display: flex; gap: 4px; overflow-x: auto; }
+.mobile .code-keys button { flex: none; min-width: 38px; padding: 0 6px; font-family: ui-monospace, Menlo, monospace; }
+/* Typing: the keyboard takes half the screen, the code the rest. */
+.bench.typing { grid-template: 0 0 minmax(0, 1fr) / minmax(0, 1fr); }
+.bench.typing > header, .bench.typing > .bench-circuit, .bench.typing .bench-tabs, .bench.typing .bench-restored { display: none; }
+.bench.typing > .bench-panel { grid-row: 3; grid-column: 1; padding-top: 6px; }
+
+/* On the phone screen dialogs use the whole width. */
+.mobile .overlay { padding: 8px; }
+
 /* Held sideways: the circuit on the left, the panel on the right. */
 @media (orientation: landscape) and (min-width: 500px) {
   .bench, .bench.folded, .bench.short { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 42%); }
   .bench.folded { grid-template-columns: minmax(0, 1fr) auto; }
+  .bench.typing { grid-template: 0 0 minmax(0, 1fr) / minmax(0, 1fr); }
   .bench > header { padding: 2px 6px; flex-wrap: nowrap; }
   .bench-title { flex: 0 1 auto; max-width: 26%; }
   .mobile .tip { flex: 1 1 0; min-width: 0; font-size: 13px; }
   .bench-panel { border-top: none; border-left: 1px solid var(--border); }
-  .bench.folded .bench-tabs, .bench.folded .tab-row, .bench.folded .bench-tools { flex-direction: column; }
+  .bench.folded .bench-tabs, .bench.folded .tab-row { flex-direction: column; }
   .bench.folded .bench-tabs .fold { order: -1; }
   /* Little height: what is said and pressed beside the enlarged part's room. */
   .mobile .hold { flex-direction: row; gap: 6px; min-height: 40px; }
   .touch-hint:not(.all) { -webkit-line-clamp: 1; }
   .mobile .gallery > header { flex-direction: row; }
+  .mobile-top { flex-direction: row; align-items: center; flex: 2; }
+  .mobile-top .mobile-brand { flex: 1; }
   .mobile .gallery header input { flex: 1; }
   .bench-body > .enlarged { flex-basis: 130px; min-height: 130px; }
 }
@@ -107,10 +195,17 @@
 
 /* The keyboard is up on a small screen: the text field and what it answers matter. */
 @media (max-height: 480px) {
-  .bench:has(.bench-body input:not([type=range]):focus) { grid-template: auto 0 minmax(0, 1fr) / minmax(0, 1fr); }
-  .bench:has(.bench-body input:not([type=range]):focus) :is(.bench-circuit, .tip) { display: none; }
-  .bench:has(.bench-body input:not([type=range]):focus) .bench-panel { grid-row: 3; grid-column: 1; }
+  .bench:has(.bench-panel input:not([type=range]):focus) { grid-template: auto 0 minmax(0, 1fr) / minmax(0, 1fr); }
+  .bench:has(.bench-panel input:not([type=range]):focus) :is(.bench-circuit, .tip) { display: none; }
+  .bench:has(.bench-panel input:not([type=range]):focus) .bench-panel { grid-row: 3; grid-column: 1; }
+  /* A number of the code: the code and the number are enough. */
+  .bench:has(.number-bar input:focus) .bench-tabs,
+  .phone-code:has(.number-bar input:focus) > :not(.code-editor, .number-bar) { display: none; }
 }
 @media (max-height: 260px) {
-  .bench:has(.bench-body input:not([type=range]):focus) :is(header, .bench-tabs) { display: none; }
+  .bench:has(.bench-panel input:not([type=range]):focus) :is(header, .bench-tabs) { display: none; }
+}
+
+@media (prefers-color-scheme: dark) {
+  .wires-result .check-hint { color: #fbbf24; }
 }

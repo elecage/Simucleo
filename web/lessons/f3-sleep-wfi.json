@@ -23,6 +23,7 @@
       "wires": []
     }
   },
+  "finished": "lesson-sleep-wfi.simucleo.json",
   "firmware": { "example": "lesson-sleep-wfi.elf" },
   "grade": {
     "ms": 3600,

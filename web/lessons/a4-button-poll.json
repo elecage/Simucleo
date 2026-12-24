@@ -30,6 +30,8 @@
       ]
     }
   },
+  "pcOnly": true,
+  "finished": "lesson-button-poll.simucleo.json",
   "firmware": { "example": "lesson-button-poll.elf" },
   "grade": {
     "ms": 2600,

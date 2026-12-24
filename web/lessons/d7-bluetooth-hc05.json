@@ -13,6 +13,7 @@
   ],
   "prereq": "**UART printf와 명령 파서**.",
   "start": "empty",
+  "finished": "hal-bluetooth-led.simucleo.json",
   "firmware": { "example": "hal-bluetooth-led.elf" },
   "grade": {
     "ms": 3600,

@@ -25,6 +25,7 @@
       "wires": []
     }
   },
+  "finished": "lesson-timer-irq.simucleo.json",
   "firmware": { "example": "lesson-timer-irq.elf" },
   "grade": { "ms": 4000 },
   "steps": [

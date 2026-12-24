@@ -234,6 +234,13 @@ export interface Lesson {
   /** "도전 과제" for fast students: one Markdown item each (M32). */
   challenges?: string[];
   start: LessonStart;
+  /**
+   * The finished circuit, by file name in public/examples: the phone screen
+   * opens it with the wires to the board left for the student to plug in.
+   */
+  finished?: string;
+  /** Needs what only the PC screen can do (oscilloscope, debugger, mending the wiring of parts). */
+  pcOnly?: boolean;
   firmware?: LessonFirmware;
   /**
    * "Write the code" (M33): the code tab starts from this (an example's

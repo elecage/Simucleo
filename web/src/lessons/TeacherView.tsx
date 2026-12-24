@@ -262,6 +262,7 @@ export function TeacherView({ files, onFiles, onClose }: Props) {
                             className={cell.completed ? "pass" : undefined}
                           >
                             {cell.completed ? "✅ " : ""}
+                            {cell.phone && <span title={t("폰 화면에서 했습니다 (부품은 꽂혀 있고 보드 쪽 선만 골랐습니다)")}>📱 </span>}
                             {cell.unknownTotal ? (
                               <>
                                 ? <span className="dim">({cell.passed}/{cell.total}+)</span>

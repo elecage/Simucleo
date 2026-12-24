@@ -13,6 +13,7 @@
   ],
   "prereq": "**I2C OLED에 글자 표시**, **7세그먼트 다중화**(세그먼트 패턴).",
   "start": "empty",
+  "finished": "hal-tm1637-clock.simucleo.json",
   "firmware": { "example": "hal-tm1637-clock.elf" },
   "grade": {
     "ms": 3000,

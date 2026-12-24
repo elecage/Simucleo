@@ -303,6 +303,8 @@ JSON 파일을 나눠 주고 학생이 **레슨 파일 불러오기**를 하게 
 | `order` | ✔ | 목록 순서(숫자, 겹치지 않게) |
 | `title`, `level`, `goal` | ✔ | 제목, 수준(입문·초급·중급 등 자유), 한두 문장의 목표 |
 | `start` | ✔ | 시작 회로: `"empty"`(보드 + 빈 브레드보드), `{ "example": "hal-adc-servo.simucleo.json" }`(`web/examples`의 예제 프로젝트), `{ "project": { "parts": [...], "wires": [...] } }`(직접 적은 회로, `.simucleo.json` 파일의 `parts`·`wires`와 같은 형식) |
+| `finished` | | 완성 회로 파일(`"lesson-led-on.simucleo.json"`, `web/examples/`나 `web/e2e/solutions/`에 있는 것). [폰 화면](phone.md#실습)은 이 회로에서 보드로 가는 선만 빼고 열어 학생이 핀을 고르게 하고, 자동 테스트는 모범 답안으로 쓴다 |
+| `pcOnly` | | `true`면 폰 화면에서 열지 않는다(오실로스코프나 디버거가 필요하거나 부품을 옮겨야 하는 실습) |
 | `firmware` | | `{ "example": "hal-blinky.elf" }`(사이트에 들어 있는 예제 ELF, `web/scripts/examples.mjs` 목록), 또는 `"upload"`(학생이 직접 빌드해 올림). 없으면 펌웨어를 바꾸지 않음 |
 | `code` | | 코드 탭의 시작 코드(M33, "코드 쓰기" 실습): `{ "example": "hal-blinky.elf" }`이면 그 예제의 `main.c`로, `"main": ["줄", …]`(또는 문자열)을 주면 그 글로 시작한다. 예제는 코드 탭에서 고칠 수 있는 것(HAL 공통 틀)이어야 한다. 보통 `"firmware": "upload"`와 함께 쓴다 — 학생이 **▶ 빌드**한 펌웨어로 채점한다([editor.md](editor.md)) |
 | `grade.ms` | | 채점할 때 실행할 시뮬레이션 시간(ms). 없으면 검사마다 필요한 시간 중 가장 긴 것 |
@@ -410,6 +412,7 @@ GND에 있는지는 `{ "type": "series", "from": "3V3", "to": "GND", "through": 
 | `title`, `level`, `goal` | 비어 있지 않은 문자열 |
 | `order` | 숫자 |
 | `start` | `"empty"`, `{ "example": 문자열 }`, `{ "project": { "parts": [...], "wires": [...] } }` 중 하나 |
+| `finished`, `pcOnly` | 없음, 또는 파일 이름(문자열)과 `true`/`false` |
 | `firmware` | 없음, `"upload"`, `{ "example": 문자열 }` 중 하나 |
 | `code` | 없음, 또는 `{ "example": 문자열, "main": 문자열이나 문자열 배열(선택) }` |
 | `grade` | `ms`는 0보다 큰 숫자, `stimuli`는 배열이고 각 항목은 숫자 `at`과 `press`(문자열, `ms`는 숫자), `set`(`kind`·`prop`·`value`, 알려진 부품 종류), `send`(문자열, `to`는 `"console"`이나 알려진 부품 종류) 또는 `connect`(알려진 부품 종류) |
@@ -429,7 +432,7 @@ npm run build && npm run preview
 ```
 
 함께 들어 있는 실습들은 `web/e2e/m32.spec.ts`에서 모범 회로와 모범 펌웨어로 모두 통과하는지(그리고 틀린 회로로는
-실패하는지) 확인합니다. 새 실습을 `web/lessons/`에 넣으면 그 파일의 `SOLUTIONS` 표에 모범 회로(예제 프로젝트나
-`web/e2e/solutions/`의 파일)를 적어야 테스트가 통과합니다 — 펌웨어나 부품이 바뀌어도 채점이 맞는지 알 수 있습니다.
+실패하는지) 확인합니다. 새 실습을 `web/lessons/`에 넣으면 레슨의 `finished`에 모범 회로를 적어야 합니다
+(시작 회로가 곧 답이거나 펌웨어를 학생이 만드는 실습은 테스트 파일의 `SOLUTIONS` 표에 적음) — 펌웨어나 부품이 바뀌어도 채점이 맞는지 알 수 있습니다.
 `npm test`(`web/test/m32.test.ts`)는 모든 실습에 트랙·예상 시간·학습 목표·흔한 실수·도전 과제·개념 상자가 있는지, 펌웨어가
 예제 목록과 `firmware/` 폴더, CI 빌드 목록에 있는지도 봅니다.

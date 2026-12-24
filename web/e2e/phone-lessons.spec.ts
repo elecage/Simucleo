@@ -88,6 +88,7 @@ test("the results go to the teacher as a link, marked as done on a phone", async
   await expect(page.getByTestId("lesson-complete")).toBeVisible({ timeout: 30_000 });
   await page.getByRole("button", { name: "내 실습 열기" }).tap();
   await expect(page.getByTestId("guest")).toHaveCount(0);
+  await expect(page).toHaveURL(/#lesson=uart-command$/);
   await expect(page.getByTestId("lesson-complete")).toBeVisible();
   const attempts = await page.evaluate(
     () =>

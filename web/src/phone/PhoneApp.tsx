@@ -415,7 +415,9 @@ export function PhoneApp() {
           setProject={(f, edit) => setOpened((o) => (o?.id === opened.id ? { ...o, project: f(o.project), edited: o.edited || !!edit } : o))}
           setPicks={(f) => setOpened((o) => (o?.id === opened.id ? { ...o, picks: f(o.picks), edited: true } : o))}
           onAgain={again}
-          onOwn={() => opened.lesson && void openLesson(opened.lesson)}
+          onOwn={() => {
+            if (opened.lesson) location.hash = `lesson=${opened.lesson.id}`;
+          }}
           onBack={back}
         />
       )}

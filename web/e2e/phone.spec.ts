@@ -201,9 +201,9 @@ test("the enlarged part stays put, a near miss works the control, and exact valu
 });
 
 test("what needs the PC screen says so; the bootloader's files can be sent; an unread B1 is left out", async ({ page }) => {
-  await open(page, "hal-blinky");
-  await page.getByTestId("tip").tap();
+  await open(page, "hal-pwm-led");
   await expect(page.getByTestId("tip")).toContainText("PC 화면에서");
+  await open(page, "hal-blinky");
   await expect(page.getByRole("button", { name: /^B1/ })).toBeVisible();
   await open(page, "app-remote-fan");
   await expect(enlarged(page)).toBeVisible();
@@ -279,7 +279,7 @@ test("a drag on the enlarged part goes all the way; scrolling the panel presses 
 
   // Over a value's slider.
   await open(page, "app-digital-level");
-  await page.locator(".ranges summary").tap();
+  await page.locator(".ranges:not(.settings) summary").tap();
   const slider = page.locator(".ranges input").first();
   const was = await slider.inputValue();
   const s = (await slider.boundingBox())!;

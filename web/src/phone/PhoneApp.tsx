@@ -185,12 +185,6 @@ export function PhoneApp() {
     [load, unload, keep],
   );
 
-  useEffect(() => {
-    if (loadGen === 0 || !runWhenLoaded.current) return;
-    runWhenLoaded.current = false;
-    run();
-  }, [loadGen, run]);
-
   const openExample = useCallback(
     async (ex: Example) => {
       const mine = ++gen.current;
@@ -351,6 +345,12 @@ export function PhoneApp() {
     // (Not when only the code changed.)
     if (ready && parts && wires) setWiring(toCircuit({ parts, wires }));
   }, [ready, parts, wires, setWiring]);
+  // (After the wiring: both can fall to the same render.)
+  useEffect(() => {
+    if (loadGen === 0 || !runWhenLoaded.current) return;
+    runWhenLoaded.current = false;
+    run();
+  }, [loadGen, run]);
 
   const [list, setList] = useState<"examples" | "lessons">(() => (sessionStorage.getItem(LIST_KEY) === "lessons" || location.hash.startsWith("#lesson=") ? "lessons" : "examples"));
   const showList = (l: typeof list) => {

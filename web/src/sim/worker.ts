@@ -215,9 +215,16 @@ function setting(m: ToWorker): boolean {
   }
 }
 
-self.onmessage = (e: MessageEvent<ToWorker>) => {
+/** What came before the simulator was ready (firmware kept in the browser is there at once): done then, in order. */
+const early: MessageEvent<ToWorker>[] = [];
+
+const handle = (e: MessageEvent<ToWorker>) => {
   const m = e.data;
-  if (setting(m) || !sim) return;
+  if (setting(m)) return;
+  if (!sim) {
+    early.push(e);
+    return;
+  }
   switch (m.type) {
     case "load":
       stop();
@@ -397,9 +404,12 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
   }
 };
 
+self.onmessage = handle;
+
 init().then(() => {
   sim = new Simulator();
   // RTC modules start at the local date and time.
   sim.setWallClock(Date.now() / 1000 - new Date().getTimezoneOffset() * 60);
   post({ type: "ready", version: version() });
+  for (const e of early.splice(0)) handle(e);
 });

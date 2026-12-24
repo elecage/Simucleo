@@ -134,6 +134,11 @@ test("a number in the code is changed without the keyboard, built, graded, and s
   await expect(page.getByTestId("lesson-complete")).toBeVisible({ timeout: 20_000 });
 
   await page.waitForTimeout(800);
+  // The build kept on the phone is there before the simulator is.
+  await page.route(/simucleo_wasm.*\.wasm/, async (route) => {
+    await new Promise((r) => setTimeout(r, 1500));
+    await route.continue();
+  });
   await page.reload();
   // Runs the student's build at once, without the compiler.
   await expect(status(page)).toContainText("×");

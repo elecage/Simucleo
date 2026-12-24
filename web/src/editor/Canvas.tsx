@@ -96,6 +96,8 @@ const SNAP = 7;
 const DRAG_START = 4;
 /** A finger this close (px) to a control of an enlarged part means it. */
 const FINGER = 16;
+/** How long such a tap holds a key down (ms): firmware debounces and scans. */
+const TAP_MS = 150;
 
 /** A wide circuit on a phone needs less than MIN_SCALE to fit. */
 const MIN_SCALE_PHONE = 0.1;
@@ -636,6 +638,15 @@ export function Canvas({
   /** Another finger while one drag is on: the drag belongs to the first. */
   const otherPointer = (e: RPointerEvent) => dragPointer.current !== null && e.pointerId !== dragPointer.current;
   const endDrag = (e: RPointerEvent) => {
+    const tap = nearTap.current;
+    if (tap?.pointer === e.pointerId) {
+      nearTap.current = null;
+      if (e.type === "pointerup" && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) <= HOLD_SLOP * 2) {
+        onPartAction?.(tap.part, tap.action, true);
+        setTimeout(() => onPartAction?.(tap.part, tap.action, false), TAP_MS);
+      }
+      return;
+    }
     fingers.current.delete(e.pointerId);
     if (pinch.current) {
       // The finger left over does nothing until it is lifted too.
@@ -722,8 +733,10 @@ export function Canvas({
   /** The control just operated: its hint stays away until the pointer has left it. */
   const hintUsed = useRef<Element | null>(null);
   const handlers = useRef<PartHandlers>(null as unknown as PartHandlers);
+  /** A touch just beside a key: pressed when the finger lifts there (it may be scrolling the panel instead). */
+  const nearTap = useRef<{ pointer: number; x: number; y: number; part: string; action: string } | null>(null);
   /** The control or key nearest to a touch that missed them all. */
-  const nearestControl = (e: RPointerEvent): Element | null => {
+  const nearestControl = (e: { clientX: number; clientY: number }): Element | null => {
     let best: Element | null = null;
     let bestD = FINGER;
     for (const el of svgRef.current!.querySelectorAll("[data-drag], [data-action]")) {
@@ -733,6 +746,22 @@ export function Canvas({
     }
     return best;
   };
+  // An enlarged part's panel scrolls, except from a control: a drag on one
+  // must not be taken over half way. (`touch-action` on the drawing's inner
+  // elements does not stop the browser from that.)
+  const nearestRef = useRef(nearestControl);
+  nearestRef.current = nearestControl;
+  useEffect(() => {
+    const el = svgRef.current;
+    if (!el || !still) return;
+    const onTouch = (e: TouchEvent) => {
+      const at = e.changedTouches[0];
+      const onIt = e.target instanceof Element && e.target.closest("[data-drag], [data-action]");
+      if (onIt || nearestRef.current(at)?.matches("[data-drag]")) e.preventDefault();
+    };
+    el.addEventListener("touchstart", onTouch, { passive: false });
+    return () => el.removeEventListener("touchstart", onTouch);
+  }, [still]);
   handlers.current = {
     bodyOver: (e, def) => {
       const el = (e.target as Element).closest("[data-drag]");
@@ -783,6 +812,10 @@ export function Canvas({
       }
       const action = target.closest("[data-action]")?.getAttribute("data-action");
       if (action && onPartAction) {
+        if (target !== hit && e.pointerType === "touch") {
+          nearTap.current = { pointer: e.pointerId, x: e.clientX, y: e.clientY, part: part.id, action };
+          return;
+        }
         setPressed({ part: part.id, action, pointer: e.pointerId });
         onPartAction(part.id, action, true);
         return;

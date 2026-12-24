@@ -235,3 +235,55 @@ for (const [name, size] of [["small", { width: 320, height: 568 }], ["sideways",
     }).toPass({ timeout: 3000 });
   });
 }
+
+test("a drag on the enlarged part goes all the way; scrolling the panel presses and changes nothing", async ({ page }) => {
+  const cdp = await page.context().newCDPSession(page);
+  /** One finger, in steps as a real one. */
+  const swipe = async (from: Pt, dx: number, dy: number) => {
+    await touch(cdp, "touchStart", [from]);
+    for (let i = 1; i <= 10; i++) {
+      await touch(cdp, "touchMove", [{ x: from.x + (dx * i) / 10, y: from.y + (dy * i) / 10 }]);
+      await page.waitForTimeout(16);
+    }
+    await touch(cdp, "touchEnd", []);
+  };
+  await open(page, "app-robot-avoid");
+  const box = enlarged(page).locator('[data-drag="box"]');
+  const at = await centre(box);
+  await swipe(at, 0, 50);
+  await expect.poll(async () => (await centre(box)).y - at.y).toBeGreaterThan(40);
+
+  // A small phone's remote needs scrolling: from between the keys.
+  await page.setViewportSize({ width: 320, height: 568 });
+  await open(page, "app-remote-fan");
+  const body = page.locator(".bench-body");
+  const [two, three] = [enlarged(page).locator('[data-key="2"]'), enlarged(page).locator('[data-key="3"]')];
+  const gap = async () => {
+    const [a, b] = [await centre(two), await centre(three)];
+    return { x: (a.x + b.x) / 2, y: a.y };
+  };
+  await swipe(await gap(), 0, -90);
+  await expect.poll(() => body.evaluate((e) => e.scrollTop)).toBeGreaterThan(40);
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId("bench")).toBeVisible();
+  await page.getByRole("button", { name: "콘솔", exact: true }).tap();
+  await expect(page.getByTestId("console-output")).not.toContainText(/speed \d/);
+  // Beside a key, without moving: the key.
+  await page.getByRole("button", { name: "조작", exact: true }).tap();
+  await three.scrollIntoViewIfNeeded();
+  const b3 = (await three.boundingBox())!;
+  await page.touchscreen.tap(b3.x + b3.width + 8, b3.y + b3.height / 2);
+  await page.waitForTimeout(400);
+  await page.getByRole("button", { name: "콘솔", exact: true }).tap();
+  await expect(page.getByTestId("console-output")).toContainText("speed 3");
+
+  // Over a value's slider.
+  await open(page, "app-digital-level");
+  await page.locator(".ranges summary").tap();
+  const slider = page.locator(".ranges input").first();
+  const was = await slider.inputValue();
+  const s = (await slider.boundingBox())!;
+  await swipe({ x: s.x + 12, y: s.y + s.height / 2 }, 0, -90);
+  await expect.poll(() => body.evaluate((e) => e.scrollTop)).toBeGreaterThan(40);
+  await expect(slider).toHaveValue(was);
+});

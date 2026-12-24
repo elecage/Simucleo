@@ -26,7 +26,7 @@ import { useRunner, type Runner } from "../sim/useRunner";
 import { enlargeable, operable, touchHints } from "./operable";
 import { switchView } from "./view";
 
-/** Smallest key of an enlarged part (px); a touch between two goes to the nearer. */
+/** Smallest key or handle of an enlarged part (px); a touch between two goes to the nearer. */
 const KEY_PX = 30;
 const noop = () => {};
 const onlyPin = (p: PinRef) => new Set([pinKey(p)]);
@@ -492,6 +492,8 @@ function Hints({ hints }: { hints: string[] }) {
 /** The part's quantities as plain sliders: the only way for some parts, the exact one for the others (folded). */
 function Ranges({ part, onPropChange }: { part: PlacedPart; onPropChange: (id: string, key: string, value: number) => void }) {
   const def = PART_BY_KIND[part.kind];
+  /** The value a touch began at: put back when the touch turns out to scroll the panel. */
+  const before = useRef<number | null>(null);
   if (!def.ranges) return null;
   const sliders = Object.entries(def.ranges).map(([key, r]) => {
     const value = Number(part.props[key] ?? def.props?.[key] ?? r.min);
@@ -506,6 +508,8 @@ function Ranges({ part, onPropChange }: { part: PlacedPart; onPropChange: (id: s
           max={r.log ? 1000 : r.max}
           step={r.log ? 1 : r.step}
           value={pos}
+          onPointerDown={() => (before.current = value)}
+          onPointerCancel={() => before.current !== null && onPropChange(part.id, key, before.current)}
           onChange={(e) => {
             const v = Number(e.target.value);
             onPropChange(part.id, key, r.log ? Number((r.min * (r.max / r.min) ** (v / 1000)).toPrecision(3)) : v);
@@ -540,10 +544,14 @@ function Enlarged({ part, project, visuals, dark, onPropChange, onAction }: {
   useEffect(() => {
     const el = box.current!;
     const def = PART_BY_KIND[part.kind];
-    const sizes = [...el.querySelectorAll<SVGGraphicsElement>("[data-key]")].map((k) => k.getBBox().width);
-    if (sizes.length) setHeight(Math.min(440, ((def.h + 3) * PITCH * KEY_PX) / Math.min(...sizes)));
-    // A wide drawing (the robot's table) fills the width.
-    else if (def.w > 20) setHeight(Math.min(280, (el.clientWidth * (def.h + 3)) / (def.w + 2)));
+    const sizes = [...el.querySelectorAll<SVGGraphicsElement>("[data-drag], [data-action]")].map((k) => {
+      const b = k.getBBox();
+      return Math.min(b.width, b.height);
+    });
+    const smallest = Math.min(...sizes.filter((s) => s > 0));
+    if (!Number.isFinite(smallest)) return;
+    // No higher than the width allows: that would only add empty room.
+    setHeight(Math.min(440, ((def.h + 3) * PITCH * KEY_PX) / smallest, (el.clientWidth * (def.h + 3)) / (def.w + 2)));
   }, [part.kind]);
   const alone = useMemo(() => ({ ...project, parts: [part], wires: [] }), [project, part]);
   return (

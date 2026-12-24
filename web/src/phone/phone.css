@@ -44,6 +44,7 @@
 .bench-tabs button { border-color: transparent; flex: none; background: transparent; }
 .tab-row button { padding: 5px 8px; }
 .bench-tabs button.on { color: var(--accent); border-bottom: 2px solid var(--accent); border-radius: 6px 6px 0 0; }
+@media (max-width: 380px) { .mobile .bench-tabs button.icon, .mobile .bench-tabs .fold { min-width: 32px; } .tab-row button { padding: 5px 6px; } }
 .bench-tabs .fold { min-width: 40px; padding: 0; }
 .bench-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 0 8px 8px; overflow: auto; }
 .bench-body > * { flex: none; }
@@ -101,9 +102,8 @@
 /* Operating, not wiring: pins and wires let the touch through. */
 .canvas-wrap.operate [data-pins], .canvas-wrap.operate .wire, .canvas-wrap.operate .wire-hit { pointer-events: none; }
 .canvas-wrap.operate .canvas { -webkit-user-select: none; -webkit-touch-callout: none; }
-/* An enlarged part: the panel scrolls under a finger that is not on a control. */
+/* An enlarged part: the panel scrolls under a finger that is not on a control (Canvas stops it there). */
 .canvas-wrap.still .canvas { touch-action: pan-y; }
-.canvas-wrap.still [data-drag], .canvas-wrap.still [data-drag] *, .canvas-wrap.still [data-action], .canvas-wrap.still [data-action] * { touch-action: none; }
 
 /* The keyboard is up on a small screen: the text field and what it answers matter. */
 @media (max-height: 480px) {

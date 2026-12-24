@@ -123,7 +123,7 @@ function editable(project, file) {
 }
 
 /** Try-its (by index) that need what only the PC screen has: other tabs, editing code or wires. */
-const PC_ONLY = /(코드|파형|레지스터|디버그|SWV|RTOS) 탭|코드에서|와이어를|선을 지우고/;
+const PC_ONLY = /(코드|파형|레지스터|디버그|SWV|RTOS) 탭|코드에서|와이어를|선을 지우고|상태 줄/;
 const pcOnly = (entry) => (entry.ko?.tryIt ?? []).flatMap((s, i) => (PC_ONLY.test(s) ? [i] : []));
 
 /** Does the example read the board's button B1 (PC13)? The phone screen leaves out one that does nothing. */

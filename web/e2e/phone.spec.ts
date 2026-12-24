@@ -164,7 +164,7 @@ test("the HC-05's chat is a tab; a share link opens after asking; the PC screen 
   await page.getByRole("dialog").getByRole("button", { name: "닫기" }).tap();
 
   await page.goto("/");
-  await page.getByRole("button", { name: "PC 화면" }).tap();
+  await page.getByRole("button", { name: "PC 화면", exact: true }).tap();
   await expect(page.locator(".toolbar")).toBeAttached();
   await page.goto("/"); // remembered
   await expect(page.locator(".toolbar")).toBeAttached();

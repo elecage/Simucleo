@@ -53,17 +53,6 @@ impl Pwr {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pwr_vos_ready() {
-        let p = Pwr::default();
-        assert_ne!(p.read(0x04) & (1 << 14), 0);
-    }
-}
-
 /// SYSCFG: EXTI line routing (EXTICR1–4); the memory remap and compensation
 /// cell keep their values.
 #[derive(Debug, Clone, Default)]
@@ -103,5 +92,16 @@ impl Syscfg {
     /// Port (0 = A) routed to EXTI line `line` (0–15).
     pub fn exti_port(&self, line: u8) -> usize {
         ((self.exticr[line as usize / 4] >> (4 * (line % 4))) & 0xF) as usize
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pwr_vos_ready() {
+        let p = Pwr::default();
+        assert_ne!(p.read(0x04) & (1 << 14), 0);
     }
 }

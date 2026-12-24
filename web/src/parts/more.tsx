@@ -127,6 +127,7 @@ const KEYS = [
 
 export const keypad: PartDef = {
   kind: "keypad-4x4",
+  pressable: "panel",
   name: t("키패드 4×4"),
   category: "input",
   description:
@@ -169,6 +170,7 @@ export const keypad: PartDef = {
 
 export const rotaryEncoder: PartDef = {
   kind: "rotary-encoder",
+  pressable: "panel",
   name: t("로터리 엔코더"),
   category: "input",
   description:

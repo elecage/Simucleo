@@ -1,29 +1,39 @@
 // The example window: every bundled example by category, with a search box.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { t } from "../i18n";
 import { CATEGORY_LABEL, CATEGORY_ORDER, exampleText, matchesExample, type Example } from "./examples";
 
 const LEVEL = ["", t("쉬움"), t("보통"), t("어려움")];
 
-export function ExampleGallery({ examples, onPick, onClose }: { examples: Example[]; onPick: (file: string) => void; onClose: () => void }) {
+interface Props {
+  examples: Example[];
+  onPick: (file: string) => void;
+  onClose: () => void;
+  /** The phone screen's first page rather than a window over another: nothing to close, and no keyboard until asked for. */
+  page?: ReactNode;
+}
+
+export function ExampleGallery({ examples, onPick, onClose, page }: Props) {
+  const isPage = page !== undefined;
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
+    if (isPage) return;
     input.current?.focus();
     const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [onClose]);
+  }, [onClose, isPage]);
   const found = useMemo(() => examples.filter((ex) => matchesExample(ex, query)), [examples, query]);
   const categories = CATEGORY_ORDER.filter((c) => examples.some((ex) => ex.category === c));
   const shown = categories.filter((c) => category === null || c === category);
   const count = (c: string | null) => found.filter((ex) => c === null || ex.category === c).length;
   return (
-    <div className="overlay" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="overlay-box gallery" role="dialog" aria-modal="true" aria-label={t("예제")}>
+    <div className={isPage ? "gallery-page" : "overlay"} onPointerDown={(e) => !isPage && e.target === e.currentTarget && onClose()}>
+      <div className={isPage ? "gallery" : "overlay-box gallery"} {...(isPage ? { role: "main" } : { role: "dialog", "aria-modal": true })} aria-label={t("예제")}>
         <header>
-          <b>{t("예제")}</b>
+          {page ?? <b>{t("예제")}</b>}
           <input
             ref={input}
             type="search"
@@ -32,7 +42,7 @@ export function ExampleGallery({ examples, onPick, onClose }: { examples: Exampl
             placeholder={t("제목, 부품, 하는 일로 찾기")}
             aria-label={t("예제 찾기")}
           />
-          <button className="close" onClick={onClose}>{t("닫기")}</button>
+          {!isPage && <button className="close" onClick={onClose}>{t("닫기")}</button>}
         </header>
         <div className="gallery-body">
           <nav aria-label={t("예제 분류")}>
@@ -61,7 +71,7 @@ export function ExampleGallery({ examples, onPick, onClose }: { examples: Exampl
                           <span>{x.summary}</span>
                           <span className="dim">
                             {LEVEL[ex.level ?? 0]}
-                            {ex.code ? "" : ` · ${t("코드 보기만")}`}
+                            {ex.code || isPage ? "" : ` · ${t("코드 보기만")}`}
                           </span>
                         </button>
                       );

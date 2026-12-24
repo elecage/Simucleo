@@ -126,6 +126,7 @@ export const resistor: PartDef = {
 
 export const tactSwitch: PartDef = {
   kind: "tact-switch",
+  pressable: "button",
   name: t("택트 스위치"),
   category: "input",
   description: t("누르는 동안 위(1a·1b)와 아래(2a·2b)가 연결됩니다. 실행 중 클릭해서 누르세요."),

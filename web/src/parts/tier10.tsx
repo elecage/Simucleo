@@ -50,7 +50,7 @@ interface Bar {
 const barMax = (b: Bar, props: Record<string, string | number>) => (b.maxProp ? num(props[b.maxProp], b.max) : b.max);
 
 const barControl = (b: Bar): PartControl => ({
-  hint: t("손잡이를 좌우로 끌거나 휠을 돌려(조금씩) 값을 바꾸세요."),
+  hint: t("손잡이를 좌우로 끌어 값을 바꾸세요. 휠을 돌리면 조금씩 바뀝니다."),
   start(p, props) {
     const max = barMax(b, props);
     const at = (x: number) => {
@@ -305,6 +305,7 @@ export const bh1750 = sliderModule({
 
 export const touchTtp223: PartDef = {
   kind: "touch-ttp223",
+  pressable: "button",
   name: t("터치 센서 (TTP223)"),
   category: "input",
   description: t("손가락을 대면 DO가 High가 되는 정전식 터치 버튼. 3V3으로 씁니다. 기계식 버튼과 달리 떨림(채터링)이 없습니다. 가운데 원을 누르고 있으면 손을 댄 상태입니다."),

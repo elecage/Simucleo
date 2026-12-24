@@ -202,6 +202,7 @@ const IR_BUTTONS: [string, string, number, number][] = [
 
 export const irReceiver: PartDef = {
   kind: "ir-receiver",
+  pressable: "panel",
   name: t("IR 수신기 + 리모컨 (NEC)"),
   category: "input",
   description:

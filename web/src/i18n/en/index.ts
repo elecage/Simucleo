@@ -8,6 +8,7 @@ import { DATA } from "./data.ts";
 import { FLASH } from "./flash.ts";
 import { LESSONS } from "./lessons.ts";
 import { PARTS } from "./parts.ts";
+import { PHONE } from "./phone.ts";
 import { RFID } from "./rfid.ts";
 import { RUN } from "./run.ts";
 import { SFR } from "./sfr.ts";
@@ -15,5 +16,5 @@ import { TFT } from "./tft.ts";
 import { TIER10 } from "./tier10.ts";
 import { THERMOCOUPLE } from "./thermocouple.ts";
 
-export const GROUPS: Record<string, Record<string, string>> = { APP, CAN, CODE, CUBE, DATA, FLASH, LESSONS, PARTS, RFID, RUN, SFR, TFT, THERMOCOUPLE, TIER10 };
+export const GROUPS: Record<string, Record<string, string>> = { APP, CAN, CODE, CUBE, DATA, FLASH, LESSONS, PARTS, PHONE, RFID, RUN, SFR, TFT, THERMOCOUPLE, TIER10 };
 export const EN: Record<string, string> = Object.assign({}, ...Object.values(GROUPS));

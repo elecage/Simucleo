@@ -41,6 +41,13 @@ export interface PartDef {
    * inspector sliders.
    */
   controls?: Record<string, PartControl>;
+  /**
+   * The drawing has pressable elements (`data-action`): the part is one
+   * button ("button"), or has several or other controls too ("panel").
+   * The phone screen shows a big button for the first, the part itself,
+   * enlarged, for the second. (The board's B1 and RESET are always buttons there.)
+   */
+  pressable?: "button" | "panel";
   /** Renders the body. Pin markers are drawn by the editor. */
   render: (props: Record<string, string | number>, visual: VisualState) => JSX.Element;
 }

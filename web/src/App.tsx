@@ -23,7 +23,7 @@ import { PerfStatus } from "./run/PerfUi";
 import { usePerfLite } from "./sim/perfStore";
 import { useSdPersistence } from "./sim/sdStore";
 import { unlockAudio, useBuzzerAudio } from "./sim/audio";
-import type { VisualState } from "./parts/types";
+import { partAction, partVisuals } from "./sim/partState";
 import { colorCode, eSeries, formatOhms, parseOhms, type BandCount } from "./parts/ohms";
 import { LessonPanel } from "./lessons/LessonPanel";
 import { LessonEditor } from "./lessons/LessonEditor";
@@ -545,54 +545,12 @@ export function App() {
   // What each part shows, from the circuit simulation. The board's LD2 is
   // simulated like any LED (PA5 → resistor → LED → GND).
   const boardId = project.parts.find((p) => p.kind === "nucleo-f401re")?.id;
-  const visuals = useMemo<Record<string, VisualState>>(() => {
-    const out: Record<string, VisualState> = {};
-    for (const v of runner.frame?.parts ?? []) {
-      const state: VisualState = {
-        brightness: v.brightness?.[0],
-        channels: v.brightness,
-        overcurrent: v.overcurrent,
-        on: v.on,
-        freq: v.freq,
-        angle: v.angle,
-        rpm: v.rpm,
-        unpowered: v.unpowered,
-        screen: v.screen,
-        text: v.text,
-        leds: v.leds,
-        lcd: v.lcd,
-        matrix: v.matrix,
-        closed: v.closed,
-        register: v.register,
-        digits: v.digits,
-        motor: v.motor,
-        value: v.value,
-        robot: v.robot,
-        tft: v.tft && { ...v.tft, id: v.id },
-      };
-      if (v.id === "LD2") {
-        if (boardId) out[boardId] = { ...out[boardId], brightness: state.brightness, overcurrent: state.overcurrent };
-      } else if (v.id !== "B1") {
-        out[v.id] = state;
-      }
-    }
-    return out;
-  }, [runner.frame, boardId]);
+  const visuals = useMemo(() => partVisuals(runner.frame, boardId), [runner.frame, boardId]);
   const [sound, setSound] = useState(false);
   useBuzzerAudio(visuals, project.parts, sound && runner.running);
 
   const { press, reset, setWiring, ready, rotate } = runner;
-  const onPartAction = useCallback(
-    (part: string, action: string, down: boolean) => {
-      if (action === "b1") press("B1", down);
-      else if (action === "reset") {
-        if (down) reset();
-      } else if (action === "press") press(part, down);
-      else if (action.startsWith("key:")) press(`${part}:${action.slice(4)}`, down);
-      else if ((action === "cw" || action === "ccw") && down) rotate(part, action === "cw" ? 1 : -1);
-    },
-    [press, reset, rotate],
-  );
+  const onPartAction = useMemo(() => partAction({ press, reset, rotate }), [press, reset, rotate]);
 
   // Hot-plug into the running simulation: every edit re-sends the wiring.
   useEffect(() => {

@@ -1,0 +1,91 @@
+/* The phone screen (PhoneApp). Colours and form basics come from styles.css. */
+.mobile { height: 100dvh; overflow: hidden; position: relative; -webkit-text-size-adjust: 100%; touch-action: manipulation; }
+.mobile button { min-height: 40px; font-size: 15px; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.mobile button.icon { min-width: 40px; padding: 0; font-size: 19px; line-height: 1; }
+/* 16 px and more: iOS does not zoom the page into the field. */
+.mobile input, .mobile select { font-size: 16px; min-height: 40px; }
+
+/* ---- the examples */
+.mobile-list { height: 100%; display: flex; flex-direction: column; padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+.mobile .gallery-page { flex: 1; min-height: 0; }
+.mobile .gallery { height: 100%; display: flex; flex-direction: column; }
+.mobile .gallery > header { display: flex; flex-direction: column; gap: 8px; padding: 8px 12px; background: var(--panel); }
+.mobile .gallery header input { flex: none; max-width: none; width: 100%; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); }
+.mobile-brand { display: flex; align-items: center; gap: 8px; }
+.mobile-brand b { flex: 1; font-size: 18px; }
+.mobile .gallery-body { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.mobile .gallery-body nav { flex: none; flex-direction: row; gap: 6px; padding: 8px 12px; border: none; border-bottom: 1px solid var(--border); overflow-x: auto; background: var(--panel); }
+.mobile .gallery-body nav button { flex: none; gap: 6px; border-color: var(--border); border-radius: 20px; align-items: center; }
+.mobile .gallery-list { flex: 1; padding: 0 12px 12px; -webkit-overflow-scrolling: touch; }
+.mobile .gallery-cards { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.mobile .gallery-card span { font-size: 14px; }
+.mobile-foot { display: flex; justify-content: center; padding: 6px 12px calc(6px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); background: var(--panel); }
+.mobile-foot button { font-size: 13px; }
+.mobile-error { position: absolute; left: 12px; right: 12px; bottom: 64px; margin: 0; padding: 12px; border-radius: 8px; background: #b91c1c; color: #fff; }
+
+/* ---- an open circuit */
+.bench {
+  position: absolute; inset: 0; z-index: 5; background: var(--bg);
+  display: grid; grid-template: auto minmax(0, 1fr) minmax(0, 57%) / minmax(0, 1fr);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.bench.folded, .bench.short { grid-template-rows: auto minmax(0, 1fr) auto; }
+.bench > header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 6px; background: var(--panel); border-bottom: 1px solid var(--border); }
+.bench-title { flex: 1; min-width: 0; font-size: 15px; line-height: 1.25; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.bench > header .run { white-space: nowrap; }
+.bench-circuit { position: relative; min-height: 0; min-width: 0; }
+.bench-status { position: absolute; left: 8px; bottom: 6px; font: 12px ui-monospace, Menlo, monospace; padding: 2px 6px; border-radius: 6px; background: color-mix(in srgb, var(--panel) 80%, transparent); pointer-events: none; }
+.bench-tools { position: absolute; right: 6px; bottom: 6px; display: flex; gap: 6px; }
+.bench-tools button { border-radius: 20px; }
+.bench-alerts { position: absolute; left: 6px; right: 6px; top: 6px; max-height: 45%; overflow: auto; padding: 0 10px; border-radius: 8px; background: #7f1d1dee; color: #fff; font-size: 13px; }
+.bench-alerts p { margin: 6px 0; }
+.bench-panel { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--panel); border-top: 1px solid var(--border); }
+.bench-tabs { display: flex; gap: 4px; padding: 4px 6px; overflow-x: auto; flex: none; }
+.bench-tabs button { border-color: transparent; flex: none; }
+.bench-tabs button.on { color: var(--accent); border-bottom: 2px solid var(--accent); border-radius: 6px 6px 0 0; }
+.bench-tabs .fold { margin-left: auto; min-width: 48px; }
+.bench-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 0 8px 8px; overflow: auto; }
+.bench-body > * { flex: none; }
+.bench-body > .console, .bench-body > .phone { flex: 1; height: auto; min-height: 0; }
+.mobile .tip { flex: 1 0 100%; min-height: 36px; display: flex; gap: 8px; align-items: center; text-align: left; font-size: 14px; line-height: 1.35; padding: 6px 10px; border-color: transparent; background: var(--bg); white-space: normal; }
+.mobile .tip:disabled { opacity: 1; }
+.tip b { flex: none; color: var(--accent); font-size: 13px; }
+.tip span { flex: 1; }
+.big-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.mobile .hold {
+  flex: 1 1 72px; min-height: 46px; padding: 2px 6px; border-radius: 10px; border-width: 1px 1px 4px; border-color: color-mix(in srgb, var(--text) 35%, transparent);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.hold b { line-height: 1.2; }
+.hold span { font-size: 11px; line-height: 1.2; color: var(--muted); }
+.mobile .hold.blue { border-color: #2563eb; }
+.mobile .hold.down { transform: translateY(2px); border-bottom-width: 2px; background: var(--accent); color: #fff; }
+.hold.down span { color: inherit; }
+.chips { display: flex; gap: 6px; overflow-x: auto; }
+.chips button { flex: none; border-radius: 20px; font-size: 14px; }
+.chips button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.bench-body > .touch-hint { margin: 0; font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+.touch-hint:not(.all) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.bench-body > .enlarged { flex: 1 1 150px; min-height: 150px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+
+/* Held sideways: the circuit on the left, the panel on the right. */
+@media (orientation: landscape) {
+  .bench, .bench.folded, .bench.short { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 42%); }
+  .bench.folded { grid-template-columns: minmax(0, 1fr) auto; }
+  .bench > header { padding: 2px 6px; flex-wrap: nowrap; }
+  .bench-title { flex: 0 1 auto; max-width: 26%; }
+  .mobile .tip { flex: 1 1 0; min-width: 0; font-size: 13px; }
+  .bench-panel { border-top: none; border-left: 1px solid var(--border); }
+  .bench.folded .bench-tabs { flex-direction: column; }
+  .bench.folded .bench-tabs .fold { margin: 0; order: -1; }
+  /* Little height: what is said and pressed beside the enlarged part's room. */
+  .mobile .hold { flex-direction: row; gap: 6px; min-height: 40px; }
+  .touch-hint:not(.all) { -webkit-line-clamp: 1; }
+  .mobile .gallery > header { flex-direction: row; }
+  .mobile .gallery header input { flex: 1; }
+  .bench-body > .enlarged { flex-basis: 130px; min-height: 130px; }
+}
+
+/* Operating, not wiring: pins and wires let the touch through. */
+.canvas-wrap.operate [data-pins], .canvas-wrap.operate .wire, .canvas-wrap.operate .wire-hit { pointer-events: none; }
+.canvas-wrap.operate .canvas { -webkit-user-select: none; -webkit-touch-callout: none; }

@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { download, exportSvg, serialize, svgToPng, toBase64 } from "../editor/project";
 import type { Project } from "../editor/model";
 import type { Runner } from "../sim/useRunner";
+import { switchView } from "../phone/view";
 import { t } from "../i18n";
 
 interface Props {
@@ -80,7 +81,10 @@ export function ProjectMenu({ project, name, runner, onNew, onOpenText }: Props)
       {rarer("wide-only")}
       <details className="more-menu">
         <summary aria-label={t("더 보기")} title={t("더 보기")}>⋯</summary>
-        <div>{rarer("")}</div>
+        <div>
+          {rarer("")}
+          <button onClick={() => switchView("phone")} title={t("예제를 골라 실행하고 조작하는 스마트폰용 화면으로 바꿉니다")}>{t("📱 폰 화면")}</button>
+        </div>
       </details>
     </div>
   );

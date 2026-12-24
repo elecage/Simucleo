@@ -1,7 +1,7 @@
 // English of src/parts/tier10.tsx: sensors, actuators and rigs of the
 // application examples.
 export const TIER10: Record<string, string> = {
-  "손잡이를 좌우로 끌거나 휠을 돌려(조금씩) 값을 바꾸세요.": "Drag the knob left or right, or turn the wheel for small steps.",
+  "손잡이를 좌우로 끌어 값을 바꾸세요. 휠을 돌리면 조금씩 바뀝니다.": "Drag the handle left or right to change the value. The wheel changes it in small steps.",
   "DO (디지털 출력, 감지하면 Low)": "DO (digital output, low when detected)",
   "AO (아날로그 출력)": "AO (analog output)",
   "토양 수분 센서": "Soil moisture sensor",

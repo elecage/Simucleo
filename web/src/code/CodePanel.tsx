@@ -370,8 +370,9 @@ export default function CodePanel({ runner, code, onCode, examples, codeSeq, aut
   const resetToExample = async () => {
     const c = codeRef.current;
     const ex = c?.base && editable.find((e) => e.file === c.base);
-    if (!ex || !window.confirm(t("편집한 코드를 지우고 예제의 원래 main.c로 되돌릴까요?"))) return;
-    await startFrom(ex.file);
+    // (The phone screen has asked already.)
+    if (!ex || (!phone && !window.confirm(t("편집한 코드를 지우고 예제의 원래 main.c로 되돌릴까요?")))) return;
+    if ((await startFrom(ex.file)) && phone) setNotice(t("원래 코드로 되돌렸습니다. ▶ 빌드를 누르면 실행됩니다."));
   };
   // No code yet and the firmware running is an example that can be
   // edited: open its main.c when the tab is shown, rather than an empty

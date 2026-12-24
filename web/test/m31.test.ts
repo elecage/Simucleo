@@ -314,10 +314,12 @@ test("the worker takes its frame rate and speed cap before the simulator is read
   // The page sends its rate as it connects, while the WASM still loads;
   // dropped there, it was sent again only when the rate next changed.
   const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../src/sim/worker.ts"), "utf8");
-  assert.match(src, /if \(setting\(m\) \|\| !sim\) return;/);
-  const setting = src.slice(src.indexOf("function setting("), src.indexOf("self.onmessage"));
+  assert.match(src, /if \(setting\(m\)\) return;\n  if \(!sim\) \{\n    early\.push\(e\);/);
+  const setting = src.slice(src.indexOf("function setting("), src.indexOf("const handle ="));
   for (const t of ["uiRate", "ack", "speedCap"]) assert.match(setting, new RegExp(`case "${t}":`));
+  // The rest waits for it, in order.
+  assert.match(src, /type: "ready"[^\n]*\n  for \(const e of early\.splice\(0\)\) handle\(e\);/);
   // ... and nowhere after the guard.
-  const after = src.slice(src.indexOf("self.onmessage"));
+  const after = src.slice(src.indexOf("const handle ="));
   for (const t of ["uiRate", "ack", "speedCap"]) assert.doesNotMatch(after, new RegExp(`case "${t}":`));
 });

@@ -139,11 +139,19 @@ test("three servos on two timers sweep with different phases", async ({ page }) 
   await expect(consoleOut(page)).toContainText("S1 ", { timeout: 5000 });
   const angles = async () => Promise.all(["s1", "s2", "s3"].map((id) => num(page, `[data-id=${id}] [data-angle]`, "data-angle")));
   await page.waitForTimeout(1000);
-  const a = await angles();
-  await page.waitForTimeout(700);
-  const b = await angles();
+  // They sweep back and forth at 90° a second: a horn that turns round halfway
+  // between two looks is back where it was, but not at the third.
+  const seen = [await angles()];
+  for (let i = 0; i < 2; i++) {
+    await page.waitForTimeout(700);
+    seen.push(await angles());
+  }
+  const b = seen[2];
   // Every horn moved, and they are not all at the same angle.
-  for (let i = 0; i < 3; i++) expect(Math.abs(b[i] - a[i])).toBeGreaterThan(5);
+  for (let i = 0; i < 3; i++) {
+    const at = seen.map((a) => a[i]);
+    expect(Math.max(...at) - Math.min(...at), `servo ${i + 1} at ${at.join(", ")}`).toBeGreaterThan(20);
+  }
   expect(Math.max(...b) - Math.min(...b)).toBeGreaterThan(20);
   await expect(page.getByTestId("circuit-warning")).toHaveCount(0);
 });

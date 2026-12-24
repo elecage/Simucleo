@@ -209,3 +209,8 @@
 @media (prefers-color-scheme: dark) {
   .wires-result .check-hint { color: #fbbf24; }
 }
+
+.mobile .overlay:has(> .confirm-box) { display: flex; align-items: center; justify-content: center; }
+.mobile .overlay-box.confirm-box { display: flex; flex-direction: column; gap: 8px; width: min(360px, 100%); height: auto; min-height: 0; margin: 0; padding: 16px; font-size: 15px; }
+.confirm-box p { margin: 0 0 6px; line-height: 1.5; }
+.mobile .confirm-box button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }

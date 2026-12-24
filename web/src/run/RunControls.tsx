@@ -34,6 +34,7 @@ export function RunControls({
   examples,
   onExampleProject,
   onUserLoad,
+  pending = false,
 }: {
   runner: Runner;
   examples: Example[];
@@ -41,6 +42,8 @@ export function RunControls({
   onExampleProject: (ex: Example) => void;
   /** Firmware uploaded here: newer than any load still on its way. */
   onUserLoad?: () => void;
+  /** Other firmware is on its way: the loaded one belongs to the circuit before. */
+  pending?: boolean;
 }) {
   const [speedLabel, setSpeedLabel] = useState(t("×1 실시간"));
   const f = runner.frame;
@@ -125,12 +128,12 @@ export function RunControls({
           <span className="ghost" aria-hidden="true">{t("▶ 실행")}</span>
         </button>
       ) : (
-        <button className="run-toggle" onClick={runner.run} disabled={!loaded || !!f?.stopped}>
+        <button className="run-toggle" onClick={runner.run} disabled={!loaded || pending || !!f?.stopped}>
           <span>{t("▶ 실행")}</span>
           <span className="ghost" aria-hidden="true">{t("⏸ 일시정지")}</span>
         </button>
       )}
-      <button onClick={runner.reset} disabled={!loaded} title={t("B2 RESET 버튼과 같습니다")}>
+      <button onClick={runner.reset} disabled={!loaded || pending} title={t("B2 RESET 버튼과 같습니다")}>
         {t("⟲ 리셋")}
       </button>
       <select

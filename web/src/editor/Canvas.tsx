@@ -67,6 +67,8 @@ interface Live {
   control: string;
   session: ControlSession;
   held: boolean;
+  /** Where the pointer was last. */
+  at: ControlPointer;
 }
 
 /** Prop writes from a drag reach the simulator at most this often (ms):
@@ -74,6 +76,8 @@ interface Live {
 const PROP_INTERVAL = 50;
 /** Timed controls (a warming sensor) step this often (ms). */
 const TICK_MS = 100;
+/** Enough of them for any control to come to rest (10 min). */
+const LET_GO_TICKS = 6000;
 /** Pointer travel (px) that turns a press-and-hold control into a move. */
 const HOLD_SLOP = 5;
 
@@ -308,7 +312,6 @@ export function Canvas({
     },
     [flushProps],
   );
-  useEffect(() => () => clearTimeout(sendTimer.current ?? undefined), []);
 
   /** A part's props as they are now, including unsent control writes. */
   const propsOf = useCallback((id: string) => {
@@ -340,7 +343,30 @@ export function Canvas({
   const startTicking = () => {
     ticker.current ??= setInterval(tick, TICK_MS);
   };
-  useEffect(() => () => clearInterval(ticker.current ?? undefined), []);
+  /**
+   * The canvas goes away (a phone's tab was changed with another finger):
+   * whatever is held lets go, and what would have sprung or cooled back
+   * over time is back at once, as nothing is left to do it.
+   */
+  const letGo = useRef(() => {});
+  letGo.current = () => {
+    clearInterval(ticker.current ?? undefined);
+    if (pressed) onPartAction?.(pressed.part, pressed.action, false);
+    const write = (part: string, set: PropValues | void) => set && unsent.current.set(part, { ...unsent.current.get(part), ...set });
+    for (const { part, session, held, at } of live.current.values()) {
+      if (!projectRef.current.parts.some((p) => p.id === part)) continue;
+      let t = performance.now();
+      if (held) write(part, session.release?.({ ...at, t }));
+      for (let i = 0; session.tick && i < LET_GO_TICKS; i++) {
+        const r = session.tick((t += TICK_MS), false, propsOf(part));
+        write(part, r.set);
+        if (r.done) break;
+      }
+    }
+    live.current.clear();
+    flushProps();
+  };
+  useEffect(() => () => letGo.current(), []);
 
   /** The pointer of `e` in the part's own coordinates. */
   const pointerIn = (e: { clientX: number; clientY: number }, partId: string): ControlPointer => {
@@ -708,7 +734,8 @@ export function Canvas({
         return;
       }
       const l = live.current.get(drag.key);
-      const r = l?.session.move?.(pointerIn(e, drag.part));
+      if (l) l.at = pointerIn(e, drag.part);
+      const r = l?.session.move?.(l.at);
       if (r) writeProps(drag.part, r);
     } else if (drag?.kind === "point" && onUpdateWire) {
       const w = project.wires.find((x) => x.id === drag.wire);
@@ -793,8 +820,9 @@ export function Canvas({
         const key = `${part.id}|${name}`;
         // Still cooling from the last touch: carry on from there.
         const before = live.current.get(key);
-        const session = control.start(pointerIn(e, part.id), propsOf(part.id), before?.session.carry);
-        live.current.set(key, { part: part.id, control: name, session, held: true });
+        const at = pointerIn(e, part.id);
+        const session = control.start(at, propsOf(part.id), before?.session.carry);
+        live.current.set(key, { part: part.id, control: name, session, held: true, at });
         if (session.set) writeProps(part.id, session.set);
         if (session.tick) startTicking();
         setHeld({ part: part.id, control: name });

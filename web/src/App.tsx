@@ -912,7 +912,7 @@ export function App() {
           </button>
         </span>
         <ProjectMenu project={project} name={projectName} runner={runner} onNew={onNew} onOpenText={openText} />
-        <RunControls runner={runner} examples={examples} onExampleProject={onExampleProject} onUserLoad={userLoad} />
+        <RunControls runner={runner} examples={examples} onExampleProject={onExampleProject} onUserLoad={userLoad} pending={fwPending} />
         <button
           className={lessonOpen ? "lesson-toggle on" : "lesson-toggle"}
           onClick={() => {

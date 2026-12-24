@@ -40,6 +40,8 @@ interface Tip {
 }
 
 interface Opened {
+  /** Tells one opened circuit from the next. */
+  id: number;
   title: string;
   /** What to operate, from the example's texts. */
   tryIt: Tip[];
@@ -67,11 +69,13 @@ export function PhoneApp() {
   const open = useCallback(
     async (l: Loaded, title: string, ex?: Example) => {
       const mine = ++gen.current;
-      halt();
+      // The last program goes out now: it must not run on this circuit while its own is on the way.
+      unload();
       setError(null);
       runWhenLoaded.current = false;
       const tips = ex ? exampleText(ex).tryIt.map((text, i) => ({ text, pc: !!ex.pcOnly?.includes(i) })) : [];
       setOpened({
+        id: mine,
         title,
         tryIt: [...tips.filter((x) => !x.pc), ...tips.filter((x) => x.pc)],
         files: ex?.files,
@@ -81,7 +85,6 @@ export function PhoneApp() {
       });
       const fw = l.firmware;
       if (!fw) {
-        unload();
         if (l.project.code) setError(t("이 회로의 코드는 아직 빌드되지 않았습니다. PC 화면에서 열어 빌드하세요."));
         return;
       }
@@ -92,14 +95,13 @@ export function PhoneApp() {
         if (mine !== gen.current) return;
       }
       if (!bytes) {
-        unload();
         setError(t("펌웨어를 받지 못했습니다. 인터넷 연결을 확인하고 다시 여세요."));
         return;
       }
       runWhenLoaded.current = true;
       load(fw.name, bytes, fw.example);
     },
-    [halt, load, unload],
+    [load, unload],
   );
 
   useEffect(() => {
@@ -205,11 +207,12 @@ export function PhoneApp() {
       {opened && (
         <Bench
           // A fresh screen (tab, tip, view) for each project.
-          key={gen.current}
+          key={opened.id}
           runner={runner}
           opened={opened}
           error={runner.loadError ? t("로드 실패: {error}", { error: runner.loadError }) : error}
-          setProject={(f) => setOpened((o) => o && { ...o, project: f(o.project) })}
+          // Only this one's: a control let go as the screen closes must not write to the next.
+          setProject={(f) => setOpened((o) => (o?.id === opened.id ? { ...o, project: f(o.project) } : o))}
           onBack={back}
         />
       )}

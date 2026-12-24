@@ -287,3 +287,53 @@ test("a drag on the enlarged part goes all the way; scrolling the panel presses 
   await expect.poll(() => body.evaluate((e) => e.scrollTop)).toBeGreaterThan(40);
   await expect(slider).toHaveValue(was);
 });
+
+test("what is held lets go when its tab closes; a warmed sensor is back at room temperature", async ({ page }) => {
+  await open(page, "app-keypad-lock");
+  const cdp = await page.context().newCDPSession(page);
+  // Another finger on a tab (a click from the page: the first finger stays down).
+  const tab = (name: string) => page.getByRole("button", { name, exact: true }).evaluate((b: HTMLElement) => b.click());
+  const key = (k: string) => enlarged(page).locator(`[data-key="${k}"]`);
+  const hold = async (at: Pt, ms: number) => {
+    await touch(cdp, "touchStart", [at]);
+    await page.waitForTimeout(ms);
+  };
+  await hold(await centre(key("1")), 200);
+  await tab("콘솔");
+  await expect(enlarged(page)).toHaveCount(0);
+  await touch(cdp, "touchEnd", []);
+  await tab("조작");
+  for (const k of ["2", "3", "4", "#"]) {
+    await hold(await centre(key(k)), 150);
+    await touch(cdp, "touchEnd", []);
+    await page.waitForTimeout(150);
+  }
+  await tab("콘솔");
+  await expect(page.getByTestId("console-output")).toContainText(/open/i);
+
+  await open(page, "hal-bmp280");
+  const temp = page.locator(".ranges input").first();
+  const room = await temp.inputValue();
+  await hold(await centre(enlarged(page).locator("[data-drag]").first()), 1500);
+  expect(await temp.inputValue()).not.toBe(room);
+  await tab("콘솔");
+  await touch(cdp, "touchEnd", []);
+  await tab("조작");
+  await expect(temp).toHaveValue(room);
+});
+
+test("the last example's program cannot run on the next circuit while its own is on the way", async ({ page }) => {
+  await open(page, "app-keypad-lock");
+  let arrive = () => {};
+  const wait = new Promise<void>((r) => (arrive = r));
+  await page.route("**/app-robot-avoid.elf", async (route) => {
+    await wait;
+    await route.continue();
+  });
+  await page.evaluate(() => (location.hash = "ex=app-robot-avoid"));
+  await expect(bench(page)).toContainText("장애물 피하는 로봇");
+  await expect(page.getByRole("button", { name: "▶ 실행" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "리셋", exact: true })).toBeDisabled();
+  arrive();
+  await expect(page.getByRole("button", { name: "⏸ 일시정지" })).toBeVisible();
+});

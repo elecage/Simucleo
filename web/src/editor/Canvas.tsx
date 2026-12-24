@@ -639,15 +639,21 @@ export function Canvas({
   const selectedWire = project.wires.find((w) => w.id === selected);
 
   // The handlers the memoized bodies and pins call, always the latest.
+  /** The control just operated: its hint stays away until the pointer has left it. */
+  const hintUsed = useRef<Element | null>(null);
   const handlers = useRef<PartHandlers>(null as unknown as PartHandlers);
   handlers.current = {
     bodyOver: (e, def) => {
       const el = (e.target as Element).closest("[data-drag]");
       const hint = el && def.controls?.[el.getAttribute("data-drag")!]?.hint;
+      if (el !== hintUsed.current) hintUsed.current = null;
       const r = svgRef.current!.getBoundingClientRect();
-      setControlHint(hint ? { text: hint, x: e.clientX - r.left, y: e.clientY - r.top } : null);
+      setControlHint(hint && !hintUsed.current ? { text: hint, x: e.clientX - r.left, y: e.clientY - r.top } : null);
     },
-    bodyLeave: () => setControlHint(null),
+    bodyLeave: () => {
+      hintUsed.current = null;
+      setControlHint(null);
+    },
     bodyDown: (e, part, def) => {
       e.stopPropagation();
       if (pending) {
@@ -660,6 +666,8 @@ export function Canvas({
       if (name && control && onPropChange) {
         // Operate the part (knob, lamp, touch…); the rest of its body moves it.
         onSelect(part.id);
+        hintUsed.current = (e.target as Element).closest("[data-drag]");
+        setControlHint(null);
         const key = `${part.id}|${name}`;
         // Still cooling from the last touch: carry on from there.
         const before = live.current.get(key);

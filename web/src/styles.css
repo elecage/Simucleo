@@ -873,7 +873,6 @@ main.schematic-on .notice { top: 44px; }
 /* A narrow window: keep the bar to two rows. */
 @media (max-width: 1560px) {
   .toolbar { gap: 8px; padding: 6px 10px; }
-  .toolbar .version { display: none; }
 }
 /* A small screen (a tablet, a school laptop): the rarer buttons go into "⋯". */
 .more-menu { display: none; position: relative; }
@@ -882,6 +881,7 @@ main.schematic-on .notice { top: 44px; }
 .more-menu > div { position: absolute; z-index: 30; top: 110%; left: 0; display: grid; gap: 6px; padding: 8px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 20px #0003; white-space: nowrap; }
 @media (max-width: 1100px) {
   .toolbar { gap: 6px; padding: 4px 8px; }
+  .toolbar .version { display: none; }
   .toolbar .wide-only, .toolbar .example-pick select { display: none; }
   .toolbar .more-menu { display: block; }
   .toolbar .project-name { width: 130px; }

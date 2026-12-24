@@ -62,7 +62,7 @@ int main(void)
     reached = target > 0 && g >= (float)target * (reached ? 0.95f : 1);
     if (every(&t, 200))
     {
-      lcd_print(0, "%7.0f %s", g * UNITS[u].per_g + 0.0f, UNITS[u].name);
+      lcd_print(0, "%7ld %s", lroundf(g * UNITS[u].per_g), UNITS[u].name);
       if (target > 0)
       {
         lcd_print(1, "to go: %.0f g", clampf((float)target - g, 0, 9999));

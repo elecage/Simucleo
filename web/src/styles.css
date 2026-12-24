@@ -276,7 +276,7 @@ main.schematic-on .notice { top: 44px; }
 .scope-measure td { padding: 2px 14px 2px 0; }
 .project-menu { display: flex; gap: 4px; align-items: center; }
 .project-menu .check { font-size: 12px; display: flex; align-items: center; gap: 2px; }
-.project-name { width: 160px; text-overflow: ellipsis; font: inherit; font-size: 13px; padding: 3px 6px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel); color: var(--text); }
+.project-name { width: 130px; text-overflow: ellipsis; font: inherit; font-size: 13px; padding: 3px 6px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel); color: var(--text); }
 .notice { position: absolute; top: 12px; left: 12px; right: 90px; padding: 8px 12px; border-radius: 8px; font-size: 13px; white-space: pre-wrap; background: #e8f1fd; color: #1c3d8a; border: 1px solid #b4cbf3; }
 @media (prefers-color-scheme: dark) { .notice { background: #15233b; color: #b4cbff; border-color: #2a3f7a; } }
 .wire-end { fill: var(--accent); stroke: #fff; stroke-width: 1.2; cursor: grab; }
@@ -884,7 +884,6 @@ main.schematic-on .notice { top: 44px; }
   .toolbar .version { display: none; }
   .toolbar .wide-only, .toolbar .example-pick select { display: none; }
   .toolbar .more-menu { display: block; }
-  .toolbar .project-name { width: 130px; }
   .toolbar .run-status { flex: 1 1 120px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 .value.big { font-size: 9px; font-weight: 700; }

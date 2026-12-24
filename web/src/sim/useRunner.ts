@@ -101,6 +101,8 @@ export interface Runner {
   run(): void;
   /** Pause; `reason` "trigger" for the waveform view's content trigger. */
   pause(reason?: string): void;
+  /** Stop because other firmware is about to load (the debugger does not show it). */
+  halt(): void;
   reset(): void;
   /** Reset, tagging the frames that follow with `epoch` (see `onFrame`). */
   resetEpoch(epoch: number): void;
@@ -422,6 +424,7 @@ export function useRunner(): Runner {
       run: () => send({ type: "run" }),
       // (A button's click event is no reason.)
       pause: (reason?: unknown) => send({ type: "pause", ...(typeof reason === "string" ? { reason } : {}) }),
+      halt: () => send({ type: "halt" }),
       reset: () => send({ type: "reset" }),
       resetEpoch: (epoch: number) => send({ type: "reset", epoch }),
       onFrame: (l: FrameListener) => {

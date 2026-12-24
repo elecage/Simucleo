@@ -270,6 +270,7 @@ export type ToWorker =
   | { type: "unload" }
   | { type: "run" }
   /** Pause; `reason` (default "pause") is what the `paused` message says. */
+  | { type: "halt" }
   | { type: "pause"; reason?: string }
   /** `epoch` (optional) is carried by every frame from then on, so a caller
    * can tell frames after its reset from the ones already on the way. */

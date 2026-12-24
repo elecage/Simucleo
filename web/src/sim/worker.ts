@@ -248,6 +248,9 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
     case "run":
       start();
       break;
+    case "halt": // other firmware is on its way: no stop for the debugger to show
+      stop();
+      break;
     case "pause":
       stop();
       post({ type: "paused", reason: m.reason ?? "pause" });

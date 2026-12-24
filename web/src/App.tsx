@@ -182,7 +182,7 @@ export function App() {
   const [reveal, setReveal] = useState<{ id: string; seq: number } | undefined>();
 
   // ------------------------------------------------ project files
-  const { load, pause } = runner;
+  const { load, halt } = runner;
   // The waveform view takes the project's settings again when this changes.
   const [scopeSeq, setScopeSeq] = useState(0);
   const onScope = useCallback(
@@ -242,7 +242,7 @@ export function App() {
       clearHistory();
       schOrder.current = [];
       // The old firmware must not run on the new circuit until its own is here.
-      if (l.firmware) pause();
+      if (l.firmware) halt();
       setProject(l.project);
       setCodeSeq((k) => k + 1);
       setScopeSeq((k) => k + 1);
@@ -255,7 +255,7 @@ export function App() {
       // Code but no firmware (a link, a "write the code" lesson): show the code.
       if (l.project.code && !fw) setCodeTabSeq((k) => k + 1);
     },
-    [applyFirmware, clearHistory, pause],
+    [applyFirmware, clearHistory, halt],
   );
   const openText = useCallback(
     (text: string) => {

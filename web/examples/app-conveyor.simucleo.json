@@ -7,7 +7,7 @@
     { "id": "bb1", "kind": "breadboard-half", "x": 42, "y": 4, "props": {} },
     { "id": "belt", "kind": "dc-motor", "x": 88, "y": 2, "props": {} },
     { "id": "eye", "kind": "ir-obstacle", "x": 96, "y": 2, "props": { "distance": 30 } },
-    { "id": "scale", "kind": "hx711", "x": 108, "y": 2, "props": { "grams": 500 } },
+    { "id": "scale", "kind": "hx711", "x": 108, "y": 2, "props": { "grams": 500, "full": "2000" } },
     { "id": "sv", "kind": "servo", "x": 80, "y": 2, "props": {} },
     { "id": "heavy", "kind": "led-5mm", "x": 54, "y": 12, "props": { "color": "red" } },
     { "id": "r_heavy", "kind": "resistor", "x": 51, "y": 16, "props": { "ohms": "330" } },

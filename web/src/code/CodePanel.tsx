@@ -77,7 +77,7 @@ const around = (s: string) => s.split("{at}") as [string, string?];
 export interface CodePanelProps {
   runner: Runner;
   code: CodeProject | undefined;
-  onCode: (c: CodeProject | undefined) => void;
+  onCode: (c: CodeProject | undefined, untouched?: boolean) => void;
   examples: Example[];
   /** Changes when the project's code was replaced from outside (opened, link, lesson). */
   codeSeq: number;
@@ -332,7 +332,7 @@ export default function CodePanel({ runner, code, onCode, examples, codeSeq, aut
     }
     const text = await r.text();
     if (still && !still()) return true;
-    onCode({ template: "hal", base: ex.file, files: [{ path: MAIN_C, text }], active: MAIN_C });
+    onCode({ template: "hal", base: ex.file, files: [{ path: MAIN_C, text }], active: MAIN_C }, true);
     setLocalSeq((k) => k + 1);
     return true;
   };

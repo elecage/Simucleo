@@ -71,7 +71,7 @@ int main(void)
     servo_write(D9, pouring ? 90 : 0);
     if (every(&t, 250))
     {
-      lcd_print(0, "Bowl %5.0f g", grams);
+      lcd_print(0, "Bowl %5d g", (int)grams); /* the cell's noise gives no "-0" */
       lcd_print(1, pouring ? "Pouring..." : "Next in %lu s", (unsigned long)(60 - (millis() - last_meal) / 1000));
     }
     wait_ms(10);

@@ -1118,6 +1118,10 @@ impl CircuitSim {
             e.rebase(0.0);
             *last = None;
         }
+        // What the last program did wrong is over; what is wrong with the
+        // circuit itself is found again by the next solution.
+        self.warnings = self.value_warnings.iter().cloned().collect();
+        self.cache.clear();
         self.clock = (time, 0.0, self.clock.2);
         self.drives = None;
         self.current = None;
@@ -7751,6 +7755,26 @@ mod tests {
             );
         }
         assert!(angles.0 < 2.0 && angles.1 > 176.0, "{angles:?}");
+    }
+
+    #[test]
+    fn powering_up_again_forgets_the_last_programs_warnings() {
+        let mut s = sim(vec![], vec![wire(("mcu", "PA9"), ("mcu", "GND"))]);
+        let high = drives(&s, |_| Drive::High);
+        s.update(0, &high);
+        run_to(&mut s, 1000, &high);
+        s.end_frame(1000, 0.01);
+        assert!(!s.warnings.is_empty());
+        s.reset_time(2000);
+        assert!(s.warnings.is_empty());
+        let float = drives(&s, |_| Drive::Float);
+        s.update(2000, &float);
+        s.end_frame(3000, 0.01);
+        assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+        // The same mistake is reported again.
+        s.update(3000, &high);
+        s.end_frame(4000, 0.01);
+        assert!(!s.warnings.is_empty());
     }
 
     #[test]

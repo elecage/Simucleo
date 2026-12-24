@@ -49,6 +49,17 @@ export function ProjectMenu({ project, name, runner, onNew, onOpenText }: Props)
     if (el) download(`${slug(name)}.png`, await svgToPng(exportSvg(el)));
   };
 
+  // In the bar, or in the "⋯" menu of a small screen.
+  const rarer = (cls: string) => (
+    <>
+      <label className={`check ${cls}`} title={t("저장할 때 불러온 ELF를 파일에 넣습니다")}>
+        <input type="checkbox" checked={withElf} onChange={(e) => setWithElf(e.target.checked)} /> {t("ELF 포함")}
+      </label>
+      <button className={cls} onClick={saveSvg} title={t("보고 있는 배선도나 회로도를 SVG 그림으로 저장")}>SVG</button>
+      <button className={cls} onClick={savePng} title={t("보고 있는 배선도나 회로도를 PNG 그림으로 저장 (2배 해상도)")}>PNG</button>
+    </>
+  );
+
   return (
     <div className="project-menu">
       <button onClick={onNew} title={t("빈 보드와 브레드보드로 시작")}>{t("새로")}</button>
@@ -66,11 +77,11 @@ export function ProjectMenu({ project, name, runner, onNew, onOpenText }: Props)
         }}
       />
       <button onClick={save} title={t("배선과 부품 속성(선택: ELF 포함)을 파일로 저장")}>{t("저장")}</button>
-      <label className="check" title={t("저장할 때 불러온 ELF를 파일에 넣습니다")}>
-        <input type="checkbox" checked={withElf} onChange={(e) => setWithElf(e.target.checked)} /> {t("ELF 포함")}
-      </label>
-      <button onClick={saveSvg} title={t("보고 있는 배선도나 회로도를 SVG 그림으로 저장")}>SVG</button>
-      <button onClick={savePng} title={t("보고 있는 배선도나 회로도를 PNG 그림으로 저장 (2배 해상도)")}>PNG</button>
+      {rarer("wide-only")}
+      <details className="more-menu">
+        <summary aria-label={t("더 보기")} title={t("더 보기")}>⋯</summary>
+        <div>{rarer("")}</div>
+      </details>
     </div>
   );
 }

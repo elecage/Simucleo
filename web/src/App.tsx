@@ -89,6 +89,7 @@ const PROP_LABEL: Record<string, string> = {
   short: t("단락"),
   term: t("종단 저항 120 Ω"),
   osc: t("수정 발진자"),
+  full: t("손잡이 눈금의 끝 (g)"),
   track: t("트랙 (oval·curves 선, room·corridor 벽, empty 빈 탁자)"),
 };
 
@@ -181,7 +182,7 @@ export function App() {
   const [reveal, setReveal] = useState<{ id: string; seq: number } | undefined>();
 
   // ------------------------------------------------ project files
-  const { load } = runner;
+  const { load, pause } = runner;
   // The waveform view takes the project's settings again when this changes.
   const [scopeSeq, setScopeSeq] = useState(0);
   const onScope = useCallback(
@@ -236,10 +237,12 @@ export function App() {
   const applyLoaded = useCallback(
     async (l: Loaded, how?: "restored" | "example") => {
       ++loadGen.current;
-      fromExample.current = how === "example";
+      fromExample.current = how === "example" && l.project.wires.length > 0;
       opened.current = how === "example" ? circuitKey(l.project) : null;
       clearHistory();
       schOrder.current = [];
+      // The old firmware must not run on the new circuit until its own is here.
+      if (l.firmware) pause();
       setProject(l.project);
       setCodeSeq((k) => k + 1);
       setScopeSeq((k) => k + 1);
@@ -252,7 +255,7 @@ export function App() {
       // Code but no firmware (a link, a "write the code" lesson): show the code.
       if (l.project.code && !fw) setCodeTabSeq((k) => k + 1);
     },
-    [applyFirmware, clearHistory],
+    [applyFirmware, clearHistory, pause],
   );
   const openText = useCallback(
     (text: string) => {
@@ -396,7 +399,8 @@ export function App() {
       // Only the board: over a circuit of the user's own (made here or
       // opened from a file) just the firmware changes; the last example's
       // circuit makes way for a bare board.
-      if (dirty || (!empty && !fromExample.current)) return void applyFirmware(firmware);
+      if (!empty && !fromExample.current) return void applyFirmware(firmware);
+      if (!confirmReplace()) return;
       return void applyLoaded({ project: defaultProject(), name: title, firmware, notes: [] }, "example");
     }
     if (!confirmReplace()) return;
@@ -856,8 +860,10 @@ export function App() {
         : null,
     [loadedIsCode, builtFiles, builtKey],
   );
-  const onCode = useCallback((code: CodeProject | undefined) => {
+  // `untouched`: an example's main.c as it came. Opening it is not an edit.
+  const onCode = useCallback((code: CodeProject | undefined, untouched = false) => {
     setProject((p) => {
+      if (code && untouched && !p.code && circuitKey(p) === opened.current) opened.current = circuitKey({ ...p, code });
       if (code) return { ...p, code };
       const { code: _drop, ...rest } = p;
       void _drop;

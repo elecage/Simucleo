@@ -1077,6 +1077,9 @@ pub struct NeoPixel {
     last_fall: Option<Seconds>,
     /// The last pulse that fitted neither bit (µs), for a warning.
     pub bad_pulse: Option<f64>,
+    /// One long pulse since the last good bit: a pin that is pulled up
+    /// while the MCU resets (PB4) gives one, and it harms nothing.
+    stray: bool,
     pub frames: u32,
     /// Bits of the last frame past this chain's own LEDs: what left on
     /// DOUT, for a part chained there.
@@ -1091,6 +1094,7 @@ impl NeoPixel {
             rise: None,
             last_fall: None,
             bad_pulse: None,
+            stray: false,
             frames: 0,
             spill: Vec::new(),
         }
@@ -1143,11 +1147,17 @@ impl NeoPixel {
             let w = (now - r) * 1e6;
             self.last_fall = Some(now);
             let bit = if (0.25..=0.55).contains(&w) {
+                self.stray = false;
                 false
             } else if (0.65..=0.95).contains(&w) {
+                self.stray = false;
                 true
             } else {
-                self.bad_pulse = Some(w);
+                if w > 50.0 && self.bits.is_empty() && !self.stray {
+                    self.stray = true;
+                } else {
+                    self.bad_pulse = Some(w);
+                }
                 w > 0.6
             };
             self.bits.push(bit);
@@ -2916,6 +2926,15 @@ mod tests {
         n.edge(t + 100e-6, true);
         n.edge(t + 100.6e-6, false);
         assert!(n.bad_pulse.is_some_and(|w| (w - 0.6).abs() < 0.01));
+        // The pull-up during a reset gives one long pulse; a pin that
+        // blinks gives more.
+        let mut n = NeoPixel::new(1);
+        n.edge(0.0, true);
+        n.edge(1e-3, false);
+        assert!(n.bad_pulse.is_none());
+        n.edge(2e-3, true);
+        n.edge(3e-3, false);
+        assert!(n.bad_pulse.is_some());
     }
 
     #[test]

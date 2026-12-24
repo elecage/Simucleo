@@ -23,7 +23,7 @@ static void tick(void)
     uint32_t age = micros() - beat_at;
     if (age > 30000)
     {
-      pwm_write(D8, 0);
+      tone(D8, 0);
       pin_write(D6, 0);
     }
     return;
@@ -39,14 +39,11 @@ int main(void)
 {
   static Button tap = {D4}, meter = {D5};
   static const int METERS[] = {2, 3, 4, 6};
-  int m = 2, knob = adc_read(A0), bpm = 120, taps = 0;
+  int m = 2, knob = -1000, bpm = 120, taps = 0;
   uint32_t t = 0, first = 0, last_tap = 0;
   kit_init();
   pin_out(D6);
   oled_init();
-  knob = -1000;
-  tone(D8, 1000);
-  tone(D8, 0);
   timer_every(1000, tick);
   while (1)
   {

@@ -5,7 +5,7 @@
   "parts": [
     { "id": "nucleo", "kind": "nucleo-f401re", "x": 4, "y": 2, "props": {} },
     { "id": "bb1", "kind": "breadboard-half", "x": 42, "y": 4, "props": {} },
-    { "id": "scale", "kind": "hx711", "x": 80, "y": 19, "props": { "grams": 0 } },
+    { "id": "scale", "kind": "hx711", "x": 80, "y": 19, "props": { "grams": 0, "full": "500" } },
     { "id": "sv", "kind": "servo", "x": 80, "y": 2, "props": {} },
     { "id": "lcd", "kind": "lcd-i2c", "x": 91, "y": 2, "props": {} },
     { "id": "sw1", "kind": "tact-switch", "x": 45, "y": 12, "props": {} }

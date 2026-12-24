@@ -385,7 +385,11 @@ void servo_write(Pin p, float degrees)
 void tone(Pin p, uint32_t hz)
 {
   static uint32_t now[NO_PIN];
-  if (hz != 0 && now[p] != hz)
+  if (now[p] == hz) /* silent from the start: the timer may have no clock yet */
+  {
+    return;
+  }
+  if (hz != 0)
   {
     pwm_init(p, hz);
   }

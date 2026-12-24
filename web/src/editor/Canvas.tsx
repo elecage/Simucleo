@@ -894,7 +894,7 @@ export function Canvas({
         <g ref={setLightLayer} className={dark ? "lights dark" : "lights"} />
       </svg>
       {hover && <div className="tooltip">{hover.label}</div>}
-      {controlHint && !pending && (
+      {controlHint && !pending && !held && (
         <div className="control-hint" data-testid="control-hint" style={{
             left: Math.max(4, Math.min(controlHint.x + 14, (svgRef.current?.clientWidth ?? 1200) - 270)),
             top: controlHint.y + 18 > (svgRef.current?.clientHeight ?? 800) - 60 ? controlHint.y - 60 : controlHint.y + 18,

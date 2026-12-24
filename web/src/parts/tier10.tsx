@@ -39,20 +39,29 @@ interface Bar {
   min: number;
   max: number;
   step: number;
+  /** The prop that sets another end of the scale than `max`. */
+  maxProp?: string;
   /** Track from x0 to x1 at y, in grid steps. */
   x0: number;
   x1: number;
   y: number;
 }
 
+const barMax = (b: Bar, props: Record<string, string | number>) => (b.maxProp ? num(props[b.maxProp], b.max) : b.max);
+
 const barControl = (b: Bar): PartControl => ({
-  hint: t("손잡이를 좌우로 끌어 값을 바꾸세요."),
-  start(p) {
+  hint: t("손잡이를 좌우로 끌거나 휠을 돌려(조금씩) 값을 바꾸세요."),
+  start(p, props) {
+    const max = barMax(b, props);
     const at = (x: number) => {
-      const v = b.min + (clamp(x / P, b.x0, b.x1) - b.x0) * ((b.max - b.min) / (b.x1 - b.x0));
+      const v = b.min + (clamp(x / P, b.x0, b.x1) - b.x0) * ((max - b.min) / (b.x1 - b.x0));
       return { [b.prop]: Number((Math.round(v / b.step) * b.step).toFixed(4)) };
     };
     return { set: at(p.x), move: (q) => at(q.x) };
+  },
+  wheel(deltaY, props) {
+    const v = num(props[b.prop], b.min) - Math.sign(deltaY) * b.step;
+    return { [b.prop]: Number(clamp(v, b.min, barMax(b, props)).toFixed(4)) };
   },
 });
 
@@ -81,7 +90,7 @@ function sliderModule(o: {
   pins: string[];
   pinLabels?: Record<string, string>;
   props: Record<string, string | number>;
-  bar: { prop: string; min: number; max: number; step: number; label: string; unit: string };
+  bar: { prop: string; min: number; max: number; step: number; label: string; unit: string; maxProp?: string };
   propOptions?: PartDef["propOptions"];
   ranges?: PartDef["ranges"];
   icon: (value: number, visual: VisualState) => ReactNode;
@@ -110,7 +119,7 @@ function sliderModule(o: {
         <g>
           <rect x={0} y={0} width={w * P} height={8.4 * P} rx={2} className={`module-pcb ${o.pcb ?? ""}`} />
           <rect x={0.4 * P} y={0.2 * P} width={7.2 * P} height={2.1 * P} rx={2} className="bar-panel" />
-          <BarView bar={bar} value={value} unit={o.bar.unit} held={visual.control === "value"} />
+          <BarView bar={{ ...bar, max: barMax(bar, props) }} value={value} unit={o.bar.unit} held={visual.control === "value"} />
           <g transform={`translate(${4 * P} ${4.8 * P})`}>{o.icon(value, visual)}</g>
           {o.extra?.(visual)}
           <PinNames pins={pins} y={8 * P} />
@@ -262,8 +271,9 @@ export const loadCell = sliderModule({
   description: t("5 kg 로드셀과 24비트 ADC HX711. DT가 Low가 되면 새 값이 준비된 것입니다. SCK를 24번 올렸다 내리며 DT에서 MSB부터 읽고, 25번째 펄스로 다음 측정(채널 A, 128배)을 고릅니다. 초당 10번 측정합니다. 이 로드셀은 1 g에 약 420, 빈 접시에서 약 84000입니다: 실제 저울처럼 영점과 비율을 맞춰야 합니다. 그림의 손잡이로 접시의 무게를 바꿉니다."),
   pins: ["VCC", "GND", "SCK", "DT"],
   pinLabels: { SCK: t("SCK (클럭 입력)"), DT: t("DT (데이터 출력, 준비되면 Low)") },
-  props: { grams: 0 },
-  bar: { prop: "grams", min: 0, max: 5000, step: 5, label: t("무게"), unit: "g" },
+  props: { grams: 0, full: "5000" },
+  propOptions: { full: ["500", "1000", "2000", "5000"] },
+  bar: { prop: "grams", min: 0, max: 5000, step: 5, label: t("무게"), unit: "g", maxProp: "full" },
   icon: (v) => (
     <>
       <rect x={-28} y={14} width={56} height={6} rx={2} className="obstacle" />

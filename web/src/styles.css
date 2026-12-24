@@ -166,7 +166,7 @@ main { grid-area: main; min-width: 0; min-height: 0; }
 /* M31: performance mode button and popover (same slot rules: no taller than the tabs, fixed popover) */
 .pwa-slot .perf-btn { padding: 0 8px; height: 22px; font-size: 12px; line-height: 20px; }
 .perf-btn.on { border-color: #d97706; color: #b45309; }
-.perf-btn.notice { border-color: #d97706; background: #fef3c7; color: #92400e; font-weight: 600; }
+.perf-btn.just-on { border-color: #d97706; background: #fef3c7; color: #92400e; font-weight: 600; }
 .perf-pop { position: fixed; z-index: 60; width: 340px; max-width: calc(100vw - 16px); max-height: 70vh; overflow: auto; padding: 10px 12px; border-radius: 8px; background: var(--panel); color: var(--text); border: 1px solid var(--border); box-shadow: 0 4px 16px #0003; font-size: 13px; white-space: normal; }
 .perf-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
 .perf-close { border: none; background: none; color: var(--muted); padding: 0 4px; }
@@ -874,6 +874,18 @@ main.schematic-on .notice { top: 44px; }
 @media (max-width: 1560px) {
   .toolbar { gap: 8px; padding: 6px 10px; }
   .toolbar .version { display: none; }
+}
+/* A small screen (a tablet, a school laptop): the rarer buttons go into "⋯". */
+.more-menu { display: none; position: relative; }
+.more-menu summary { list-style: none; cursor: pointer; padding: 5px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; }
+.more-menu summary::-webkit-details-marker { display: none; }
+.more-menu > div { position: absolute; z-index: 30; top: 110%; left: 0; display: grid; gap: 6px; padding: 8px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 20px #0003; white-space: nowrap; }
+@media (max-width: 1100px) {
+  .toolbar { gap: 6px; padding: 4px 8px; }
+  .toolbar .wide-only, .toolbar .example-pick select { display: none; }
+  .toolbar .more-menu { display: block; }
+  .toolbar .project-name { width: 130px; }
+  .toolbar .run-status { flex: 1 1 120px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 .value.big { font-size: 9px; font-weight: 700; }
 .value.on-dark { fill: #fff; }

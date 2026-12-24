@@ -211,7 +211,7 @@
    "heavy led-5mm {\"color\":\"red\"}",
    "nucleo nucleo-f401re {}",
    "r_heavy resistor {\"ohms\":\"330\"}",
-   "scale hx711 {\"grams\":500}",
+   "scale hx711 {\"grams\":500,\"full\":\"2000\"}",
    "sv servo {}",
    "sw1 tact-switch {}"
   ],
@@ -870,7 +870,7 @@
    "bz buzzer-passive {}",
    "lcd lcd-i2c {}",
    "nucleo nucleo-f401re {}",
-   "scale hx711 {\"grams\":0}",
+   "scale hx711 {\"grams\":0,\"full\":\"1000\"}",
    "sw1 tact-switch {}",
    "sw2 tact-switch {}"
   ],
@@ -1518,7 +1518,7 @@
   "parts": [
    "lcd lcd-i2c {}",
    "nucleo nucleo-f401re {}",
-   "scale hx711 {\"grams\":0}",
+   "scale hx711 {\"grams\":0,\"full\":\"500\"}",
    "sv servo {}",
    "sw1 tact-switch {}"
   ],

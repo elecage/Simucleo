@@ -273,6 +273,7 @@ export const APP: Record<string, string> = {
   "단락": "Short circuit",
   "종단 저항 120 Ω": "120 Ω termination",
   "수정 발진자": "Crystal",
+  "손잡이 눈금의 끝 (g)": "End of the slider's scale (g)",
   "트랙 (oval·curves 선, room·corridor 벽, empty 빈 탁자)": "Track (oval, curves: a line · room, corridor: walls · empty)",
   "부품 찾기": "Find a part",
   "편집 되돌리기": "Undo edits",

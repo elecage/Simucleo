@@ -1,5 +1,6 @@
 // English for the run strings (M34): Korean source text → English. See ../index.ts.
 export const RUN: Record<string, string> = {
+  "더 보기": "More",
   // decode.ts
   "패리티 오류": "parity error",
   "프레이밍 오류": "framing error",

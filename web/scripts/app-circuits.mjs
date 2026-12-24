@@ -56,7 +56,7 @@ const reed = (net) => module("door", "reed-switch", { 1: net, 2: G });
 const pir = (net) => module("pir", "pir", { VCC: V5, OUT: net, GND: G });
 const ir = (net) => module("ir", "ir-receiver", { OUT: net, GND: G, VCC: V3 });
 const near = (id, net, distance = 30) => module(id, "ir-obstacle", { VCC: V3, GND: G, DO: net }, { distance });
-const scale = (sck, dt, grams = 0) => module("scale", "hx711", { VCC: V3, GND: G, SCK: sck, DT: dt }, { grams });
+const scale = (sck, dt, full, grams = 0) => module("scale", "hx711", { VCC: V3, GND: G, SCK: sck, DT: dt }, { grams, full });
 const bt = () => module("bt", "hc05", { RXD: "D8", TXD: "D2", GND: G, VCC: V5 });
 const strip = () => module("strip", "neopixel-strip", { DIN: "D5", VCC: V5, GND: G }, { count: 8 });
 const ring = () => module("ring", "neopixel-ring", { DIN: "D5", VCC: V5, GND: G }, { count: 12 });
@@ -106,12 +106,12 @@ export const CIRCUITS = {
   "app-doorbell": ["방문 기록 초인종", [touch("D3"), buzzer("D8"), led("led", "D6"), rtc(), lcd(), btn("sw1", "D4")]],
   "app-weather-station": ["방 안 환경 측정기", [aht(), lux(), oled(), btn("sw1", "D4")]],
   "app-garage-door": ["안전한 차고 문", [btn("sw1", "D4"), servo("D9"), near("eye", "D2"), led("open", "D5", "green"), led("move", "D6"), buzzer("D8")]],
-  "app-pet-feeder": ["반려동물 자동 급식기", [scale("D2", "D3"), servo("D9"), lcd(), btn("sw1", "D4")]],
+  "app-pet-feeder": ["반려동물 자동 급식기", [scale("D2", "D3", "500"), servo("D9"), lcd(), btn("sw1", "D4")]],
   "app-humidifier": ["가습기 자동 조절", [dht("D7", 40), relay("D10", "@fan"), load("fan-5v", "fan", "@fan"), led("led", "D6", "blue"), lcd(), pot("A0")]],
   // everyday devices
   "app-pomodoro": ["공부 집중 타이머", [oled(), buzzer("D8"), btn("sw1", "D4"), btn("sw2", "D5")]],
   "app-kitchen-timer": ["요리 타이머", [knob("D4"), tm("D9", "D10"), buzzer("D6")]],
-  "app-kitchen-scale": ["주방 저울", [scale("D2", "D3"), lcd(), btn("sw1", "D4"), btn("sw2", "D5"), buzzer("D8")]],
+  "app-kitchen-scale": ["주방 저울", [scale("D2", "D3", "1000"), lcd(), btn("sw1", "D4"), btn("sw2", "D5"), buzzer("D8")]],
   "app-dday-clock": ["디데이 시계", [rtc(), lcd(), btn("sw1", "D4")]],
   "app-desk-lamp": ["밝기를 맞추는 스탠드", [lux(200), oled(), led("lamp", "D6", "white"), pir("D7")]],
   "app-posture-coach": ["거북목 방지 알리미", [sonar("D2", "D3", 60), led("good", "D5", "green"), led("bad", "D6"), buzzer("D8")]],
@@ -158,7 +158,7 @@ export const CIRCUITS = {
   "app-pan-tilt": ["조이스틱 카메라 받침대", [module("joy", "joystick", { GND: G, "+5V": V3, VRx: "A0", VRy: "A1", SW: "D4" }), servo("D9", "pan"), servo("D10", "tilt")]],
   "app-gimbal": ["수평을 지키는 짐벌", [mpu(), servo("D9", "roll"), servo("D10", "pitch")]],
   "app-conveyor": ["무게로 나누는 컨베이어", [
-    module("belt", "dc-motor", { IA: "D3", IB: "D4", VCC: V5, GND: G }), near("eye", "D2"), scale("D7", "D8", 500), servo("D9"), led("heavy", "D6"), btn("sw1", "D5"),
+    module("belt", "dc-motor", { IA: "D3", IB: "D4", VCC: V5, GND: G }), near("eye", "D2"), scale("D7", "D8", "2000", 500), servo("D9"), led("heavy", "D6"), btn("sw1", "D5"),
   ]],
   "app-elevator": ["4층 엘리베이터", [
     module("mot", "stepper-28byj48", { IN1: "D8", IN2: "D9", IN3: "D10", IN4: "D11", VCC: V5, GND: G }),

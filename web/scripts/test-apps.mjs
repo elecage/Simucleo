@@ -232,6 +232,13 @@ class Run {
 
 for (const list of Object.values(TESTS)) if (!list.every((s) => typeof s === "function")) throw new Error("a step is not a function");
 
+/** An example must not show a student a warning about its own circuit or registers. */
+function noWarnings(r) {
+  const f = JSON.parse(r.sim.frame());
+  const all = [...f.circuitWarnings, ...f.warnings];
+  if (all.length) throw new Error(`warning: ${all.join(" / ")}`);
+}
+
 async function worker(names) {
   const pkg = join(web, "src/wasm/pkg");
   const { initSync, Simulator } = await import(join(pkg, "simucleo_wasm.js"));
@@ -245,9 +252,11 @@ async function worker(names) {
       if (!TESTS[name]) throw new Error("no test: add one to scripts/test-apps.mjs");
       r = new Run(name, model, Simulator);
       r.run(300); // the page is up before anyone touches it
+      noWarnings(r);
       for (const s of TESTS[name]) {
         step++;
         s(r);
+        noWarnings(r);
       }
       console.log(`ok ${name}`);
     } catch (e) {

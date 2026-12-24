@@ -108,3 +108,46 @@ test("the room goes dark and only the lights shine", async ({ page }) => {
   await page.getByRole("button", { name: /불 켜기/ }).click();
   await expect(page.locator(".canvas .dark-room")).toHaveCount(0);
 });
+
+test("looking at an example's code is not an edit; an edited example is replaced after asking", async ({ page }) => {
+  const asked: string[] = [];
+  page.on("dialog", (d) => (asked.push(d.message()), d.accept()));
+  await pick(page, "app-motion-light");
+  await page.getByRole("button", { name: "코드", exact: true }).click();
+  await expect(page.locator(".cm-content")).toContainText("kit.h");
+  await pick(page, "hal-uart-printf");
+  await expect(status(page)).toContainText("hal-uart-printf");
+  await expect(parts(page)).toHaveCount(2);
+  await expect(page.locator(".cm-content")).not.toContainText("kit.h");
+  expect(asked).toEqual([]);
+
+  await pick(page, "app-motion-light");
+  await expect(page.locator(".cm-content")).toContainText("kit.h");
+  await page.locator(".cm-content").click();
+  await page.keyboard.type("//");
+  await page.waitForTimeout(600);
+  await pick(page, "hal-uart-printf");
+  await expect(parts(page)).toHaveCount(2);
+  expect(asked).toHaveLength(1);
+});
+
+test("the last example's program never runs on, or warns about, the next circuit", async ({ page }) => {
+  for (const name of ["app-incubator", "app-line-follower", "app-sunrise-alarm"]) {
+    await pick(page, name);
+    await expect(status(page)).toContainText(name);
+    await page.getByRole("button", { name: "▶ 실행" }).click();
+    await expect(status(page)).toContainText("실제");
+    await page.waitForTimeout(500);
+    await expect(page.locator(".warnings > *")).toHaveCount(0);
+  }
+});
+
+test("a small screen keeps the bar low, with the rarer buttons in a menu", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await pick(page, "app-keypad-lock");
+  await expect(status(page)).toContainText("app-keypad-lock");
+  expect((await page.locator(".toolbar").boundingBox())!.height).toBeLessThan(115);
+  await expect(page.getByRole("button", { name: "PNG" })).toHaveCount(0);
+  await page.locator(".more-menu summary").click();
+  await expect(page.getByRole("button", { name: "PNG" })).toBeVisible();
+});

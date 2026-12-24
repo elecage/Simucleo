@@ -24,6 +24,7 @@
       "wires": []
     }
   },
+  "finished": "lesson-parking.simucleo.json",
   "firmware": { "example": "lesson-parking.elf" },
   "grade": {
     "ms": 3000,

@@ -31,6 +31,7 @@
       ]
     }
   },
+  "finished": "lesson-digital-clock.simucleo.json",
   "firmware": { "example": "lesson-digital-clock.elf" },
   "grade": {
     "ms": 3600,

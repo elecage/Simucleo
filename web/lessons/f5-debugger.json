@@ -13,6 +13,7 @@
   ],
   "prereq": "**가변저항 ADC → 시리얼 출력**. STM32CubeIDE에서 빌드해 ELF 업로드(**내 펌웨어 올리기: 2 Hz 깜빡이**).",
   "start": { "example": "lesson-debug-average.simucleo.json" },
+  "pcOnly": true,
   "firmware": { "example": "lesson-debug-average.elf" },
   "grade": {
     "ms": 3000,

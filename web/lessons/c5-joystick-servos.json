@@ -23,6 +23,7 @@
       "wires": []
     }
   },
+  "finished": "lesson-joystick-servos.simucleo.json",
   "firmware": { "example": "lesson-joystick-servos.elf" },
   "grade": {
     "ms": 3200,

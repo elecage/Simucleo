@@ -13,6 +13,7 @@
   ],
   "prereq": "**버튼 폴링** 실습(풀업 입력).",
   "start": "empty",
+  "finished": "hal-button-exti.simucleo.json",
   "firmware": { "example": "hal-button-exti.elf" },
   "grade": {
     "ms": 2500,

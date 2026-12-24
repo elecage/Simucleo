@@ -12,9 +12,12 @@ const web = join(dirname(fileURLToPath(import.meta.url)), "..");
 const entry = `
 export { PART_BY_KIND, busCatalog, boardSignals } from "./src/parts/index.ts";
 export { toCircuit } from "./src/editor/model.ts";
+export { projectNets } from "./src/editor/nets.ts";
+export { askLabels, BOARD_PINS, failingChecks, lessonAsks } from "./src/phone/lessons.ts";
+export { pinChoices, withPicks, without } from "./src/phone/wires.ts";
 `;
 
-/** `{ PART_BY_KIND, busCatalog, boardSignals, toCircuit }` of the app. */
+/** `{ PART_BY_KIND, busCatalog, boardSignals, toCircuit, projectNets, … }` of the app. */
 export async function loadAppModel() {
   const out = buildSync({
     stdin: { contents: entry, resolveDir: web, loader: "ts" },
@@ -30,38 +33,9 @@ export async function loadAppModel() {
   return import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
 }
 
-/**
- * Nets of a project as the core builds them (`simucleo_circuit::netlist`):
- * part-internal buses, drawn wires and pins sharing a grid point. Returns
- * a list of pin-key arrays (`part:pin`).
- */
+/** Nets of a project (src/editor/nets.ts) as lists of pin keys (`part:pin`). */
 export function projectNets(model, project) {
-  const circuit = model.toCircuit(project);
-  const buses = model.busCatalog();
-  const parent = new Map();
-  const find = (x) => {
-    if (!parent.has(x)) parent.set(x, x);
-    let r = x;
-    while (parent.get(r) !== r) r = parent.get(r);
-    parent.set(x, r);
-    return r;
-  };
-  const union = (a, b) => {
-    const ra = find(a);
-    const rb = find(b);
-    if (ra !== rb) parent.set(ra, rb);
-  };
-  for (const part of circuit.parts) {
-    for (const bus of buses[part.kind] ?? []) for (const pin of bus) union(`${part.id}:${bus[0]}`, `${part.id}:${pin}`);
-  }
-  for (const w of circuit.wires) union(`${w.a.part}:${w.a.pin}`, `${w.b.part}:${w.b.pin}`);
-  const groups = new Map();
-  for (const k of parent.keys()) {
-    const r = find(k);
-    if (!groups.has(r)) groups.set(r, []);
-    groups.get(r).push(k);
-  }
-  return [...groups.values()];
+  return model.projectNets(project).map((net) => net.map((p) => `${p.part}:${p.pin}`));
 }
 
 /**

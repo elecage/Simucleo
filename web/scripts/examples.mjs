@@ -122,9 +122,10 @@ function editable(project, file) {
   return { template: "hal", main: `${project}/main.c` };
 }
 
-/** Try-its (by index) that need what only the PC screen has: other tabs, editing code or wires. */
-const PC_ONLY = /(코드|파형|레지스터|디버그|SWV|RTOS) 탭|코드에서|와이어를|선을 지우고|상태 줄/;
-const pcOnly = (entry) => (entry.ko?.tryIt ?? []).flatMap((s, i) => (PC_ONLY.test(s) ? [i] : []));
+/** Try-its (by index) that need what only the PC screen has: other tabs, editing wires or code of several files. */
+const PC_ONLY = /(파형|레지스터|디버그|SWV|RTOS) 탭|와이어를|선을 지우고|상태 줄/;
+const CODE = /코드 탭|코드에서/;
+const pcOnly = (entry) => (entry.ko?.tryIt ?? []).flatMap((s, i) => (PC_ONLY.test(s) || (CODE.test(s) && !entry.code) ? [i] : []));
 
 /** Does the example read the board's button B1 (PC13)? The phone screen leaves out one that does nothing. */
 function usesB1(project) {
@@ -152,11 +153,11 @@ for (const [project, file, description, opt] of EXAMPLES) {
   const name = file.replace(/\.elf$/, "");
   // Category, level, titles and hints of the example window (scripts/catalog.mjs).
   const entry = { name, file, description, ...CATALOG[name] };
+  const code = editable(project, file);
+  if (code) entry.code = code;
   const pc = pcOnly(entry);
   if (pc.length) entry.pcOnly = pc;
   if (!usesB1(project)) entry.b1 = false;
-  const code = editable(project, file);
-  if (code) entry.code = code;
   // A project with the wiring the firmware expects (web/examples/<name>.simucleo.json).
   const projectFile = `${entry.name}.simucleo.json`;
   const projectSrc = join(dirname(fileURLToPath(import.meta.url)), "..", "examples", projectFile);
@@ -180,6 +181,9 @@ for (const [project, file, description, opt] of EXAMPLES) {
   index.push(entry);
 }
 writeFileSync(join(out, "index.json"), JSON.stringify(index, null, 2) + "\n");
+// Finished lesson circuits (`finished` in web/lessons/*.json) that belong to no example.
+const solutions = join(dirname(fileURLToPath(import.meta.url)), "..", "e2e", "solutions");
+for (const f of readdirSync(solutions)) copyFileSync(join(solutions, f), join(out, f));
 
 // The examples' own sources (not the vendored libraries), for the source
 // view: public/examples/src/<path under firmware/> and a list of them.

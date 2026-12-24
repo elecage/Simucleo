@@ -36,6 +36,7 @@
       ]
     }
   },
+  "finished": "hal-stepper-a4988.simucleo.json",
   "firmware": { "example": "hal-stepper-a4988.elf" },
   "grade": { "ms": 4000 },
   "steps": [

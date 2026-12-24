@@ -13,6 +13,7 @@
   ],
   "prereq": "**초음파 거리 경보**(입력 캡처).",
   "start": "empty",
+  "finished": "hal-dht-capture.simucleo.json",
   "firmware": { "example": "hal-dht-capture.elf" },
   "grade": {
     "ms": 3800,

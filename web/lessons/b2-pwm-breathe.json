@@ -23,6 +23,7 @@
       "wires": []
     }
   },
+  "finished": "pwm-breathe.simucleo.json",
   "firmware": { "example": "hal-pwm-led.elf" },
   "grade": { "ms": 3000 },
   "steps": [

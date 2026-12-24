@@ -30,6 +30,7 @@
       ]
     }
   },
+  "finished": "hal-servos-multi.simucleo.json",
   "firmware": { "example": "hal-servos-multi.elf" },
   "grade": { "ms": 4500 },
   "steps": [

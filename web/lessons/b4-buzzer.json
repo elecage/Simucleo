@@ -13,6 +13,7 @@
   ],
   "prereq": "**PWM으로 LED 밝기·숨쉬기**.",
   "start": "empty",
+  "finished": "hal-buzzer-melody.simucleo.json",
   "firmware": { "example": "hal-buzzer-melody.elf" },
   "grade": { "ms": 3000 },
   "steps": [

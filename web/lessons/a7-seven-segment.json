@@ -57,6 +57,7 @@
       ]
     }
   },
+  "finished": "hal-7seg-keypad.simucleo.json",
   "firmware": { "example": "hal-7seg-keypad.elf" },
   "grade": {
     "ms": 3000,

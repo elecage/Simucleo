@@ -33,6 +33,7 @@
       ]
     }
   },
+  "finished": "hal-onewire-multi.simucleo.json",
   "firmware": { "example": "hal-onewire-multi.elf" },
   "grade": {
     "ms": 3500,

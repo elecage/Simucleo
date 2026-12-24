@@ -51,6 +51,8 @@ export function validateLesson(raw: unknown, kinds?: Set<string>): string[] {
   } else if (s && typeof s === "object" && typeof (s as { example: unknown }).example !== "string") {
     errors.push(t("'start.example'은 예제 파일 이름(문자열)이어야 합니다"));
   }
+  if (l.finished !== undefined && (typeof l.finished !== "string" || !l.finished)) errors.push(t("'finished'는 회로 파일 이름(문자열)이어야 합니다"));
+  if (l.pcOnly !== undefined && typeof l.pcOnly !== "boolean") errors.push(t("'pcOnly'는 true 또는 false여야 합니다"));
   const f = l.firmware;
   if (f !== undefined && f !== "upload" && !(f && typeof f === "object" && typeof f.example === "string")) {
     errors.push(t("'firmware'는 \"upload\" 또는 {\"example\": \"….elf\"}이어야 합니다"));

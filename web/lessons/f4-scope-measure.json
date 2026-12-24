@@ -25,6 +25,7 @@
       "wires": []
     }
   },
+  "pcOnly": true,
   "firmware": { "example": "lesson-scope-mystery.elf" },
   "grade": { "ms": 3000 },
   "steps": [

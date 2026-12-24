@@ -37,6 +37,7 @@
       ]
     }
   },
+  "finished": "hal-relay.simucleo.json",
   "firmware": { "example": "hal-relay.elf" },
   "grade": {
     "ms": 2800,

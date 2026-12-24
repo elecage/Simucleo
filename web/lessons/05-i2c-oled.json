@@ -35,6 +35,7 @@
       ]
     }
   },
+  "finished": "hal-i2c-oled.simucleo.json",
   "firmware": { "example": "hal-i2c-oled.elf" },
   "grade": { "ms": 2500 },
   "steps": [

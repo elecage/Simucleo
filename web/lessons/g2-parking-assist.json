@@ -36,6 +36,7 @@
       ]
     }
   },
+  "finished": "lesson-parking.simucleo.json",
   "firmware": { "example": "lesson-parking.elf" },
   "grade": {
     "ms": 4600,

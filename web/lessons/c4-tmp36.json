@@ -27,6 +27,7 @@
       ]
     }
   },
+  "finished": "hal-adc-servo.simucleo.json",
   "firmware": { "example": "hal-adc-servo.elf" },
   "grade": {
     "ms": 3200,

@@ -41,6 +41,7 @@
       ]
     }
   },
+  "finished": "lesson-thermostat.simucleo.json",
   "firmware": { "example": "lesson-thermostat.elf" },
   "grade": {
     "ms": 4600,

@@ -41,12 +41,15 @@ function ValueTree({
   path,
   onEdit,
   depth = 0,
+  tap = false,
 }: {
   v: DebugValue;
   /** The expression for this value (null: not settable). */
   path: string | null;
   onEdit?: OnEdit;
   depth?: number;
+  /** A single tap edits (the phone screen). */
+  tap?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const leaf = !v.children?.length;
@@ -77,6 +80,7 @@ function ValueTree({
           data-var={v.name}
           title={canEdit ? t("두 번 클릭: 값 바꾸기") : undefined}
           onDoubleClick={canEdit ? () => setEditing(true) : undefined}
+          onClick={canEdit && tap ? () => setEditing(true) : undefined}
         >
           {v.value}
         </span>
@@ -96,6 +100,7 @@ function ValueTree({
               path={path === null ? null : childPath(path, c.name)}
               onEdit={onEdit}
               depth={depth + 1}
+              tap={tap}
             />
           ))}
         </ul>
@@ -134,13 +139,17 @@ export function SourceView({
   runner,
   upload: bundle,
   built = null,
+  phone = false,
 }: {
   runner: Runner;
   upload?: SourceUpload;
   built?: Attached | null;
   active?: boolean;
+  /** The phone screen: one part of the side panel at a time, a tap where the PC takes a double click. */
+  phone?: boolean;
 }) {
   countRender("source");
+  const [side, setSide] = useState<"vars" | "stack" | "watch" | "breaks">("vars");
   const files = runner.debugFiles;
   // M39's uploaded sources, or M33's: what the code tab built this ELF from.
   const attached = bundle?.attached ?? built;
@@ -288,6 +297,13 @@ export function SourceView({
   useEffect(() => {
     if (here) codeRef.current?.querySelector(`[data-line="${here}"]`)?.scrollIntoView({ block: "center" });
   }, [here, key, texts]);
+  // On a small screen: past the comments at the top, to the first line that does something.
+  const firstLine = phone && !here && current?.lines.length ? Math.min(...current.lines) : null;
+  const shown = key !== null && texts[key] !== undefined;
+  useEffect(() => {
+    if (firstLine && shown) codeRef.current?.querySelector(`[data-line="${firstLine}"]`)?.scrollIntoView({ block: "center" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, shown]);
 
   const codeLines = useMemo(() => new Set(current?.lines ?? []), [current]);
   const placed = new Set(runner.breakpoints.filter((b) => b.file === fileIdx).map((b) => b.line));
@@ -325,7 +341,7 @@ export function SourceView({
   const label = (path: string) => attached?.files[path]?.from ?? firmwareRel(path) ?? path;
 
   return (
-    <div className="source-view">
+    <div className={phone ? "source-view brief" : "source-view"}>
       <div className="source-main">
         {bar}
         <div className="source-bar">
@@ -352,10 +368,11 @@ export function SourceView({
           <button onClick={() => runner.step("instruction")} disabled={running} title={t("기계어 명령 하나")}>
             {t("명령 1개")}
           </button>
+          {phone && running && <button onClick={() => runner.pause()}>{t("⏸ 일시정지")}</button>}
           <label className="asm-toggle">
             <input type="checkbox" checked={showAsm} onChange={(e) => setShowAsm(e.target.checked)} /> {t("기계어")}
           </label>
-          <button onClick={() => upload.current?.click()}>{t("소스 추가…")}</button>
+          {!phone && <button onClick={() => upload.current?.click()}>{t("소스 추가…")}</button>}
           <input
             ref={upload}
             type="file"
@@ -371,7 +388,7 @@ export function SourceView({
             }}
           />
           <span className="hint" data-testid="debug-status">
-            {running ? t("실행 중 — 중단점에서 멈춥니다") : paused ? t("멈춤: {reason}", { reason: pauseText(pause.reason) }) : ""}
+            {running ? (phone ? t("실행 중") : t("실행 중 — 중단점에서 멈춥니다")) : paused ? t("멈춤: {reason}", { reason: pauseText(pause.reason) }) : ""}
           </span>
         </div>
         <div className="source-code" ref={codeRef}>
@@ -432,7 +449,20 @@ export function SourceView({
           </div>
         )}
       </div>
-      <aside className="debug-side">
+      <aside className="debug-side" data-side={phone ? side : undefined}>
+        {phone && (
+          <div className="chips" role="group" aria-label={t("디버그 정보")}>
+            {([["vars", t("변수")], ["stack", t("호출 스택")], ["watch", t("감시식")], ["breaks", t("중단점")]] as const).map(([id, name]) => (
+              <button key={id} className={side === id ? "on" : ""} aria-pressed={side === id} onClick={() => setSide(id)}>{name}</button>
+            ))}
+          </div>
+        )}
+        {editError && paused && (
+          <p className="edit-error" data-testid="edit-error">
+            {editError}
+          </p>
+        )}
+        <section data-part="watch">
         <h4>{t("감시식")}</h4>
         <form
           className="watch-add"
@@ -472,7 +502,7 @@ export function SourceView({
                   </span>
                 ) : v ? (
                   <ul className="vars" data-watch={x}>
-                    <ValueTree v={v} path={`(${x})`} onEdit={edit} />
+                    <ValueTree v={v} path={`(${x})`} onEdit={edit} tap={phone} />
                   </ul>
                 ) : (
                   <span className="var-name">{x}</span>
@@ -534,6 +564,8 @@ export function SourceView({
             );
           })}
         </ul>
+        </section>
+        <section data-part="breaks">
         <h4>{t("중단점")}</h4>
         <ul className="bp-list" data-testid="breakpoints">
           {wanted.map((b) => {
@@ -561,11 +593,8 @@ export function SourceView({
           })}
         </ul>
         {wanted.length === 0 && <p className="hint">{t("줄 번호를 클릭하면 중단점이 생깁니다. 조건을 적으면 그 식이 참일 때만 멈춥니다.")}</p>}
-        {editError && paused && (
-          <p className="edit-error" data-testid="edit-error">
-            {editError}
-          </p>
-        )}
+        </section>
+        <section data-part="stack">
         <h4>{t("호출 스택")}</h4>
         {paused && skipped && frame > 0 && (
           <p className="hint" data-testid="frame-skipped">
@@ -609,19 +638,22 @@ export function SourceView({
             </li>
           ))}
         </ol>
+        </section>
+        <section data-part="vars">
         <h4>{t("지역 변수")}</h4>
         <ul className="vars" data-testid="locals">
           {(paused ? (debugState!.locals ?? []) : []).map((v, i) => (
-            <ValueTree key={i} v={v} path={v.name} onEdit={edit} />
+            <ValueTree key={i} v={v} path={v.name} onEdit={edit} tap={phone} />
           ))}
         </ul>
         <h4>{t("전역 변수 (이 파일)")}</h4>
         <ul className="vars" data-testid="globals">
           {(paused ? (debugState!.globals ?? []) : []).map((v, i) => (
-            <ValueTree key={i} v={v} path={v.name} onEdit={edit} />
+            <ValueTree key={i} v={v} path={v.name} onEdit={edit} tap={phone} />
           ))}
         </ul>
         {!paused && <p className="hint">{t("중단점을 걸고 실행하거나 일시정지 후 스텝하면 변수가 보입니다.")}</p>}
+        </section>
       </aside>
     </div>
   );

@@ -37,7 +37,8 @@ const SOLUTIONS: Record<string, { project?: string; elf?: string }> = {
   "blink-2hz": { elf: elf("lesson-blink-2hz") },
   "uart-command": {},
   "rtos-queue": {},
-  // On the PC screen only: no `finished` circuit.
+  // Without a `finished` circuit: the phone opens the start circuit, to be wired by hand.
+  "button-poll": { project: example("lesson-button-poll") },
   "scope-measure": { project: example("lesson-scope-mystery") },
   "debugger": { project: example("lesson-debug-average"), elf: elf("lesson-debug-average-fixed") },
 };

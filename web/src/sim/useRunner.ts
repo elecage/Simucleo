@@ -159,6 +159,8 @@ export interface Runner {
   /** Where each breakpoint landed (the line with code). */
   breakpoints: { file: number; line: number }[];
   setBreakpoints(list: BreakpointSpec[]): void;
+  /** Run past every breakpoint and watchpoint while on (grading); they stay as they are shown. */
+  holdBreaks(on: boolean): void;
   step(kind: "instruction" | "into" | "over" | "out"): void;
   /** Bumped whenever the debugger paused execution; with the reason. */
   pauseEvent: { n: number; reason: string };
@@ -276,6 +278,7 @@ export function useRunner(): Runner {
   if (cost.current.pending && cost.current.renderStart < 0) cost.current.renderStart = performance.now();
   const workerRatio = useRef(0);
   const asked = useRef({ speed: 1, cap: Infinity });
+  const breaks = useRef<{ held: boolean; list: BreakpointSpec[]; watch: { list: WatchpointSpec[]; frame: number } }>({ held: false, list: [], watch: { list: [], frame: 0 } });
   const runningRef = useRef(false);
   const frameRef = useRef<SimFrame | null>(null);
   frameRef.current = frame;
@@ -354,6 +357,7 @@ export function useRunner(): Runner {
           setDebugFiles(m.files);
           break;
         case "breakpoints":
+          if (breaks.current.held) break;
           setPlaced(m.placed.filter((p): p is { file: number; line: number } => p !== null));
           break;
         case "paused":
@@ -490,12 +494,25 @@ export function useRunner(): Runner {
       sdRestore: (part: string, bytes: ArrayBuffer) => send({ type: "sdRestore", part, bytes }, [bytes]),
       sdWipe: (part: string) => send({ type: "sdWipe", part }),
       rotate: (part: string, detents: number) => send({ type: "rotate", part, detents }),
-      setBreakpoints: (list: BreakpointSpec[]) => send({ type: "breakpoints", list }),
+      setBreakpoints: (list: BreakpointSpec[]) => {
+        breaks.current.list = list;
+        if (!breaks.current.held) send({ type: "breakpoints", list });
+      },
+      holdBreaks: (on: boolean) => {
+        const b = breaks.current;
+        if (b.held === on) return;
+        b.held = on;
+        send({ type: "breakpoints", list: on ? [] : b.list });
+        send({ type: "watchpoints", list: on ? [] : b.watch.list, frame: b.watch.frame });
+      },
       step: (kind: "instruction" | "into" | "over" | "out") => send({ type: "step", kind }),
       requestDebugState: (frame: number, globalsFile: number) => send({ type: "debugState", frame, globalsFile }),
       requestDisasm: (addr: number | null) => send({ type: "disassemble", addr }),
       requestWatch: (exprs: string[], frame: number) => send({ type: "evaluate", exprs, frame }),
-      setWatchpoints: (list: WatchpointSpec[], frame: number) => send({ type: "watchpoints", list, frame }),
+      setWatchpoints: (list: WatchpointSpec[], frame: number) => {
+        breaks.current.watch = { list, frame };
+        if (!breaks.current.held) send({ type: "watchpoints", list, frame });
+      },
       setSwv: (settings: SwvSettings | null) => send({ type: "swv", settings }),
       selectTask: (tcb: number | null) => send({ type: "selectTask", tcb }),
       setVariable: (target: string, value: string, frame: number) =>

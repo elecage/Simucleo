@@ -59,6 +59,12 @@ const RAIL = {
   "b-": t("브레드보드 아래쪽 − 줄"),
 };
 
+/** A breadboard hole as it is printed: `브레드보드 j11`, or its rail. */
+export function holeName(pin: string): string {
+  const rail = /^([tb])([pn])\d+$/.exec(pin);
+  return rail ? RAIL[`${rail[1]}${rail[2] === "p" ? "+" : "-"}` as keyof typeof RAIL] : `${t("브레드보드")} ${pin}`;
+}
+
 /** What each wire leads to, in words. `circuit`: without the wires asked for. */
 export function askLabels(asks: Ask[], circuit: Circuit): string[] {
   const nets = projectNets(circuit);

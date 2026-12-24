@@ -122,8 +122,8 @@ function editable(project, file) {
   return { template: "hal", main: `${project}/main.c` };
 }
 
-/** Try-its (by index) that need what only the PC screen has: other tabs, editing wires or code of several files. */
-const PC_ONLY = /(파형|레지스터|디버그|SWV|RTOS) 탭|와이어를|선을 지우고|상태 줄/;
+/** Try-its (by index) that need what only the PC screen has: other tabs, or editing code of several files. */
+const PC_ONLY = /(레지스터|SWV|RTOS) 탭|상태 줄/;
 const CODE = /코드 탭|코드에서/;
 const pcOnly = (entry) => (entry.ko?.tryIt ?? []).flatMap((s, i) => (PC_ONLY.test(s) || (CODE.test(s) && !entry.code) ? [i] : []));
 

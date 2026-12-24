@@ -46,6 +46,8 @@
 .mobile .bench-tools button { border-color: transparent; background: transparent; }
 .bench-tabs button { border-color: transparent; flex: none; background: transparent; }
 .tab-row button { padding: 5px 8px; }
+/* More tabs than fit: the last one fades out. */
+.tab-row { padding-right: 18px; scroll-padding: 0 18px; mask-image: linear-gradient(to left, transparent, #000 16px); }
 .bench-tabs button.on { color: var(--accent); border-bottom: 2px solid var(--accent); border-radius: 6px 6px 0 0; }
 @media (max-width: 380px) { .mobile .bench-tabs .fold { min-width: 32px; } .tab-row button { padding: 5px 6px; } }
 .bench-tabs .fold { min-width: 40px; padding: 0; }
@@ -214,3 +216,105 @@
 .mobile .overlay-box.confirm-box { display: flex; flex-direction: column; gap: 8px; width: min(360px, 100%); height: auto; min-height: 0; margin: 0; padding: 16px; font-size: 15px; }
 .confirm-box p { margin: 0 0 6px; line-height: 1.5; }
 .mobile .confirm-box button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+
+/* ---- free wiring */
+.bench.editing { grid-template-rows: auto minmax(0, 1fr) minmax(0, 50%); }
+.bench.tall { grid-template-rows: auto minmax(0, 1fr) minmax(0, 70%); }
+.canvas-wrap.operate .wire-end, .canvas-wrap.operate .wire-handle { pointer-events: none; }
+.bench .pin.from { fill: #16a34a88; stroke: #16a34a; stroke-width: 3; }
+.bench .pin.aimed { fill: #f59e0b66; stroke: #d97706; stroke-width: 3; }
+.bench .wire-preview { stroke-width: 3; }
+.wiring { display: flex; flex-direction: column; gap: 8px; font-size: 14.5px; }
+.wiring p { margin: 0; line-height: 1.45; }
+.wiring .dim { font-size: 13px; }
+.wiring .touch-hint { font-size: 13px; color: var(--muted); }
+.wiring-bar { display: flex; gap: 6px; }
+.wiring-bar > button { flex: none; }
+.wiring-bar .segmented { flex: 1; }
+.mobile .wiring-bar button { padding: 0 8px; }
+.mobile .wiring-bar button[aria-pressed=true]:not(.on) { background: var(--accent); color: #fff; }
+.wiring-said { color: #15803d; font-weight: 600; }
+.aimed, .picked { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--accent); border-radius: 10px; }
+.arrows { display: flex; gap: 6px; }
+.mobile .arrows button { flex: 1; min-height: 44px; font-size: 17px; }
+.wiring-do { display: flex; flex-wrap: wrap; gap: 6px; }
+.mobile .wiring-do button { flex: 1 1 auto; }
+.mobile .wiring-do button.primary { flex: 3; background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.mobile .wiring-do button.danger { color: #dc2626; border-color: currentColor; }
+.wires-here { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.mobile .wires-here .wire-row { border: 1px solid var(--border); border-radius: 10px; }
+.board-pins .pin-group { padding: 0 0 8px; }
+.wires-free { margin-top: 12px; }
+.mobile .picked .swatch { width: 38px; min-height: 38px; padding: 0; border-radius: 50%; }
+.part-list { display: flex; flex-direction: column; gap: 8px; }
+.mobile .part-list input { width: 100%; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); }
+.part-group { display: flex; flex-wrap: wrap; gap: 6px; }
+.part-group > span { flex: 0 0 100%; font-size: 12px; color: var(--muted); }
+
+/* ---- waveform: the plot first, one group of settings below */
+.bench-scope { overflow: auto; padding: 0 8px 8px; }
+.brief .chips { flex: none; }
+.waveform.brief { gap: 8px; }
+.waveform.brief > * { flex: none; order: 3; }
+.waveform.brief > .wave-controls:first-child { order: 0; gap: 6px; }
+.waveform.brief > .scope-body, .waveform.brief > .scope-note { order: 1; }
+.waveform.brief > .scope-measure { order: 2; overflow-x: auto; }
+.waveform.brief [data-group] { display: none; }
+.waveform.brief.show-trigger [data-group=trigger], .waveform.brief.show-decode [data-group=decode],
+.waveform.brief.show-math [data-group=math]:not(label), .waveform.brief.show-save .wave-controls > span[data-group=save] { display: flex; }
+.waveform.brief.show-math label[data-group=math], .waveform.brief.show-save button[data-group=save] { display: inline-block; }
+.brief .scope-body { grid-template-columns: 92px minmax(0, 1fr); }
+.brief .scope-svg { touch-action: pan-y; }
+.brief .wave-controls { font-size: 14px; gap: 8px; }
+.mobile .brief .wave-controls select { max-width: 150px; }
+.brief .timebase { font-size: 0; }
+.brief .wave-controls:first-child { flex-wrap: nowrap; }
+.brief .wave-controls:first-child select { max-width: 100px; }
+.brief .wave-controls:first-child > .timebase { order: 2; }
+.brief .wave-controls:first-child > .timebase ~ *, .brief .wave-controls:first-child > button.icon:nth-of-type(1) { order: 3; }
+.waveform.brief.show-math > .wave-controls:first-child, .waveform.brief.show-save > .wave-controls:first-child { flex-wrap: wrap; }
+.brief .wave-label { font-size: 12.5px; }
+.brief .wave-label { position: relative; }
+/* The corner of its row, with nothing drawn around it: the measured values run on below. */
+.mobile .brief .wave-label button { position: absolute; top: 0; right: 0; min-width: 34px; min-height: 30px; padding: 0 0 10px; font-size: 16px; line-height: 1; color: var(--muted); border-color: transparent; background: transparent; }
+.mobile .brief .wave-label select, .mobile .brief .wave-label input { min-height: 0; font-size: 12px; max-width: 88px; }
+.brief .scope-measure td, .brief .scope-measure th { white-space: nowrap; }
+
+/* ---- debugger: the code above, its values below */
+.bench-debug { overflow: hidden; padding: 0 8px 8px; }
+.source-view.brief { flex-direction: column; gap: 6px; }
+.brief .source-main { flex: 1 1 58%; min-height: 0; }
+.brief .source-bar { flex-wrap: nowrap; overflow-x: auto; flex: none; }
+.brief .source-bar > * { flex: none; }
+.mobile .brief .source-bar button { padding: 0 7px; font-size: 14px; }
+.brief .source-bar select { order: 2; max-width: 170px; }
+.brief .source-bar .asm-toggle { order: 3; }
+.brief .source-bar > .hint { order: -1; padding: 0; width: 46px; white-space: normal; color: var(--accent); font-weight: 600; font-size: 12px; }
+.brief .source-bar > .hint:empty { display: none; }
+.brief .source-code { font-size: 12.5px; line-height: 28px; -webkit-overflow-scrolling: touch; }
+.brief .src-line { min-width: max-content; }
+.brief .gutter { flex-basis: 48px; position: sticky; left: 0; background: var(--bg); z-index: 1; }
+.brief .src-line.here .gutter { background: inherit; }
+.brief .gutter.bp::before { top: 7px; left: 4px; width: 14px; height: 14px; }
+.brief .debug-side { flex: 1 1 42%; min-height: 0; font-size: 13.5px; }
+.brief .debug-side > .chips { position: sticky; top: 0; z-index: 1; padding-bottom: 4px; background: var(--panel); }
+.mobile .brief .debug-side > .chips button { min-height: 34px; }
+.debug-side[data-side] > section { display: none; }
+.debug-side[data-side=vars] > [data-part=vars], .debug-side[data-side=stack] > [data-part=stack],
+.debug-side[data-side=watch] > [data-part=watch], .debug-side[data-side=breaks] > [data-part=breaks] { display: block; }
+.brief .var-row { line-height: 30px; }
+.brief .var-value.editable { border-bottom: none; text-decoration: underline dotted; text-underline-offset: 3px; }
+.mobile .brief .var-edit { min-height: 30px; width: 110px; }
+.brief .frames li { min-height: 34px; display: flex; align-items: center; }
+.brief .watch-add { display: flex; gap: 6px; }
+.brief .watch-add input { flex: 1; min-width: 0; }
+.brief .asm-view { max-height: 40%; }
+@media (orientation: landscape) and (min-width: 500px) {
+  .bench.editing { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 46%); }
+  .bench.tall { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 60%); }
+}
+/* Narrow: the names and what they measure need the room. */
+.brief .wave-label .synth { display: none; }
+.mobile .wiring .segmented button { white-space: nowrap; padding: 0 6px; }
+/* A value of one digit still has room for a finger. */
+.brief .var-value.editable { display: inline-block; min-width: 44px; }

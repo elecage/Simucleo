@@ -10,6 +10,7 @@ import { codeNumbers, newNumber, numberAt, stepNumber } from "../src/code/number
 import type { Lesson } from "../src/lessons/types.ts";
 import type { Ask } from "../src/phone/wires.ts";
 import { enlargeable, operable, touchHints } from "../src/phone/operable.ts";
+import { nextPin, wireColor } from "../src/phone/pins.ts";
 
 const phone = { coarse: true, width: 412, height: 915 };
 const tablet = { coarse: true, width: 820, height: 1180 };
@@ -68,7 +69,9 @@ test("every lesson opens on a phone: right wires pass its checks, any missing or
   const m = await loadAppModel();
   for (const l of lessons.filter((x) => !x.pcOnly)) {
     if (!l.finished) {
-      assert.ok(l.code || (typeof l.start === "object" && "example" in l.start), `${l.id}: a finished circuit, or nothing to wire`);
+      // Nothing to wire, or the start circuit's wires are placed by hand.
+      const parts = typeof l.start === "object" && "project" in l.start ? l.start.project.parts.length : 0;
+      assert.ok(l.code || (typeof l.start === "object" && "example" in l.start) || parts > 1, `${l.id}: a finished circuit, or parts to wire by hand`);
       continue;
     }
     const circuit = finished(l);
@@ -110,6 +113,32 @@ test("a wrong pin draws a straight wire to the Arduino header; the right one kee
   assert.deepEqual(wire("PA8"), led.wire);
   assert.deepEqual([wire("PA5").a, wire("PA5").b].find((p) => p.part === led.board.part), { part: led.board.part, pin: "D13" });
   assert.deepEqual(wire("PA5").points, []);
+});
+
+// ------------------------------------------------------------- free wiring
+
+test("the arrows go to the next pin that way, over gaps and past pins on the same point", () => {
+  const pins = [
+    { part: "bb", pin: "a1", x: 0, y: 0 },
+    { part: "r", pin: "1", x: 0, y: 0 },
+    { part: "bb", pin: "a2", x: 1, y: 0 },
+    { part: "bb", pin: "b1", x: 0, y: 1 },
+    { part: "bb", pin: "f1", x: 0, y: 4 },
+    { part: "board", pin: "D7", x: 9, y: 3 },
+  ];
+  const step = (pin: string, x: number, y: number) => nextPin(pins, pins.find((p) => p.pin === pin)!, { x, y })?.pin;
+  assert.equal(step("a1", 1, 0), "a2");
+  assert.equal(step("1", 0, 1), "b1");
+  assert.equal(step("b1", 0, 1), "f1");
+  assert.equal(step("a2", 1, 0), "D7");
+  assert.equal(step("a1", 0, -1), undefined);
+  assert.equal(nextPin(pins, { part: "gone", pin: "1" }, { x: 1, y: 0 }), null);
+});
+
+test("a new wire is black to ground, red to a supply, and of the next colour otherwise", () => {
+  assert.equal(wireColor(["PA8", "GND"], 0, ["a", "b"]), "#212121");
+  assert.equal(wireColor(["3V3"], 0, ["a", "b"]), "#e53935");
+  assert.deepEqual([0, 1, 2].map((n) => wireColor(["PA8"], n, ["a", "b"])), ["a", "b", "a"]);
 });
 
 // --------------------------------------------------------- numbers in code

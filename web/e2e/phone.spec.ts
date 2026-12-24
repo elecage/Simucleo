@@ -164,7 +164,7 @@ test("the HC-05's chat is a tab; a share link opens after asking; the PC screen 
   await page.getByRole("dialog").getByRole("button", { name: "닫기" }).tap();
 
   await page.goto("/");
-  await page.getByRole("button", { name: "PC 화면" }).tap();
+  await page.getByRole("button", { name: "PC 화면", exact: true }).tap();
   await expect(page.locator(".toolbar")).toBeAttached();
   await page.goto("/"); // remembered
   await expect(page.locator(".toolbar")).toBeAttached();
@@ -201,7 +201,7 @@ test("the enlarged part stays put, a near miss works the control, and exact valu
 });
 
 test("what needs the PC screen says so; the bootloader's files can be sent; an unread B1 is left out", async ({ page }) => {
-  await open(page, "hal-pwm-led");
+  await open(page, "hal-swv-trace");
   await expect(page.getByTestId("tip")).toContainText("PC 화면에서");
   await open(page, "hal-blinky");
   await expect(page.getByRole("button", { name: /^B1/ })).toBeVisible();

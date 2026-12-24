@@ -14,6 +14,7 @@ import { countRender } from "../sim/renderCount";
 import { getPerf } from "../sim/perfStore";
 import type { CaptureAnalog, CaptureChannel, ScopeCapture, ScopeState, TriggerConfig } from "../sim/protocol";
 import { PART_BY_KIND } from "../parts";
+import { nucleoF401re, nucleoSignal } from "../parts/nucleo";
 import {
   DIVISIONS,
   TIMEBASE_NS,
@@ -92,6 +93,8 @@ const PIN_NAMES = [
   "PH0",
   "PH1",
 ];
+/** The Arduino name of a pin: PA5 → D13. */
+const ARDUINO_NAME = new Map(nucleoF401re.pins.filter((p) => /^[AD]\d+$/.test(p.id)).map((p) => [nucleoSignal(p.id)!, p.id]));
 const ROW = 34;
 const LANE = 22; // a decoder's annotation lane
 const AROW = 96; // an analog channel
@@ -209,6 +212,7 @@ export function Waveform({
   settings,
   settingsSeq = 0,
   onSettings,
+  phone,
 }: {
   runner: Runner;
   active?: boolean;
@@ -218,8 +222,11 @@ export function Waveform({
   settingsSeq?: number;
   /** Called with the settings as they change (to keep them in the project). */
   onSettings?: (s: ScopeSettings) => void;
+  /** The phone screen: the plot first, one group of settings at a time. `wired`: the pins offered first. */
+  phone?: { wired: string[] };
 }) {
   countRender("waveform");
+  const [group, setGroup] = useState<"trigger" | "decode" | "math" | "save" | null>(null);
   lastScopeDraw = performance.now();
   const [cfg, setCfg] = useState<ScopeSettings>(() => settings ?? defaultScope());
   const cfgRef = useRef(cfg);
@@ -660,8 +667,17 @@ export function Waveform({
   const specFrom = Math.max(r0, specWave?.from ?? r0);
   const specTo = Math.min(r1, specWave?.to ?? r1);
 
+  const digitalChoices = [...PIN_NAMES, ...linePins(parts)].filter((n) => !pins.includes(n));
+  const wired = digitalChoices.filter((n) => phone?.wired.includes(n));
+  const pinOption = (n: string) => (
+    <option key={n} value={n}>
+      {n}
+      {ARDUINO_NAME.has(n) && ` (${ARDUINO_NAME.get(n)})`}
+    </option>
+  );
+
   return (
-    <div className="waveform">
+    <div className={phone ? `waveform brief show-${group}` : "waveform"}>
       <div className="wave-controls">
         <label>
           {t("핀 추가")}{" "}
@@ -672,16 +688,22 @@ export function Waveform({
               const n = e.target.value;
               if (!n) return;
               setPins((p) => (p.includes(n) ? p : [...p, n]));
-              if (!sourceProbed) setSource(n);
+              // (On the phone what was just added is what is measured.)
+              if (!sourceProbed || phone) setSource(n);
             }}
           >
             <option value="">…</option>
-            {[...PIN_NAMES, ...linePins(parts)].filter((n) => !pins.includes(n)).map((n) => (
-              <option key={n}>{n}</option>
-            ))}
+            {wired.length > 0 ? (
+              <>
+                <optgroup label={t("선이 꽂힌 핀")}>{wired.map(pinOption)}</optgroup>
+                <optgroup label={t("다른 핀")}>{digitalChoices.filter((n) => !wired.includes(n)).map(pinOption)}</optgroup>
+              </>
+            ) : (
+              digitalChoices.map(pinOption)
+            )}
           </select>
         </label>
-        <label>
+        <label data-group="math">
           {t("아날로그 추가")}{" "}
           <select
             value=""
@@ -698,7 +720,9 @@ export function Waveform({
             ))}
           </select>
         </label>
-        <label>
+        {phone && <button className="icon" disabled={divIdx === 0} onClick={() => setDivIdx(divIdx - 1)} aria-label={t("시간 축 확대")}>＋</button>}
+        {phone && <button className="icon" disabled={divIdx === TIMEBASE_NS.length - 1} onClick={() => setDivIdx(divIdx + 1)} aria-label={t("시간 축 축소")}>−</button>}
+        <label className="timebase">
           {t("시간/눈금")}{" "}
           <select value={divIdx} onChange={(e) => setDivIdx(Number(e.target.value))} aria-label={t("시간/눈금")}>
             {TIMEBASE_NS.map((ns, i) => (
@@ -708,18 +732,26 @@ export function Waveform({
             ))}
           </select>
         </label>
-        <button disabled={!showCapture} onClick={() => capture && download(`simucleo-capture-${capture.seq}.csv`, captureCsv(capture), "text/csv")}>
+        <button data-group="save" disabled={!showCapture} onClick={() => capture && download(`simucleo-capture-${capture.seq}.csv`, captureCsv(capture), "text/csv")}>
           {t("CSV 내보내기")}
         </button>
         <button
+          data-group="save"
           disabled={!showCapture}
           onClick={() => capture && download(`simucleo-capture-${capture.seq}.vcd`, captureVcd(capture), "text/plain")}
         >
           {t("VCD 내보내기")}
         </button>
-        <span className="hint">{t("핀의 실제 레벨(입력 포함)과 네트 전압을 보여 줍니다.")}</span>
+        <span className="hint" data-group="save">{t("핀의 실제 레벨(입력 포함)과 네트 전압을 보여 줍니다.")}</span>
       </div>
-      <div className="wave-controls scope-controls">
+      {phone && (
+        <div className="chips" role="group" aria-label={t("파형 설정")}>
+          {([["trigger", t("트리거")], ["decode", t("디코더")], ["math", t("아날로그·수학")], ["save", t("저장")]] as const).map(([id, name]) => (
+            <button key={id} className={group === id ? "on" : ""} aria-pressed={group === id} onClick={() => setGroup(group === id ? null : id)}>{name}</button>
+          ))}
+        </div>
+      )}
+      <div className="wave-controls scope-controls" data-group="trigger">
         <b>{t("트리거")}</b>
         <label>
           {t("소스")}{" "}
@@ -861,7 +893,7 @@ export function Waveform({
               : STATE_TEXT[state]}
         </span>
       </div>
-      <div className="wave-controls scope-controls" data-testid="math-controls">
+      <div className="wave-controls scope-controls" data-testid="math-controls" data-group="math">
         <b>{t("수학")}</b>
         <button
           disabled={math.length >= MAX_MATH}
@@ -895,7 +927,7 @@ export function Waveform({
           onRemove={() => setMath((ms) => fixMathSources(ms.filter((q) => q.id !== m.id), channels))}
         />
       ))}
-      <div className="wave-controls scope-controls">
+      <div className="wave-controls scope-controls" data-group="decode">
         <b>{t("디코더")}</b>
         <label>
           {t("추가")}{" "}
@@ -928,7 +960,7 @@ export function Waveform({
         {decoders.length === 0 && <span className="hint">{t("UART·I2C·SPI·1-Wire·TM1637·WS2812·IR(NEC)을 파형 위에 풀어 보여 줍니다.")}</span>}
       </div>
       {decoders.map((d, di) => (
-        <div key={d.id} className="wave-controls scope-controls decoder-cfg" data-testid={`decoder-${di}`}>
+        <div key={d.id} className="wave-controls scope-controls decoder-cfg" data-group="decode" data-testid={`decoder-${di}`}>
           <b>{DECODER_NAMES[d.type]}</b>
           {PIN_ROLES[d.type].map((role, k) => (
             <label key={role}>
@@ -1013,7 +1045,7 @@ export function Waveform({
             <div className="wave-labels" style={{ paddingTop: TOP }}>
               {rows.map(({ name, ch, live: liveTrace }) => (
                 <div key={name} className="wave-label" data-probe={name} style={{ height: ROW }}>
-                  <b className={name === source ? "trig-src" : undefined}>{name}</b>
+                  <b className={name === source ? "trig-src" : undefined} {...(phone ? { role: "button", onClick: () => setSource(name), "aria-label": t("{name} 재기", { name }) } : {})}>{name}</b>
                   {synth.has(name) && (
                     <span className="synth" title={t("USART·I2C·SPI가 옮긴 바이트로 만든 파형 (GPIO는 비트 단위로 토글하지 않습니다)")}>
                       {t("합성")}
@@ -1670,6 +1702,8 @@ function rowText(ch: CaptureChannel | undefined, trace: Trace | undefined, v: Vi
 function Grid({ width, top, height, separators, view }: { width: number; top: number; height: number; separators: number[]; view: View }) {
   const h = height;
   const step = view.span / DIVISIONS;
+  /** Every label, or as many as fit. */
+  const every = Math.ceil((44 * DIVISIONS) / width);
   return (
     <g className="scope-grid">
       <rect x={0} y={top} width={width} height={h} />
@@ -1679,7 +1713,7 @@ function Grid({ width, top, height, separators, view }: { width: number; top: nu
         return (
           <g key={i}>
             <line x1={x} x2={x} y1={top} y2={top + h} />
-            {i < DIVISIONS && (
+            {i < DIVISIONS && i % every === 0 && (
               <text x={x + 2} y={top + h + 13}>
                 {fmtTime(Math.abs(t) < step / 1e6 ? 0 : t)}
               </text>

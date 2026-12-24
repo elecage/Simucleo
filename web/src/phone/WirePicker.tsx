@@ -40,10 +40,11 @@ export function WirePicker({ lesson, asks, picks, base, project, active, onActiv
   }, [active]);
   const left = asks.filter((a) => !picks[a.wire.id]).length;
   const groups: [string, PinChoice[]][] = [
+    // First where a lesson needs them: they would be the last to be scrolled to.
+    [t("모르포 핀 (바깥쪽 두 줄)"), choices.morpho],
     [t("전원"), choices.power],
     [t("디지털"), choices.digital],
     [t("아날로그"), choices.analog],
-    [t("모르포 핀 (바깥쪽 두 줄)"), choices.morpho],
   ];
   const pick = (ask: Ask, signal: string) => {
     const again = picks[ask.wire.id] === signal;

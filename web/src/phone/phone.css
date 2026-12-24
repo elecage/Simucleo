@@ -99,6 +99,7 @@
 .solo .lesson-step { padding: 4px 12px; }
 .solo summary { min-height: 36px; display: flex; align-items: center; }
 .solo .lesson-grade { bottom: 0; }
+.solo .lesson-grade b { font-size: 14px; }
 .solo .lesson-grade button.primary { min-width: 84px; }
 .solo .lesson-student { padding-bottom: 12px; }
 .solo .lesson-student button { margin: 0 0 6px; }
@@ -194,12 +195,15 @@
 
 /* The keyboard is up on a small screen: the text field and what it answers matter. */
 @media (max-height: 480px) {
-  .bench:has(.bench-body input:not([type=range]):focus) { grid-template: auto 0 minmax(0, 1fr) / minmax(0, 1fr); }
-  .bench:has(.bench-body input:not([type=range]):focus) :is(.bench-circuit, .tip) { display: none; }
-  .bench:has(.bench-body input:not([type=range]):focus) .bench-panel { grid-row: 3; grid-column: 1; }
+  .bench:has(.bench-panel input:not([type=range]):focus) { grid-template: auto 0 minmax(0, 1fr) / minmax(0, 1fr); }
+  .bench:has(.bench-panel input:not([type=range]):focus) :is(.bench-circuit, .tip) { display: none; }
+  .bench:has(.bench-panel input:not([type=range]):focus) .bench-panel { grid-row: 3; grid-column: 1; }
+  /* A number of the code: the code and the number are enough. */
+  .bench:has(.number-bar input:focus) .bench-tabs,
+  .phone-code:has(.number-bar input:focus) > :not(.code-editor, .number-bar) { display: none; }
 }
 @media (max-height: 260px) {
-  .bench:has(.bench-body input:not([type=range]):focus) :is(header, .bench-tabs) { display: none; }
+  .bench:has(.bench-panel input:not([type=range]):focus) :is(header, .bench-tabs) { display: none; }
 }
 
 @media (prefers-color-scheme: dark) {

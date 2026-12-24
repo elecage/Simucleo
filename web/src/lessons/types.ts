@@ -239,7 +239,7 @@ export interface Lesson {
    * opens it with the wires to the board left for the student to plug in.
    */
   finished?: string;
-  /** Needs a tool only the PC screen has (oscilloscope, debugger). */
+  /** Needs what only the PC screen can do (oscilloscope, debugger, mending the wiring of parts). */
   pcOnly?: boolean;
   firmware?: LessonFirmware;
   /**

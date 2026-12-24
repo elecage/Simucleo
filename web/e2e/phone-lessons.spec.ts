@@ -30,7 +30,7 @@ test("a lesson: its wires are plugged in, a wrong pin is explained, and it is gr
   await pin(page, "D8");
   await expect(result(page)).toContainText("맞지 않습니다");
   await expect(result(page).locator(".check-hint").first()).toBeVisible();
-  await wire(page, "저항 r1").tap();
+  await wire(page, "LED 5mm · A").tap();
   await pin(page, "D7");
   await expect(result(page)).toContainText("배선이 맞습니다");
   await fits(page);
@@ -43,10 +43,13 @@ test("a lesson: its wires are plugged in, a wrong pin is explained, and it is gr
   await tab(page, "실습");
   await expect(page.getByTestId("lesson-complete")).toBeVisible({ timeout: 20_000 });
 
+  await expect(page.getByTestId("grade-result")).toBeInViewport();
+  await expect(page.getByTestId("grade-result")).toContainText("실습 완료");
+
   await page.reload();
   await expect(page.getByTestId("lesson-complete")).toBeVisible();
   await tab(page, "선 꽂기");
-  await expect(wire(page, "저항 r1")).toContainText("D7");
+  await expect(wire(page, "LED 5mm · A")).toContainText("D7");
 
   // Over again: the wires are out, the first completion stays.
   await tab(page, "실습");
@@ -69,6 +72,35 @@ test("the results go to the teacher as a link, marked as done on a phone", async
   await expect(dialog).toContainText("10101 가나다");
   await expect(dialog.getByTestId("share-link")).toHaveValue(/#/);
   await fits(page);
+  // Opened on a phone, the link brings the lesson too.
+  const url = await dialog.getByTestId("share-link").inputValue();
+  await page.goto("about:blank");
+  await page.goto(url);
+  const receive = page.getByRole("dialog").last();
+  await expect(receive).not.toContainText("이 브라우저에 없는 실습");
+  await receive.getByRole("button", { name: "열기" }).first().tap();
+  await expect(panel).toBeVisible();
+  // It has been done here: what happens to the received circuit is not this student's result.
+  await expect(page.getByTestId("guest")).toBeVisible();
+  await expect(page.getByTestId("lesson-complete")).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "처음부터 다시 하기" })).toHaveCount(0);
+  await panel.getByRole("button", { name: "채점", exact: true }).tap();
+  await expect(page.getByTestId("lesson-complete")).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("button", { name: "내 실습 열기" }).tap();
+  await expect(page.getByTestId("guest")).toHaveCount(0);
+  await expect(page.getByTestId("lesson-complete")).toBeVisible();
+  const attempts = await page.evaluate(
+    () =>
+      new Promise((done) => {
+        const open = indexedDB.open("simucleo");
+        open.onsuccess = () => {
+          const store = open.result.objectStoreNames[0];
+          const get = open.result.transaction(store).objectStore(store).get("lessons:progress");
+          get.onsuccess = () => done(get.result["uart-command"].attempts);
+        };
+      }),
+  );
+  expect(attempts).toBe(1);
 });
 
 test("a number in the code is changed without the keyboard, built, graded, and still there after a reload", async ({ page }) => {
@@ -106,6 +138,30 @@ test("a number in the code is changed without the keyboard, built, graded, and s
   await expect(status(page)).toContainText("×");
   await tab(page, "코드");
   await expect(editor).toContainText("HAL_Delay(250)");
+});
+
+test("the first build started while typing shows its errors; the number field stays above the keyboard", async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.goto("/#lesson=blink-2hz");
+  await tab(page, "코드");
+  await expect(page.getByTestId("code-editor")).toContainText("HAL_Init");
+  await page.getByRole("button", { name: "⌨ 편집" }).tap();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type("int extra");
+  await page.getByRole("button", { name: "▶ 빌드" }).tap();
+  await page.getByRole("button", { name: "받고 빌드" }).tap();
+  await expect(page.getByTestId("build-status")).toContainText("빌드하지 못했습니다", { timeout: 180_000 });
+  await expect(page.getByTestId("problems").getByRole("button").first()).toBeInViewport();
+
+  await page.getByRole("button", { name: "HAL_Delay 500" }).tap();
+  await page.getByLabel("새 값").tap();
+  await page.setViewportSize({ width: 375, height: 377 });
+  await expect(page.getByLabel("새 값")).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 667, height: 212 });
+  await expect(page.getByLabel("새 값")).toBeInViewport({ ratio: 1 });
+  await page.getByLabel("새 값").press("Enter");
+  await expect(page.getByRole("button", { name: "▶ 빌드" })).toBeVisible();
 });
 
 test("typing: the keyboard only after 편집, a row of symbols, and errors by line", async ({ page }) => {

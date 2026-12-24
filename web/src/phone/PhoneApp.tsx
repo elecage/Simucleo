@@ -7,16 +7,17 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import { Canvas } from "../editor/Canvas";
 import { defaultProject, pinKey, toCircuit, type PinRef, type PlacedPart, type Project } from "../editor/model";
 import { projectNets } from "../editor/nets";
-import { download, fromBase64, parse, serialize, type Loaded } from "../editor/project";
+import { download, fromBase64, idbGet, parse, serialize, type Loaded } from "../editor/project";
 import { PROP_LABEL, propApplies, PropField } from "../editor/PropField";
 import { CODE_ELF, lessonStarter, type CodeProject } from "../code/project";
 import { t } from "../i18n";
 import { LangSelect } from "../i18n/LangSelect";
 import { LESSONS } from "../lessons";
 import { LessonPanel } from "../lessons/LessonPanel";
-import { lessonFingerprint, type ResultsFile } from "../lessons/progress";
+import { lessonFingerprint, PROGRESS_KEY, type Progress, type ResultsFile } from "../lessons/progress";
 import type { Lesson } from "../lessons/types";
 import { PART_BY_KIND } from "../parts";
+import { nucleoSignal } from "../parts/nucleo";
 import { PITCH, type VisualState } from "../parts/types";
 import { PwaStatus, startPwa, UpdateBanner } from "../PwaUi";
 import { ExampleGallery } from "../run/ExampleGallery";
@@ -80,6 +81,8 @@ interface Opened {
   saveAs?: string;
   /** Wires, code or part values were changed: worth keeping. */
   edited: boolean;
+  /** Another's circuit of a lesson that has been worked on here: nothing of it is kept. */
+  guest: boolean;
   /** Opened with kept work. */
   restored: boolean;
 }
@@ -92,6 +95,7 @@ interface OpenOptions {
   /** Firmware built from the project's code. */
   elf?: Uint8Array;
   saveAs?: string;
+  guest?: boolean;
   restored?: boolean;
 }
 
@@ -131,7 +135,7 @@ export function PhoneApp() {
   }, [keep]);
 
   const open = useCallback(
-    async (l: Loaded, title: string, { ex, lesson, asks = [], picks = {}, elf, saveAs, restored = false }: OpenOptions = {}) => {
+    async (l: Loaded, title: string, { ex, lesson, asks = [], picks = {}, elf, saveAs, guest = false, restored = false }: OpenOptions = {}) => {
       const mine = ++gen.current;
       keep();
       // The last program goes out now: it must not run on this circuit while its own is on the way.
@@ -154,6 +158,7 @@ export function PhoneApp() {
         unbuilt: !elf && !l.firmware,
         saveAs,
         edited: false,
+        guest,
         restored,
       });
       if (elf) {
@@ -215,7 +220,7 @@ export function PhoneApp() {
   );
 
   const openLesson = useCallback(
-    async (lesson: Lesson) => {
+    async (lesson: Lesson, received?: Loaded) => {
       const mine = ++gen.current;
       keep();
       try {
@@ -237,6 +242,29 @@ export function PhoneApp() {
         const saveAs = `lesson:${lesson.id}`;
         const work = await loadWork(saveAs);
         if (mine !== gen.current) return;
+        if (received) {
+          // From a link: its parts, wires and code, if it is this circuit. What is kept on this phone stays.
+          const { parts, wires, code } = received.project;
+          if (parts.length !== l.project.parts.length || !l.project.parts.every((p) => parts.some((q) => q.id === p.id && q.kind === p.kind))) {
+            return void open({ ...received, notes: [...received.notes, t("이 회로는 폰의 실습 회로와 달라 회로만 열었습니다. 실습은 목록에서 고르세요.")] }, received.name ?? lesson.title);
+          }
+          const done = (await idbGet<Progress>(PROGRESS_KEY))?.[lesson.id];
+          if (mine !== gen.current) return;
+          const guest = !!work || !!done?.completedAt || !!done?.attempts;
+          const linked = Object.fromEntries(
+            asks.flatMap(({ wire, board }) => {
+              const w = wires.find((x) => x.id === wire.id);
+              const end = w && [w.a, w.b].find((p) => p.part === board.part);
+              const signal = end && nucleoSignal(end.pin);
+              return signal ? [[wire.id, signal]] : [];
+            }),
+          );
+          return void open(
+            { ...l, project: { ...l.project, parts, code: code ?? l.project.code }, firmware: received.firmware ?? (code ? undefined : l.firmware) },
+            lesson.title,
+            { lesson, asks, picks: linked, saveAs: guest ? undefined : saveAs, guest },
+          );
+        }
         const ex = fw && fw !== "upload" ? examples.find((e) => e.file === fw.example) : undefined;
         const opts = { ex: ex && { ...ex, ko: undefined, en: undefined }, lesson, asks, saveAs };
         // Kept for the lesson as it was then: a changed one starts afresh.
@@ -387,6 +415,7 @@ export function PhoneApp() {
           setProject={(f, edit) => setOpened((o) => (o?.id === opened.id ? { ...o, project: f(o.project), edited: o.edited || !!edit } : o))}
           setPicks={(f) => setOpened((o) => (o?.id === opened.id ? { ...o, picks: f(o.picks), edited: true } : o))}
           onAgain={again}
+          onOwn={() => opened.lesson && void openLesson(opened.lesson)}
           onBack={back}
         />
       )}
@@ -395,12 +424,14 @@ export function PhoneApp() {
         <ReceiveDialog
           incoming={incoming}
           current={{ name: "", parts: 0, wires: 0, dirty: false }}
-          lessonTitle={null}
+          lessonTitle={(incoming.received?.lesson && lessonById(incoming.received.lesson)?.title) || null}
           onOpen={() => {
             const r = incoming.received;
             clearHash();
             setIncoming(null);
-            if (r) void open(r.loaded, r.loaded.name ?? t("프로젝트"));
+            const lesson = r?.lesson && lessonById(r.lesson);
+            if (r && lesson) void openLesson(lesson, r.loaded);
+            else if (r) void open(r.loaded, r.loaded.name ?? t("프로젝트"));
           }}
           onCancel={() => {
             clearHash();
@@ -455,11 +486,13 @@ interface BenchProps {
   setPicks: (f: (p: Picks) => Picks) => void;
   /** Drop the kept work and open it as it was at first. */
   onAgain: () => Promise<void>;
+  /** From a received circuit of a lesson to the student's own. */
+  onOwn: () => void;
   onBack: () => void;
 }
 
 /** An open circuit: the whole of it on top, what to operate below (beside it when held sideways). */
-function Bench({ runner, opened, project, examples, error, setProject, setPicks, onAgain, onBack }: BenchProps) {
+function Bench({ runner, opened, project, examples, error, setProject, setPicks, onAgain, onOwn, onBack }: BenchProps) {
   const { tryIt, lesson, asks, picks } = opened;
   const [tab, setTab] = useState<Tab>(lesson ? "lesson" : opened.unbuilt && opened.code ? "code" : "operate");
   /** Loaded when first looked at, then kept: a build and the cursor survive another tab. */
@@ -648,6 +681,11 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
             <button className="icon" onClick={() => setSaid(true)} aria-label={t("닫기")}>×</button>
           </p>
         )}
+        {opened.guest && !folded && (
+          <p className="bench-restored" data-testid="guest">
+            {t("받은 회로입니다. 고치거나 채점해도 내 기록에 남지 않습니다.")} <button onClick={onOwn}>{t("내 실습 열기")}</button>
+          </p>
+        )}
         {lesson && (
           // Kept while another tab is open: a grading run goes on, and the wiring is judged all the time.
           <div className="bench-lesson" hidden={folded || tab !== "lesson"}>
@@ -665,6 +703,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
               onSendToTeacher={(result, l) => setToTeacher({ result, lesson: l })}
               solo={{
                 lesson,
+                guest: opened.guest,
                 intro: asks.length > 0 && (
                   <p className="lesson-phone" data-testid="lesson-phone">
                     {t("폰에서는 부품이 모두 꽂혀 있습니다. 설명에서 부품을 놓고 잇는 부분은 읽고, 보드로 가는 선만 꽂으세요.")}{" "}

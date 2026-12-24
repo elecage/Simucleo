@@ -40,17 +40,17 @@ const context = (c: Circuit): WiringContext => ({
 /** The lesson's checks that a circuit alone decides (the warnings come from the running simulator). */
 const wiringChecks = (l: Lesson) => l.steps.flatMap((s) => s.checks).filter((c): c is WiringCheck => isWiring(c) && c.type !== "noWarnings");
 
-export function failingChecks(l: Lesson, c: Circuit): { check: WiringCheck; hint?: string }[] {
+export function failingChecks(l: Lesson, c: Circuit): { index: number; check: WiringCheck; hint?: string }[] {
   const ctx = context(c);
-  return wiringChecks(l).flatMap((check) => {
+  return wiringChecks(l).flatMap((check, index) => {
     const r = evaluateWiring(check, ctx);
-    return r.pass ? [] : [{ check, hint: check.hint ?? r.hint }];
+    return r.pass ? [] : [{ index, check, hint: check.hint ?? r.hint }];
   });
 }
 export const checkCount = (l: Lesson) => wiringChecks(l).length;
 
 export const lessonAsks = (l: Lesson, finished: Circuit): Ask[] =>
-  findAsks(finished, { signalOf: nucleoSignal, failing: (c) => failingChecks(l, c).length });
+  findAsks(finished, { signalOf: nucleoSignal, failing: (c) => failingChecks(l, c).map((f) => f.index) });
 
 const RAIL = {
   "t+": t("브레드보드 위쪽 + 줄"),
@@ -62,13 +62,13 @@ const RAIL = {
 /** What each wire leads to, in words. `circuit`: without the wires asked for. */
 export function askLabels(asks: Ask[], circuit: Circuit): string[] {
   const nets = projectNets(circuit);
-  /** By its colour where that tells it from the others (LEDs), else by its id. */
+  /** By its colour where that tells it from the others (LEDs), else numbered. */
   const part = (id: string) => {
     const { kind, props } = circuit.parts.find((p) => p.id === id)!;
     const same = circuit.parts.filter((p) => p.kind === kind);
     if (same.length < 2) return nameOf(kind);
     const color = COLOR_NAME[String(props.color)];
-    return color && same.filter((p) => p.props.color === props.color).length === 1 ? `${nameOf(kind)} ${color}` : `${nameOf(kind)} ${id}`;
+    return color && same.filter((p) => p.props.color === props.color).length === 1 ? `${nameOf(kind)} ${color}` : `${nameOf(kind)} ${same.map((p) => p.id).sort((a, b) => a.localeCompare(b, "en", { numeric: true })).indexOf(id) + 1}`;
   };
   return asks.map((ask) => {
     const x = target(ask, circuit, nets);
@@ -80,6 +80,6 @@ export function askLabels(asks: Ask[], circuit: Circuit): string[] {
     const p = x.pins[0];
     if (!p) return t("브레드보드");
     const pin = `${part(p.part)} · ${p.pin}`;
-    return x.through ? t("{pin} (저항 {id} 쪽)", { pin, id: x.through }) : pin;
+    return x.through ? t("{pin} (저항 쪽)", { pin }) : pin;
   });
 }

@@ -125,6 +125,8 @@ export function PhoneCode({ host, view, doc, text, files, active, onFile, comp, 
                 // Asked again next time.
               }
               setAsking(false);
+              // Out of the full-screen editor: the download and the errors are shown below it.
+              if (typing) type(false);
               onBuild();
             }}
           >
@@ -213,6 +215,9 @@ function NumberBar({ value, name, note, onChange, onClose }: { value: string; na
           if (v !== null) onChange(v);
         }}
         onBlur={() => setDraft(null)}
+        // "Done" on the keyboard: it goes away, and the build button is back.
+        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+        enterKeyHint="done"
       />
       <button className="icon" onClick={() => (setDraft(null), onChange(stepNumber(value, 1)))} aria-label={t("늘리기")}>+</button>
       <button className="icon" onClick={onClose} aria-label={t("숫자 고치기 닫기")}>×</button>

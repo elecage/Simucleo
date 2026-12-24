@@ -22,13 +22,13 @@ export type Picks = Record<string, string>;
 export interface WiresDeps {
   /** Signal of a pin of the board (`D13` → `PA5`). */
   signalOf(pin: string): string | undefined;
-  /** How many of the lesson's wiring checks fail for a circuit. */
-  failing(c: Circuit): number;
+  /** Which of the lesson's wiring checks fail for a circuit, by number. */
+  failing(c: Circuit): number[];
 }
 
 const BOARD = "nucleo-f401re";
 
-/** The wires to ask for: the board's, where the lesson's checks notice one missing. */
+/** The wires to ask for, in the order the lesson checks them: the board's, where a check notices one missing. */
 export function findAsks(finished: Circuit, { signalOf, failing }: WiresDeps): Ask[] {
   const board = finished.parts.find((p) => p.kind === BOARD)?.id;
   const all: Ask[] = finished.wires.flatMap((wire) => {
@@ -36,8 +36,12 @@ export function findAsks(finished: Circuit, { signalOf, failing }: WiresDeps): A
     const signal = b && signalOf(b.pin);
     return b && to && signal && to.part !== board ? [{ wire, board: b, signal, to }] : [];
   });
-  const base = failing(finished);
-  const checked = all.filter((a) => failing({ ...finished, wires: finished.wires.filter((w) => w !== a.wire) }) > base);
+  const base = new Set(failing(finished));
+  const checked = all
+    .map((a) => ({ a, by: failing({ ...finished, wires: finished.wires.filter((w) => w !== a.wire) }).filter((i) => !base.has(i)) }))
+    .filter((x) => x.by.length)
+    .sort((x, y) => x.by[0] - y.by[0])
+    .map((x) => x.a);
   // A lesson that judges only what the circuit does: any of them.
   return checked.length ? checked : all;
 }

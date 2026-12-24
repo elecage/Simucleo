@@ -60,7 +60,13 @@ interface Props {
    * The phone screen: this lesson alone, without the list. The screen has
    * loaded its circuit already; `onStart` puts it back to the beginning.
    */
-  solo?: { lesson: Lesson; /** Said before the steps. */ intro: ReactNode };
+  solo?: {
+    lesson: Lesson;
+    /** Said before the steps. */
+    intro: ReactNode;
+    /** Someone else's circuit, from a link: graded for show, the student's own results stay as they are. */
+    guest?: boolean;
+  };
   /** "내 레슨" (M24). */
   myLessons?: Lesson[];
   /** "내 레슨" have been read (a lesson open before a reload may be one of them). */
@@ -131,7 +137,7 @@ export function LessonPanel({
       // "내 레슨" may still be loading: an id not found just shows the list.
       if (!solo && a && a !== PREVIEW_ID) setActiveId(a);
       // On the phone opening a lesson starts it, or goes on with it.
-      if (solo) setProgress((all) => (all[solo.lesson.id] ? all : { ...all, [solo.lesson.id]: fresh(solo.lesson) }));
+      if (solo) setProgress((all) => (all[solo.lesson.id] && !solo.guest ? all : { ...all, [solo.lesson.id]: fresh(solo.lesson) }));
       setLoaded(true);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -177,8 +183,8 @@ export function LessonPanel({
     if (progress !== rawProgress) setProgress((p) => p);
   }, [progress, rawProgress, setProgress]);
   useEffect(() => {
-    if (loaded) void idbSet(PROGRESS_KEY, progress);
-  }, [progress, loaded]);
+    if (loaded && !solo?.guest) void idbSet(PROGRESS_KEY, progress);
+  }, [progress, loaded, solo?.guest]);
   const lesson = all.find((e) => e.lesson.id === activeId)?.lesson ?? null;
   const mine = lesson ? progress[lesson.id] : undefined;
   // The open lesson, for share links (M30); none once the panel closes.
@@ -754,6 +760,12 @@ export function LessonPanel({
                 <button className="primary" onClick={grade} title={t("펌웨어를 리셋하고 정해진 시간 동안 실행해 동작을 검사합니다")}>
                   {t("채점")}
                 </button>{" "}
+                {solo && mine?.gradedAt && (
+                  // The steps scroll behind this row: the outcome is said here too.
+                  <b data-testid="grade-result" role="status">
+                    {complete ? t("🎉 실습 완료!") : t("❌ {n}개가 아직 통과하지 못했습니다", { n: allChecks.filter((k) => !passed(k)).length })}
+                  </b>
+                )}{" "}
                 <span className="dim">
                   {t("{s} s 동안 실행합니다", { s: (gradeMs(lesson) / 1000).toFixed(1) })}
                   {mine?.gradedAt ? t(" · 마지막 채점 {time}", { time: fmtTime(mine.gradedAt) }) : ""}
@@ -771,8 +783,8 @@ export function LessonPanel({
               </div>
             )}
           </div>
-          {studentRow}
-          {solo && (
+          {!solo?.guest && studentRow}
+          {solo && !solo.guest && (
             <div className="lesson-actions">
               <button onClick={() => void start(lesson)}>{t("처음부터 다시 하기")}</button>
             </div>

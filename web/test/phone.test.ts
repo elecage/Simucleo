@@ -78,6 +78,8 @@ test("every lesson opens on a phone: right wires pass its checks, any missing or
     const base = m.without(circuit, asks);
     assert.equal(base.wires.length, circuit.wires.length - asks.length);
 
+    if (l.id === "seven-segment") assert.deepEqual(asks.map((a) => a.signal), ["PB12", "PB13", "PB14", "PB15"], "in the lesson's order");
+
     // Each wire is told from the others by its name.
     const labels: string[] = m.askLabels(asks, base);
     assert.equal(new Set(labels).size, labels.length, `${l.id}: ${labels.join(" | ")}`);

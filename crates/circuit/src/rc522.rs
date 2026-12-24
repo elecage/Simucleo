@@ -690,8 +690,8 @@ impl Card {
                 self.mem[o + 3] |= d[3];
             }
             3 => {
-                for i in 0..4 {
-                    self.mem[o + i] |= d[i];
+                for (m, bits) in self.mem[o..o + 4].iter_mut().zip(d) {
+                    *m |= bits;
                 }
             }
             _ => self.mem[o..o + 4].copy_from_slice(d),

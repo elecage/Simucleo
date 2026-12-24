@@ -553,8 +553,8 @@ impl Stm32f401Bus {
     /// Freeze or resume timers whose RCC enable bit changed.
     fn update_timer_gates(&mut self) {
         let now = self.now;
-        for i in 0..self.timers.len() {
-            let gated = !self.rcc.clock_enabled(timer_enr(i), TIMERS[i].enable_bit);
+        for (i, t) in TIMERS.iter().enumerate() {
+            let gated = !self.rcc.clock_enabled(timer_enr(i), t.enable_bit);
             if self.timers[i].gated != gated {
                 // Bring the counter to now under the old state; while gated
                 // `sync` only moves the reference, so it resumes in phase.

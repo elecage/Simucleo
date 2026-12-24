@@ -6,7 +6,8 @@
 #                         HAL MSP, SystemClock_Config and the newlib stubs of
 #                         hal-common (always linked, as objects: an archive
 #                         member is never pulled in to override a weak symbol)
-#   build/lib/libhal.a    every HAL module the examples use, and font5x7
+#   build/lib/libhal.a    every HAL module the examples use, font5x7 and the
+#                         kit drivers (kit.h) of the app-* examples
 #   build/lib/lib*.a      newlib-nano (libc_nano, libm, libnosys) and libgcc
 #                         for thumb/v7e-m+fp/hard, without debug sections
 #   build/lib/crt*.o      crti/crtbegin/crtend/crtn (_init, _fini)
@@ -39,7 +40,8 @@ CFLAGS  := $(ARCH) -DUSE_HAL_DRIVER -DSTM32F401xE -Og -Wall -fdata-sections -ffu
 
 HAL_MODULES := stm32f4xx_hal $(addprefix stm32f4xx_hal_,cortex rcc rcc_ex gpio pwr pwr_ex flash flash_ex \
                uart dma dma_ex exti tim tim_ex adc adc_ex i2c i2c_ex spi)
-HAL_OBJS := $(addprefix $(BUILD)/hal/,$(addsuffix .o,$(HAL_MODULES))) $(BUILD)/hal/font5x7.o
+HAL_OBJS := $(addprefix $(BUILD)/hal/,$(addsuffix .o,$(HAL_MODULES))) $(BUILD)/hal/font5x7.o \
+            $(patsubst $(COMMON)/Src/%.c,$(BUILD)/hal/%.o,$(wildcard $(COMMON)/Src/kit_*.c))
 COMMON_OBJS := $(addprefix $(BUILD)/lib/obj/,startup_stm32f401xe.o system_stm32f4xx.o stm32f4xx_it.o \
                stm32f4xx_hal_msp.o clock_config.o syscalls.o)
 SYSLIBS := $(addprefix $(BUILD)/lib/,libc_nano.a libm.a libnosys.a libgcc.a)
@@ -51,6 +53,8 @@ all: $(BUILD)/lib/libhal.a $(COMMON_OBJS) $(SYSLIBS) $(CRT) $(BUILD)/lib/STM32F4
 $(BUILD)/hal/stm32f4xx_%.o: $(VENDOR)/stm32f4xx_hal_driver/Src/stm32f4xx_%.c | $(BUILD)/hal
 	$(CC) $(CFLAGS) -g0 -c $< -o $@
 $(BUILD)/hal/font5x7.o: $(COMMON)/Src/font5x7.c | $(BUILD)/hal
+	$(CC) $(CFLAGS) -g -c $< -o $@
+$(BUILD)/hal/kit_%.o: $(COMMON)/Src/kit_%.c $(COMMON)/Inc/kit.h | $(BUILD)/hal
 	$(CC) $(CFLAGS) -g -c $< -o $@
 $(BUILD)/lib/libhal.a: $(HAL_OBJS) | $(BUILD)/lib
 	rm -f $@

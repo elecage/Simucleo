@@ -38,9 +38,11 @@ const sample = (page: Page) =>
   });
 
 /**
- * The time between LD2 toggles over `simMs` of simulated time, in ms (the
- * median of the intervals). A frame in which LD2 toggled shows it half
- * bright: only clearly on (> 0.8) or off (< 0.2) counts.
+ * The time between LD2 toggles over `simMs` of simulated time, in ms: the
+ * mean from the first seen to the last. Each is seen up to a frame late, and
+ * on a slow machine a frame is a good part of one interval. A frame in which
+ * LD2 toggled shows it half bright: only clearly on (> 0.8) or off (< 0.2)
+ * counts.
  */
 async function ld2Period(page: Page, simMs: number): Promise<number> {
   const start = await sample(page);
@@ -57,8 +59,7 @@ async function ld2Period(page: Page, simMs: number): Promise<number> {
     await page.waitForTimeout(10);
   }
   expect(edges.length).toBeGreaterThanOrEqual(3);
-  const gaps = edges.slice(1).map((t, i) => (t - edges[i]) * 1000).sort((a, b) => a - b);
-  return gaps[Math.floor(gaps.length / 2)];
+  return ((edges[edges.length - 1] - edges[0]) * 1000) / (edges.length - 1);
 }
 
 async function openCodeTab(page: Page) {

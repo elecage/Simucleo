@@ -8,6 +8,7 @@ import { encodeQr, qrPath, QR_MAX_BYTES } from "./qr";
 import type { Strip } from "./elf";
 import type { Lesson } from "../lessons/types";
 import type { Reply } from "./reply";
+import type { Course } from "./course";
 import type { Task } from "./task";
 import { t } from "../i18n";
 
@@ -33,6 +34,8 @@ interface Props {
   made?: Lesson;
   /** A teacher's answer: likewise. */
   reply?: Reply;
+  /** Lessons and tasks in an order: likewise. */
+  course?: Course;
   /** `result` is of a task: it is what the link is for. */
   ofTask?: boolean;
   /** Not for a task: a project file does not hold it. */
@@ -48,7 +51,7 @@ function anyScreen(href: string): string {
 }
 const num = (n: number) => n.toLocaleString("ko-KR");
 
-export function ShareDialog({ project, name, firmware, lesson, result, mode = "share", task, made, reply, ofTask, onSaveFile, onClose }: Props) {
+export function ShareDialog({ project, name, firmware, lesson, result, mode = "share", task, made, reply, course, ofTask, onSaveFile, onClose }: Props) {
   const uploaded = !!firmware && !firmware.example && !!firmware.bytes;
   const [withFirmware, setWithFirmware] = useState(true);
   const [stripDebug, setStripDebug] = useState(true);
@@ -74,6 +77,7 @@ export function ShareDialog({ project, name, firmware, lesson, result, mode = "s
       task,
       made,
       reply,
+      course,
     }).then(
       (enc) => {
         if (!live) return;
@@ -85,7 +89,9 @@ export function ShareDialog({ project, name, firmware, lesson, result, mode = "s
     return () => {
       live = false;
     };
-  }, [project, name, firmware, uploaded, withFirmware, strip, lesson, withLesson, result, withResult, task, made, reply]);
+  }, [project, name, firmware, uploaded, withFirmware, strip, lesson, withLesson, result, withResult, task, made, reply, course]);
+  /** The link is for that alone; the project is of no matter. */
+  const alone = !!made || !!reply || !!course;
 
   const url = built?.url ?? "";
   const tooLong = url.length > MAX_LINK_CHARS;
@@ -102,7 +108,7 @@ export function ShareDialog({ project, name, firmware, lesson, result, mode = "s
   };
   const parts = project.parts.length;
   const wires = project.wires.length;
-  const title = made ? t("📖 레슨 보내기") : reply ? t("💬 답장 보내기") : task ? t("📝 과제 보내기") : mode === "teacher" ? t("📤 선생님께 보내기") : t("🔗 링크·QR로 공유");
+  const title = course ? t("🎒 수업 묶음 보내기") : made ? t("📖 레슨 보내기") : reply ? t("💬 답장 보내기") : task ? t("📝 과제 보내기") : mode === "teacher" ? t("📤 선생님께 보내기") : t("🔗 링크·QR로 공유");
 
   return (
     <div className="overlay" role="dialog" aria-label={mode === "teacher" ? t("선생님께 보내기") : t("공유")} onClick={(e) => e.target === e.currentTarget && onClose()}>
@@ -116,17 +122,19 @@ export function ShareDialog({ project, name, firmware, lesson, result, mode = "s
         <div className="share-body">
           <div className="share-main">
             {task && <p className="hint">{t("학생이 링크를 열거나 QR을 찍으면 과제가 열립니다. 학생이 ‘선생님께 보내기’로 돌려준 링크를 열면 결과가 모입니다.")}</p>}
-            {made && <p className="hint">{t("받은 사람이 링크를 열거나 QR을 찍으면 ‘내 레슨’에 담겨 단계대로 할 수 있습니다. 레슨을 고치면 다시 보내야 합니다.")}</p>}
+            {made && <p className="hint">{t("받은 사람이 링크를 열거나 QR을 찍으면 ‘내 레슨’에 담기고, 단계별로 따라 할 수 있습니다. 레슨을 고치면 다시 보내야 합니다.")}</p>}
+            {course && <p className="hint">{t("받은 사람이 링크를 열면 폰 화면의 ‘내 것’에 담기고, 목차를 보며 차례대로 할 수 있습니다. 묶음을 고치면 다시 보내야 합니다.")}</p>}
             {reply && <p className="hint">{t("이 링크를 {name}에게 보내세요. 과제를 하던 폰에서 열면 그 과제의 맨 위에 답장이 나옵니다.", { name: reply.student || t("학생") })}</p>}
-            {!made && !reply && <p className="hint">
+            {!alone && <p className="hint">
               {t("링크를 연 사람의 브라우저에서 이 회로가 그대로 열립니다. 내용은 주소의")} <code>#</code>{" "}
               {t("뒤에 들어 있어 어느 서버로도 전송되지 않지만, 링크가 있는 사람은 누구나 볼 수 있습니다.")}
             </p>}
             <ul className="share-summary" data-testid="share-summary">
+              {course && <li>{t("수업 묶음:")} <b>{course.title}</b> · {t("{n}개", { n: course.items.length })}</li>}
               {made && <li>{t("레슨:")} <b>{made.title}</b> · {t("{n}단계", { n: made.steps.length })}</li>}
               {reply && <li className="share-text">“{reply.text}”</li>}
               {task && <li>{t("과제:")} <b>{task.title}</b> · {t("확인할 것 {n}개", { n: task.goals.length + task.wiring.length })}</li>}
-              {!made && !reply && <><li>
+              {!alone && <><li>
                 {t("프로젝트")} <b>{name || t("(이름 없음)")}</b> · {t("부품 {parts}개 · 와이어 {wires}개", { parts, wires })}
               </li>
               <li>
@@ -221,7 +229,7 @@ export function ShareDialog({ project, name, firmware, lesson, result, mode = "s
             )}
             {onSaveFile && (
               <div className="share-row">
-                <button onClick={onSaveFile} title={t("프로젝트 파일(.simucleo.json)로 저장해 메일·드라이브로 보냅니다")}>
+                <button onClick={onSaveFile} title={course ? t("받은 사람은 ‘파일 열기’로 엽니다") : t("프로젝트 파일(.simucleo.json)로 저장해 메일·드라이브로 보냅니다")}>
                   {t("💾 파일로 저장")}
                 </button>
               </div>

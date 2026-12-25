@@ -65,7 +65,7 @@ export function wiringCheck(c: CubeConfig, wired: WiredPins): WiringIssue[] {
     if (!parts.length) continue;
     const s = c.pins[pin]?.signal;
     if (!s) {
-      out.push({ pin, message: t("{pin}에 {parts}이(가) 이어져 있는데 {pin}은(는) 설정되지 않았습니다(리셋 상태: 아날로그 입력).", { pin, parts: what(parts) }) });
+      out.push({ pin, message: t("{pin}에 {parts|이/가} 이어져 있는데 {pin|은/는} 설정되지 않았습니다(리셋 상태: 아날로그 입력).", { pin, parts: what(parts) }) });
       continue;
     }
     for (const p of parts) {
@@ -74,18 +74,18 @@ export function wiringCheck(c: CubeConfig, wired: WiredPins): WiringIssue[] {
       const output = s === "GPIO_Output" || /^TIM\d+_CH\d$/.test(s);
       const input = s === "GPIO_Input" || /^GPXTI\d+$/.test(s);
       const analog = /^ADC1_IN\d+$/.test(s) || s === "GPIO_Analog";
-      if (role === "output" && !output) out.push({ pin, message: t("{pin}의 {part}을(를) 켜려면 GPIO_Output(또는 TIM PWM)이어야 하는데 {signal}입니다.", { pin, part: what([p]), signal: s }) });
+      if (role === "output" && !output) out.push({ pin, message: t("{pin}의 {part|을/를} 켜려면 GPIO_Output(또는 TIM PWM)이어야 하는데 {signal}입니다.", { pin, part: what([p]), signal: s }) });
       else if (role === "pwm" && !/^TIM\d+_CH\d$/.test(s) && s !== "GPIO_Output") out.push({ pin, message: t("{pin}의 {part}에는 PWM 펄스가 필요한데 {signal}입니다(TIMx_CHy로 바꾸세요).", { pin, part: what([p]), signal: s }) });
-      else if (role === "input" && !input) out.push({ pin, message: t("{pin}의 {part}을(를) 읽으려면 GPIO_Input 또는 GPXTI{n}(인터럽트)여야 하는데 {signal}입니다.", { pin, part: what([p]), n: pin.slice(2), signal: s }) });
+      else if (role === "input" && !input) out.push({ pin, message: t("{pin}의 {part|을/를} 읽으려면 GPIO_Input 또는 GPXTI{n}(인터럽트)여야 하는데 {signal}입니다.", { pin, part: what([p]), n: pin.slice(2), signal: s }) });
       else if (role === "analog" && !/^ADC1_IN\d+$/.test(s))
         out.push({
           pin,
           message:
             adcChannel(pin) === null
-              ? t("{pin}의 {part}은(는) 아날로그 값인데 {pin}에는 ADC 입력이 없습니다. A0–A5 같은 ADC 핀으로 옮기세요.", { pin, part: what([p]) })
-              : t("{pin}의 {part}을(를) 읽으려면 ADC1_IN{ch}이어야 하는데 {signal}입니다.", { pin, part: what([p]), ch: String(adcChannel(pin)), signal: s }),
+              ? t("{pin}의 {part|은/는} 아날로그 값인데 {pin}에는 ADC 입력이 없습니다. A0–A5 같은 ADC 핀으로 옮기세요.", { pin, part: what([p]) })
+              : t("{pin}의 {part|을/를} 읽으려면 ADC1_IN{ch}이어야 하는데 {signal}입니다.", { pin, part: what([p]), ch: String(adcChannel(pin)), signal: s }),
         });
-      else if (analog && role !== "analog") out.push({ pin, message: t("{pin}은(는) 아날로그인데 {part}이(가) 이어져 있습니다.", { pin, part: what([p]) }) });
+      else if (analog && role !== "analog") out.push({ pin, message: t("{pin|은/는} 아날로그인데 {part|이/가} 이어져 있습니다.", { pin, part: what([p]) }) });
     }
   }
   return out;

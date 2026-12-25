@@ -146,9 +146,9 @@ export const RUN: Record<string, string> = {
   "자동": "Auto",
   "끄기": "Off",
   "켜기": "On",
-  "화면 그리기 때문에 실시간을 못 따라가면 저절로 켠다": "Turns on by itself when drawing keeps the simulation from keeping up with real time",
-  "항상 모든 프레임을 그린다": "Always draws every frame",
-  "항상 가볍게 그린다": "Always draws lightly",
+  "화면을 그리느라 실시간을 못 따라가면 저절로 켭니다": "Turns on by itself when drawing keeps the simulation from keeping up with real time",
+  "항상 모든 프레임을 그립니다": "Always draws every frame",
+  "항상 가볍게 그립니다": "Always draws lightly",
   "⚡ 성능 모드 켜짐": "⚡ Performance mode on",
   "⚡ 성능 모드": "⚡ Performance mode",
   "⚡ 성능": "⚡ Performance",
@@ -158,7 +158,7 @@ export const RUN: Record<string, string> = {
   "성능 모드": "Performance mode",
   "성능 모드 닫기": "Close performance mode",
   "성능 모드 설정": "Performance mode setting",
-  "{hint}. 켜면 화면을 덜 자주 그리고(초당 30 → 15 → 10 → 5번), 화면 밖 부품과 빛 번짐 효과는 그리지 않고, 파형은 초당 10번까지만 다시 그린다. 시뮬레이션 결과(펌웨어 동작, 채점, 파형 캡처)는 똑같다.":
+  "{hint}. 켜면 화면을 덜 자주 그리고(초당 30 → 15 → 10 → 5번), 화면 밖 부품과 빛 번짐 효과는 그리지 않고, 파형은 초당 10번까지만 다시 그립니다. 시뮬레이션 결과(펌웨어 동작, 채점, 파형 캡처)는 똑같습니다.":
     "{hint}. When on, the screen is drawn less often (30 → 15 → 10 → 5 times a second), parts off screen and glow effects are not drawn, and the waveform is redrawn at most 10 times a second. The simulation results (firmware behavior, grading, waveform captures) are the same.",
   "켜짐 (자동)": "On (auto)",
   "켜짐": "On",
@@ -172,11 +172,11 @@ export const RUN: Record<string, string> = {
   "충분": "Enough",
   "성능 모드 권장": "Performance mode recommended",
   "느림": "Slow",
-  "이 기기는 예제를 실시간으로 넉넉히 돌린다.": "This device runs the examples in real time with room to spare.",
-  "실시간은 되지만 여유가 적다. 성능 모드를 켜거나 자동으로 둔다.": "Real time is reached, but with little headroom. Turn performance mode on or leave it on auto.",
-  "화면 없이도 실시간을 못 따라간다. 시간은 느리게 가지만 결과는 같다.": "It cannot keep up with real time even without drawing. Time runs slower, but the results are the same.",
+  "이 기기는 예제를 실시간으로 넉넉히 돌립니다.": "This device runs the examples in real time with room to spare.",
+  "실시간으로 돌지만 여유가 적습니다. 성능 모드를 켜거나 자동으로 두세요.": "Real time is reached, but with little headroom. Turn performance mode on or leave it on auto.",
+  "화면 없이도 실시간을 못 따라갑니다. 시간은 느리게 가지만 결과는 같습니다.": "It cannot keep up with real time even without drawing. Time runs slower, but the results are the same.",
   "이 기기에서 잘 돌아갈까?": "Will it run well on this device?",
-  "예제 {n}개를 화면 없이 몇 초씩 최대 속도로 돌려 본다(약 10초). 실행 중이던 시뮬레이션은 그동안 멈춘다.":
+  "예제 {n}개를 화면 없이 몇 초씩 최대 속도로 돌려 봅니다(약 10초). 실행 중이던 시뮬레이션은 그동안 멈춥니다.":
     "Runs {n} {n#example/examples} for a few seconds each at full speed without drawing (about 10 s). A running simulation pauses meanwhile.",
   "점검 중… ({done}/{total})": "Checking… ({done}/{total})",
   "기기 점검": "Check device",

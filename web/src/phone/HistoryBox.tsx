@@ -33,6 +33,9 @@ function when(at: number): string {
   return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString()} ${time}`;
 }
 
+/** (One that came with a backup says when it was changed, not when it came.) */
+const changed = (s: State) => (typeof s.left === "string" && s.work.at) || s.at;
+
 export function HistoryBox({ id, project, onPick, onClose }: Props) {
   const [states, setStates] = useState<(State & { project: Project })[] | null>(null);
   const [asking, setAsking] = useState<State | null>(null);
@@ -63,14 +66,14 @@ export function HistoryBox({ id, project, onPick, onClose }: Props) {
           {states?.map((s) => (
             <li key={s.at}>
               <button onClick={() => setAsking(s)}>
-                <b>{when(s.at)}</b> {about(s.project)} {s.left && <em>{t("돌아가기 직전")}</em>}
+                <b>{when(changed(s))}</b> {about(s.project)} {s.left && <em>{s.left === "backup" ? t("백업에서") : s.left === "before" ? t("되살리기 전") : t("돌아가기 직전")}</em>}
               </button>
             </li>
           ))}
         </ul>
         <button onClick={onClose}>{t("닫기")}</button>
       </div>
-      {asking && <ConfirmBox question={t("{when}의 회로와 코드로 돌아갈까요?", { when: when(asking.at) })} yes={t("돌아가기")} onYes={() => onPick(asking)} onNo={() => setAsking(null)} />}
+      {asking && <ConfirmBox question={t("{when}의 회로와 코드로 돌아갈까요?", { when: when(changed(asking)) })} yes={t("돌아가기")} onYes={() => onPick(asking)} onNo={() => setAsking(null)} />}
     </div>
   );
 }

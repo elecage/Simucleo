@@ -130,7 +130,7 @@ export function Challenges({ runner, project, devices, done, onDone, onProps, on
     <div className="goals" data-testid="goals">
       {head}
       {!only && <p>
-        {t("코드를 고쳐 목표를 이루고, 시뮬레이터에게 확인받으세요.")} <b>{reached}/{list.length}</b>
+        {t("코드를 고쳐 목표를 달성하고, 시뮬레이터로 확인하세요.")} <b>{reached}/{list.length}</b>
       </p>}
       {list.map((c, i) => {
         const [on, ok] = [open === c.id, done.includes(c.id)];

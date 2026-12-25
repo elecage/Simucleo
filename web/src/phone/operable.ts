@@ -32,7 +32,7 @@ export function operable(parts: PlacedPart[], defs: Record<string, Pick<PartDef,
 export function touchHints(def: Pick<PartDef, "controls">): string[] {
   const hints = Object.values(def.controls ?? {}).map((c) => {
     const all = c.hint.split(/(?<=\.) /);
-    const some = all.filter((s) => !/휠|wheel|부품이 옮겨|moves the part/i.test(s)); // i18n-ok: a word looked for
+    const some = all.filter((s) => !/휠|wheel|부품이 옮겨|끌면 옮겨|moves the part|to move it/i.test(s)); // i18n-ok: a word looked for
     return (some.length ? some : all).join(" ");
   });
   return [...new Set(hints)];

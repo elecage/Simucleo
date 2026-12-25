@@ -59,14 +59,15 @@ export async function changedElsewhere(id: string, known: Known): Promise<boolea
 export interface State {
   at: number;
   work: Work;
-  left?: boolean;
+  /** Not a build: left for an earlier state, or the other one when a backup was put back ("before": what was here). */
+  left?: true | "backup" | "before";
 }
 const STATES = 12;
 const statesKey = (id: string) => `phone-states:${id}`;
 /** The last is the newest. */
 export const loadStates = async (id: string): Promise<State[]> => (await idbGet<State[]>(statesKey(id))) ?? [];
 export const dropStates = (id: string) => idbDelete(statesKey(id));
-export const addState = (id: string, work: Work, left?: boolean) =>
+export const addState = (id: string, work: Work, left?: State["left"]) =>
   idbUpdate<State[]>(statesKey(id), (old = []) => {
     const last = old[old.length - 1];
     if (last && last.work.project === work.project) return undefined;

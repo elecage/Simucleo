@@ -81,6 +81,8 @@ interface Props {
   onEdit?: (lesson: Lesson | null) => void;
   /** Open the teacher's results view. */
   onTeacher?: () => void;
+  /** "백업·옮기기". */
+  onBackup?: () => void;
   /** The editor's lesson, run on the current project ("미리 보기"). */
   preview?: { lesson: Lesson; seq: number } | null;
   /** Wiring checks that failed at the last grading, for the schematic. */
@@ -119,6 +121,7 @@ export function LessonPanel({
   onRemoveMine,
   onEdit,
   onTeacher,
+  onBackup,
   preview,
   onMarks,
   onSendToTeacher,
@@ -618,6 +621,7 @@ export function LessonPanel({
             )}
             <div className="lesson-actions">
               {onEdit && <button onClick={() => onEdit(null)}>{t("✏️ 레슨 편집기")}</button>}{" "}
+              {onBackup && <button onClick={onBackup}>{t("🧳 백업·옮기기")}</button>}{" "}
               <label className="file-btn small" title={t("레슨 JSON 파일을 내 레슨에 추가합니다")}>
                 {t("레슨 파일 불러오기")}
                 <input

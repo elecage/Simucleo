@@ -13,7 +13,7 @@ export const LESSONS: Record<string, string> = {
     "{name} never lit up. Check the wiring, the LED's direction and the pin the firmware uses.",
   "{name|이/가} 충분히 밝아지지 않았습니다 (최대 {max}, 목표 {above} 초과). 저항값이 너무 큰가요?":
     "{name} did not get bright enough (max {max}, target above {above}). Is the resistor value too large?",
-  "{name|이/가} 꺼지지 않았습니다 (최소 {min}). 계속 켜져 있으면 깜빡이지 않는 것입니다.":
+  "{name|이/가} 꺼지지 않았습니다 (최소 {min}). 계속 켜져 있으면 깜빡임으로 치지 않습니다.":
     "{name} never turned off (min {min}). If it stays on, it is not blinking.",
   "{n}번 출력": "printed {n} times",
   "콘솔(USART2)에 아무것도 출력되지 않았습니다.": "Nothing was printed to the console (USART2).",

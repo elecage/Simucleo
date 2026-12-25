@@ -61,6 +61,15 @@
 .tip b { flex: none; color: var(--accent); font-size: 13px; }
 .tip span { flex: 1; }
 .tip em { font-style: normal; font-size: 12px; padding: 1px 6px; border-radius: 8px; background: color-mix(in srgb, var(--muted) 25%, transparent); }
+.tilt-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.mobile .tilt-row button { flex: 1 1 auto; min-height: 44px; }
+.mobile .tilt-row button.on { border-color: var(--accent); color: var(--accent); }
+.mobile .tilt-stop { position: absolute; left: 8px; top: 8px; min-height: 40px; border-color: var(--accent); color: var(--accent); background: var(--panel); }
+.bench-circuit:has(.schematic-wrap) .tilt-stop { top: 56px; }
+.mobile .course-newer { flex-basis: 100%; display: flex; align-items: center; gap: 8px; }
+.mobile .course-newer small { flex: 1; color: var(--muted); }
+.mobile .course-newer button { min-height: 40px; }
+.tilt p { margin: 6px 0 0; font-size: 13px; line-height: 1.4; color: var(--muted); }
 .ranges { font-size: 13px; }
 .ranges summary { min-height: 32px; display: flex; align-items: center; color: var(--muted); }
 .ranges summary::before { content: "▸"; margin-right: 6px; }
@@ -595,6 +604,34 @@ li[data-pass=true] { color: #15803d; }
 .answer { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
 .answer p { margin: 0; overflow-wrap: anywhere; }
 .mobile .answer > button { align-self: flex-start; }
+
+/* classes and courses */
+.class-box { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; padding: 10px; border: 1px solid var(--border); border-radius: 12px; font-size: 14.5px; }
+.class-box p { margin: 0; line-height: 1.6; overflow-wrap: anywhere; }
+.class-head, .class-other { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.class-head label { flex: 1; min-width: 0; }
+.class-other { justify-content: space-between; min-height: 44px; }
+.class-box select, .course-add select { font: inherit; font-size: 16px; min-height: 44px; max-width: 100%; padding: 0 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text); }
+.class-box summary { min-height: 40px; display: flex; align-items: center; gap: 8px; }
+.class-box summary::before, .more-fields > summary::before { content: "▸"; color: var(--muted); }
+.class-box details[open] > summary::before, .more-fields[open] > summary::before { content: "▾"; }
+.class-table { overflow-x: auto; }
+.class-table table { border-collapse: collapse; font-size: 13.5px; }
+.class-table th, .class-table td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: center; white-space: nowrap; }
+.class-table thead th { vertical-align: bottom; max-width: 96px; white-space: normal; font-weight: 600; }
+.class-table th:first-child { position: sticky; left: 0; background: var(--panel); text-align: left; }
+.class-table td[data-done=true] { color: #15803d; font-weight: 700; }
+.class-table td[data-done=none] { color: #b45309; }
+.course-items { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.mobile .course-items .gallery-card { width: 100%; flex-direction: row; align-items: center; gap: 12px; }
+.course-items .gallery-card > span:last-child { display: flex; flex-direction: column; text-align: left; min-width: 0; }
+.course-add { display: flex; flex-direction: column; gap: 6px; }
+.mine-new button { word-break: keep-all; }
+.mobile .course-add button { text-align: left; min-height: 44px; }
+.course-add select { width: 100%; }
+.more-fields { font-size: 14px; }
+.more-fields > summary { min-height: 40px; display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.more-fields label { display: flex; flex-direction: column; gap: 2px; margin: 6px 0; color: var(--muted); }
 
 /* Held sideways, a goal being made has the room to itself. */
 @media (max-height: 480px) {

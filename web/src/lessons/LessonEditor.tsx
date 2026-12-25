@@ -9,6 +9,7 @@ import { t } from "../i18n";
 import { PARTS, PART_BY_KIND } from "../parts";
 import type { Example } from "../run/RunControls";
 import { ON } from "./behaviour";
+import { MoreFields, Theory } from "./MoreFields";
 import { checksFromWiring, POWER } from "./fromWiring";
 import { LESSONS } from "./index";
 import { normalizeLesson } from "./mine";
@@ -536,6 +537,8 @@ export function LessonEditor({ draft, onChange, examples, project, wiring, stamp
               </div>
             </fieldset>
 
+            <MoreFields key={draft.id} lesson={draft} onChange={(x) => onChange({ ...draft, ...x })} />
+
             <ol className="editor-steps">
               {draft.steps.map((s, i) => (
                 <li key={i} className="editor-step" data-step={i}>
@@ -561,6 +564,7 @@ export function LessonEditor({ draft, onChange, examples, project, wiring, stamp
                     <span>{t("설명 (간단한 Markdown: **굵게**, `코드`, - 목록, 빈 줄로 문단)")}</span>
                     <textarea rows={3} value={textOf(s.text)} onChange={(e) => setStep(i, { ...s, text: e.target.value })} aria-label={t("단계 {n} 설명", { n: i + 1 })} />
                   </label>
+                  <Theory key={`theory-${draft.id}`} step={s} onChange={(x) => setStep(i, { ...s, ...x })} />
                   <ul className="editor-checks">
                     {s.checks.map((c, j) => (
                       <CheckForm

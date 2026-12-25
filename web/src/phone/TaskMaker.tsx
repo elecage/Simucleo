@@ -114,7 +114,7 @@ export function TaskMaker({ id, title, project, devices, done, onSend, onTry, on
             <fieldset>
               <legend>{t("학생이 받는 코드")}</legend>
               {radio("code", false, t("없음"), t("학생이 회로에 맞는 시작 코드를 만들어 고칩니다."))}
-              {radio("code", true, t("지금 이 코드"), t("목표를 이미 이룬 코드라면 답을 주는 셈입니다."))}
+              {radio("code", true, t("지금 이 코드"), t("목표를 이미 달성한 코드라면 답을 주는 셈입니다."))}
             </fieldset>
           )}
           <fieldset>

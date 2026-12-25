@@ -93,7 +93,7 @@ export function parseIoc(text: string): IocResult {
   const fw = get("ProjectManager.FirmwarePackage");
   const pack = PACKS.find((x) => fw && x.firmwarePackage === fw);
   c.drivers = pack?.id ?? DEFAULT_PACK.id;
-  if (fw && !pack) warnings.push(t("펌웨어 패키지 '{fw}'은(는) 들어 있지 않아 {pack}을(를) 씁니다.", { fw, pack: DEFAULT_PACK.label }));
+  if (fw && !pack) warnings.push(t("펌웨어 패키지 '{fw}'은(는) 들어 있지 않아 {pack|을/를} 씁니다.", { fw, pack: DEFAULT_PACK.label }));
 
   // Shared signals (SH.S_TIM2_CH1_ETR.0=TIM2_CH1,PWM Generation1 CH1).
   const shared = new Map<string, string>();
@@ -128,7 +128,7 @@ export function parseIoc(text: string): IocResult {
       const mode = shared.get(get(`${name}.Signal`)!) ?? "";
       const timName = st[1] as TimName;
       if (!(TIMS as readonly string[]).includes(timName)) {
-        warnings.push(t("{pin}: {tim}은(는) 지원하지 않는 타이머입니다.", { pin, tim: st[1] }));
+        warnings.push(t("{pin}: {tim|은/는} 지원하지 않는 타이머입니다.", { pin, tim: st[1] }));
         continue;
       }
       if (!/PWM Generation/.test(mode)) {
@@ -169,7 +169,7 @@ export function parseIoc(text: string): IocResult {
     const peri = /^([A-Z]+\d*)_/.exec(signal)?.[1];
     const known = /^(GPIO_|GPXTI|ADC1_IN|USART[126]_|I2C[123]_|SPI[123]_|TIM(1|2|3|4|5|9|10|11)_CH|SYS_|RCC_OSC)/.test(signal);
     if (!known) {
-      warnings.push(t("{pin}: 신호 {signal}은(는) 지원하지 않아 건너뜁니다.", { pin, signal }));
+      warnings.push(t("{pin}: 신호 {signal|은/는} 지원하지 않아 건너뜁니다.", { pin, signal }));
       if (peri) ipSeen.add(peri);
       continue;
     }
@@ -336,7 +336,7 @@ export function parseIoc(text: string): IocResult {
     }
     c.nvic[irq] = { enabled: en === "true", preempt: Number(pre) || 0, sub: Number(sub) || 0 };
   }
-  if (get("NVIC.PriorityGroup") && get("NVIC.PriorityGroup") !== "NVIC_PRIORITYGROUP_4") warnings.push(t("NVIC 우선순위 그룹 {group}은(는) 그룹 4로 읽습니다.", { group: String(get("NVIC.PriorityGroup")) }));
+  if (get("NVIC.PriorityGroup") && get("NVIC.PriorityGroup") !== "NVIC_PRIORITYGROUP_4") warnings.push(t("NVIC 우선순위 그룹 {group|은/는} 그룹 4로 읽습니다.", { group: String(get("NVIC.PriorityGroup")) }));
   if (c.nvic.SysTick && c.nvic.SysTick.preempt === 15 && c.nvic.SysTick.sub === 0) delete c.nvic.SysTick;
 
   // Keys of peripherals the tool does not know (DMA, RTC, FREERTOS, …).

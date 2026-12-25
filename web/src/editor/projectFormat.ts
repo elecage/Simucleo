@@ -66,7 +66,7 @@ function migrate(file: Record<string, unknown>, notes: string[]): Record<string,
     // Version 0: a bare `{ parts, wires }` as kept by early builds.
     v = 1;
   }
-  if (v > VERSION) notes.push(t("파일 버전 {version}은 이 시뮬레이터보다 새것입니다. 일부 내용이 빠질 수 있습니다.", { version: String(file.version) }));
+  if (v > VERSION) notes.push(t("더 새로운 시뮬레이터에서 만든 파일입니다(버전 {version}). 일부 내용이 빠질 수 있습니다.", { version: String(file.version) }));
   return { ...file, version: VERSION };
 }
 

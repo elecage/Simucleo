@@ -178,7 +178,7 @@ test("lesson editor: checks from the current wiring, saved to 내 레슨, starte
   await expect(ed.getByTestId("editor-errors")).toContainText("기본 실습의 id");
   await ed.getByLabel("레슨 id").fill("my-blink");
   await ed.getByLabel("레슨 제목").fill("내 LED 실습");
-  await ed.getByLabel("목표").fill("D13에 저항과 LED를 달고 1초 주기로 깜빡입니다.");
+  await ed.getByLabel("목표", { exact: true }).fill("D13에 저항과 LED를 달고 1초 주기로 깜빡입니다.");
   await ed.getByLabel("시작 회로").selectOption("project");
   await expect(ed).toContainText("부품 3개 · 와이어 3개");
   await ed.getByLabel("펌웨어").selectOption("hal-blinky.elf");

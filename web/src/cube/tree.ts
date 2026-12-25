@@ -313,7 +313,7 @@ export function importCubeProject(files: ImportedFile[], decode: (b: Uint8Array)
   const warnings: string[] = [];
   const iocs = files.filter((f) => f.path.toLowerCase().endsWith(".ioc") && !SKIP.test(f.path)).sort((a, b) => a.path.split("/").length - b.path.split("/").length);
   if (!iocs.length) throw new Error(t("이 폴더(zip)에 .ioc 파일이 없습니다. CubeMX/CubeIDE 프로젝트의 폴더를 고르세요."));
-  if (iocs.length > 1) warnings.push(t(".ioc가 {n}개 있어 {path}을(를) 씁니다.", { n: iocs.length, path: iocs[0].path }));
+  if (iocs.length > 1) warnings.push(t(".ioc가 {n}개 있어 {path|을/를} 씁니다.", { n: iocs.length, path: iocs[0].path }));
   const ioc = iocs[0];
   const root = ioc.path.includes("/") ? ioc.path.slice(0, ioc.path.lastIndexOf("/") + 1) : "";
   const iocText = decode(ioc.data) ?? "";

@@ -121,7 +121,7 @@ export default function ConfigPanel({ code, start, onApply, onClose, wired, note
   const loadIoc = async (f: File) => {
     const r = parseIoc(await f.text());
     setCfg({ ...r.config, drivers: r.config.drivers || DEFAULT_PACK.id });
-    setNotes([t("{name}을(를) 불러왔습니다.", { name: f.name }), ...r.warnings]);
+    setNotes([t("{name|을/를} 불러왔습니다.", { name: f.name }), ...r.warnings]);
     setTab("pins");
   };
 

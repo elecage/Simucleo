@@ -94,7 +94,7 @@ export function WirePicker({ lesson, asks, picks, base, project, active, onActiv
         <p className="wires-result" data-testid="wires-result">{t("남은 선 {n}개", { n: left })}</p>
       ) : !judged ? (
         <p className="wires-result" data-testid="wires-result">
-          {t("다 꽂았습니다. 맞는지는 채점으로 확인합니다.")} <button onClick={onDone}>{t("실습으로")}</button>
+          {t("다 꽂았습니다. 맞게 꽂았는지는 채점해서 확인하세요.")} <button onClick={onDone}>{t("실습으로")}</button>
         </p>
       ) : failing.length === 0 ? (
         <p className="wires-result ok" data-testid="wires-result">

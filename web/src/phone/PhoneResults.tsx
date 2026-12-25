@@ -8,6 +8,7 @@ import { decodeShare, findFragments } from "../share/link";
 import { sent } from "../share/replies";
 import { about, type Reply } from "../share/reply";
 import { Back } from "./back";
+import { ClassBox } from "./ClassBox";
 import { ConfirmButton } from "./ConfirmButton";
 import { handOver } from "./handOver";
 import { addResults, dropResults, handedIn, loadResults, ofStudent, type Handed, type Kept } from "./results";
@@ -89,6 +90,7 @@ export function PhoneResults({ onOpen, onReply, onClose }: Props) {
           {all?.length === 0 && (
             <p className="touch-hint">{t("학생이 ‘선생님께 보내기’로 보낸 링크를 이 폰에서 열면 여기에 모입니다. 링크가 든 글을 아래에 붙여 넣어도 됩니다. 결과는 이 폰에만 있습니다.")}</p>
           )}
+          {all !== null && lessons.length === 0 && <ClassBox merged={merged} />}
           {lessons.length > 1 && (
             <div className="chips ideas" role="group" aria-label={t("과제와 실습")}>
               {lessons.map((l) => <button key={l.id} className={l === lesson ? "on" : ""} aria-pressed={l === lesson} onClick={() => setPicked(l.id)}>{l.title}</button>)}
@@ -99,6 +101,7 @@ export function PhoneResults({ onOpen, onReply, onClose }: Props) {
               <p className="results-sum" data-testid="results-sum">
                 <b>{lesson.title}</b> {t("{n}명 중 {k}명이 모두 했습니다.", { n: rows.length, k: finished })}{shaky > 0 && ` ${t("통과한 뒤 고친 학생이 {k}명입니다.", { k: shaky })}`}
               </p>
+              <ClassBox merged={merged} lesson={lesson} />
               {rows.map((r) => {
                 const e = merged.entries[entryKey(r.student, lesson.id)];
                 const cell = lessonCell(e);

@@ -44,7 +44,17 @@ async function tapWire(page: Page, id: string, over = ".bench-circuit svg") {
   await page.touchscreen.tap(at!.x, at!.y);
 }
 async function tapPin(page: Page, part: string, pin: string) {
-  const b = (await page.locator(`.bench-circuit [data-pins="${part}"] [data-pin="${pin}"]`).boundingBox())!;
+  const at = page.locator(`.bench-circuit [data-pins="${part}"] [data-pin="${pin}"]`);
+  const view = (await page.locator(".bench-circuit").boundingBox())!;
+  // The view may still be on its way (the click of a tap comes after it): in sight, and at rest.
+  let b = (await at.boundingBox())!;
+  await expect(async () => {
+    const was = b;
+    await page.waitForTimeout(60);
+    b = (await at.boundingBox())!;
+    expect(Math.hypot(b.x - was.x, b.y - was.y)).toBeLessThan(0.5);
+    expect(b.x > view.x && b.x < view.x + view.width && b.y > view.y && b.y < view.y + view.height).toBe(true);
+  }).toPass({ timeout: 5000 });
   await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
 }
 

@@ -79,12 +79,12 @@ export interface MyCircuit {
   id: string;
   name: string;
   at: number;
-  /** The id of the task it is for. */
-  task?: string;
+  /** The task it is for, and what was given (`TaskWork.given`). */
+  task?: { id: string; given?: string };
 }
 /** The last changed first. */
 export const listMine = async (): Promise<MyCircuit[]> =>
   (await idbEntries<Work>(key(MY)))
-    .map(([k, w]) => ({ id: k.slice(key(MY).length), name: w.name ?? "", at: w.at ?? 0, ...(w.task ? { task: w.task.task.id } : {}) }))
+    .map(([k, w]) => ({ id: k.slice(key(MY).length), name: w.name ?? "", at: w.at ?? 0, ...(w.task ? { task: { id: w.task.task.id, given: w.task.given } } : {}) }))
     .sort((a, b) => b.at - a.at);
 export const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;

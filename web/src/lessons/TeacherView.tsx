@@ -8,6 +8,7 @@ import { LESSONS } from "./index";
 import { PART_BY_KIND } from "../parts";
 import { decodeShare, findFragments } from "../share/link";
 import {
+  CHANGED,
   fmtDuration,
   mergeResults,
   parseResults,
@@ -304,6 +305,7 @@ export function TeacherView({ files, onFiles, onClose }: Props) {
                                     : undefined
                                 }
                               >
+                                {sc?.changed && <span title={CHANGED}>⚠ </span>}
                                 {!sc ? "" : sc.status === "pass" ? "✅" : sc.status === "partial" ? `◐ ${sc.passed}/${sc.total}` : "❌"}
                                 {sc?.timeMs !== undefined && <span className="dim"> {fmtDuration(sc.timeMs)}</span>}
                               </td>

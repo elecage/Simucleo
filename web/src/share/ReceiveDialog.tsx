@@ -72,7 +72,8 @@ export function ReceiveDialog({ incoming, current, lessonTitle, onOpen, onCancel
                     {task && r.result.file?.lessons[0]?.title ? `${cut(String(r.result.file.lessons[0].title), 60)}:` : t("실습 결과:")}{" "}
                     {r.result.file ? (
                       <>
-                        {cut(r.result.file.student || t("(이름 없음)"), 40)} · {t("실습 {n}개", { n: r.result.file.lessons.length })}{" "}
+                        {cut(r.result.file.student || t("(이름 없음)"), 40)} ·{" "}
+                        {task && r.result.file.lessons.length === 1 ? `${r.result.file.lessons[0].checks.filter((c) => c.pass && !c.pending).length}/${r.result.file.lessons[0].checks.length}` : t("실습 {n}개", { n: r.result.file.lessons.length })}{" "}
                         <span className={`badge ${r.result.integrity}`}>{BADGE[r.result.integrity]}</span>
                       </>
                     ) : (

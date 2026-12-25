@@ -11,6 +11,8 @@ export interface CheckRecord {
   at: string;
   hint?: string;
   detail?: string;
+  /** Of a goal of a task: passed, but the circuit or code was changed since. */
+  changed?: true;
 }
 
 export interface LessonProgress {

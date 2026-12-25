@@ -525,9 +525,10 @@ export function PhoneApp() {
       decodeShare(location.hash, PART_BY_KIND).then(
         async (received) => {
           const id = received.task?.id;
-          const started = id && (await listMine()).find((c) => c.task === id)?.id;
-          const given = started && (await loadWork(MY + started))?.task?.given;
-          setIncoming({ received, started, revised: !!given && given !== stateOf(received.loaded.project) });
+          const mine = id ? (await listMine()).filter((c) => c.task?.id === id) : [];
+          // (Started more than once: the one that was given this.)
+          const same = mine.find((c) => c.task!.given === stateOf(received.loaded.project));
+          setIncoming({ received, started: (same ?? mine[0])?.id, revised: mine.length > 0 && !same });
         },
         (e: Error) => setIncoming({ error: e.message }),
       );
@@ -681,7 +682,7 @@ export function PhoneApp() {
             setOpened((o) => (o?.id === opened.id ? { ...o, known: { mark: mark(other) }, behind: false, edited: true } : o));
           }}
           onDone={(id) => setOpened((o) => (o?.id === opened.id && !o.done.includes(id) ? { ...o, done: [...o.done, id], edited: true } : o))}
-          onReached={(id) => setOpened((o) => (o?.id === opened.id && o.task ? { ...o, task: { ...o.task, reached: { ...o.task.reached, [id]: stateOf(project) } }, edited: true } : o))}
+          onReached={(id, yes) => setOpened((o) => (o?.id === opened.id && o.task && (yes || o.done.includes(id)) ? { ...o, task: { ...o.task, reached: { ...o.task.reached, [id]: yes ? stateOf(project) : "" } }, edited: true } : o))}
           onTry={() => setOpened((o) => (o?.id === opened.id && o.task ? { ...o, task: { ...o.task, attempts: o.task.attempts + 1 }, edited: true } : o))}
           onRename={(title) => setOpened((o) => (o?.id === opened.id ? { ...o, title, edited: true } : o))}
           onCopy={(l) => void addMine(l)}
@@ -827,8 +828,8 @@ interface BenchProps {
   onKeepThis: () => Promise<void>;
   /** A goal is reached. */
   onDone: (id: string) => void;
-  /** …with the circuit and code of now. */
-  onReached: (id: string) => void;
+  /** …with the circuit and code of now, or not with them. */
+  onReached: (id: string, yes: boolean) => void;
   /** A goal of a task is tried. */
   onTry: () => void;
   onRename: (title: string) => void;
@@ -1022,8 +1023,9 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
     done: opened.done,
     onDone: (id: string) => {
       onDone(id);
-      onReached(id);
+      onReached(id, true);
     },
+    onMissed: (id: string) => onReached(id, false),
     onTry,
     onProps: (id: string, props: Record<string, string | number>) => setProject((p) => ({ ...p, parts: p.parts.map((q) => (q.id === id ? { ...q, props: { ...q.props, ...props } } : q)) })),
     onCode: () => show("code"),

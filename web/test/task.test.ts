@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { loadAppModel } from "../scripts/appmodel.mjs";
 import { seal } from "../src/lessons/integrity.ts";
-import { entryKey, lessonCell, mergeResults, parseResults } from "../src/lessons/teacher.ts";
+import { entryKey, lessonCell, mergeResults, parseResults, tableCsv, tableRows } from "../src/lessons/teacher.ts";
 import { decodeShare, encodeShare } from "../src/share/link.ts";
 import type { Handed, Kept } from "../src/phone/results.ts";
 import { changedSince, readTask, stateOf, taskResults, type Task } from "../src/share/task.ts";
@@ -98,8 +98,13 @@ test("a goal reached with other code than now is said to be so", () => {
   assert.deepEqual(changedSince(work, done, { ...then, parts: then.parts.map((p) => ({ ...p, x: p.x + 1, props: { ...p.props, position: 1 } })) }), []);
   assert.deepEqual(changedSince(work, done, { ...then, code: code("b") }), done);
   assert.deepEqual(changedSince(work, done, { ...then, wires: then.wires.slice(1) }), done);
+  // A resistor of another value is; and trying again in vain is told whatever the cause.
+  assert.deepEqual(changedSince(work, done, { ...then, parts: then.parts.map((p) => (p.kind === "resistor" ? { ...p, props: { ohms: "1000000" } } : p)) }), done);
+  assert.deepEqual(changedSince({ ...work, reached: { [done[0]]: "" } }, done, then), done);
   const goal = taskResults(work, [], done, done, "a", "").lessons[0].checks[0];
-  assert.ok(goal.pass && goal.detail);
+  assert.ok(goal.pass && goal.changed);
+  const table = mergeResults([{ source: "x", kind: "json", integrity: "verified", file: taskResults(work, [], TASK.goals.map((g) => g.id), done, "a", "") }]);
+  assert.match(tableCsv(table, tableRows(table)), /pass \(이룬 뒤 고침\)/);
 });
 
 test("two students of one name do not hide each other", () => {

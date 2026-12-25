@@ -1,7 +1,7 @@
 // "결과 모아 보기" for the teacher: who has done what, per task or lesson.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { t } from "../i18n";
-import { entryKey, INTEGRITY_KO, lessonCell, mergeResults, parseResults, tableCsv, tableRows, type LoadedResult } from "../lessons/teacher";
+import { CHANGED, entryKey, INTEGRITY_KO, lessonCell, mergeResults, parseResults, tableCsv, tableRows, type LoadedResult } from "../lessons/teacher";
 import { PART_BY_KIND } from "../parts";
 import { slug } from "../run/ProjectMenu";
 import { decodeShare, findFragments } from "../share/link";
@@ -35,6 +35,7 @@ export function PhoneResults({ onOpen, onClose }: Props) {
   const lessons = [...merged.lessons].reverse();
   const lesson = lessons.find((l) => l.id === picked) ?? lessons[0];
   const rows = lesson ? tableRows(merged, { lesson: lesson.id }).filter((r) => r.cells[lesson.id]) : [];
+  const shaky = rows.filter((r) => Object.values(r.cells[lesson!.id]!.steps).some((s) => s.changed)).length;
   const finished = rows.filter((r) => r.cells[lesson!.id]!.completed).length;
 
   const add = async (found: { link?: string; result: LoadedResult }[]) => {
@@ -92,19 +93,19 @@ export function PhoneResults({ onOpen, onClose }: Props) {
           {lesson && (
             <>
               <p className="results-sum" data-testid="results-sum">
-                <b>{lesson.title}</b> {t("{n}명 중 {k}명이 모두 했습니다.", { n: rows.length, k: finished })}
+                <b>{lesson.title}</b> {t("{n}명 중 {k}명이 모두 했습니다.", { n: rows.length, k: finished })}{shaky > 0 && ` ${t("이룬 뒤 고친 학생이 {k}명입니다.", { k: shaky })}`}
               </p>
               {rows.map((r) => {
                 const e = merged.entries[entryKey(r.student, lesson.id)];
                 const cell = lessonCell(e);
                 const [last, ...before] = ofStudent(handed, lesson.id, r.student);
-                const changed = e.lesson.checks.some((c) => c.pass && c.detail && lesson.id.startsWith("task-"));
+                const changed = Object.values(cell.steps).some((s) => s.changed);
                 return (
                   <details key={r.student} className="result-card" data-student={r.student}>
                     <summary>
                       <span className="goal-mark" data-done={cell.completed}>{cell.completed ? "✔" : ""}</span>
                       <b>{r.student}</b>
-                      {changed && <span className="badge unverified">{t("이룬 뒤 고침")}</span>}
+                      {changed && <span className="badge unverified">{CHANGED}</span>}
                       {e.integrity !== "verified" && <span className={`badge ${e.integrity}`}>{INTEGRITY_KO[e.integrity]}</span>}
                       <span>{cell.passed}/{cell.total}</span>
                     </summary>
@@ -113,7 +114,7 @@ export function PhoneResults({ onOpen, onClose }: Props) {
                       {e.lesson.checks.map((c, i) => (
                         <li key={i} data-pass={c.pass && !c.pending}>
                           {c.pass && !c.pending ? "✔" : "✘"} {String(c.label ?? "")}
-                          {c.pass && c.detail && lesson.id.startsWith("task-") && <small> · {String(c.detail)}</small>}
+                          {c.pass && c.changed === true && <small> · {CHANGED}</small>}
                         </li>
                       ))}
                     </ul>

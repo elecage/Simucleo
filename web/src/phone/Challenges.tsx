@@ -26,11 +26,13 @@ interface Props {
   changed?: string[];
   head?: ReactNode;
   foot?: ReactNode;
+  /** A goal is tried and not reached. */
+  onMissed?: (id: string) => void;
   /** A goal is tried. */
   onTry?: () => void;
 }
 
-export function Challenges({ runner, project, devices, done, onDone, onProps, onCode, onWiring, only, changed, head, foot, onTry }: Props) {
+export function Challenges({ runner, project, devices, done, onDone, onProps, onCode, onWiring, only, changed, head, foot, onMissed, onTry }: Props) {
   const list = useMemo(() => {
     const all = challengesFor(devices);
     return only ? only.flatMap((g) => all.find((c) => c.id === g.id) ?? []) : all;
@@ -95,6 +97,7 @@ export function Challenges({ runner, project, devices, done, onDone, onProps, on
       const why = e.frame.stopped ? `${t("펌웨어가 멈췄습니다.")} ${e.frame.stopped}` : c.judge(samples, text);
       setSaid({ id: c.id, why });
       if (why === null) onDone(c.id);
+      else onMissed?.(c.id);
     });
     cancel.current = stop;
     // What is true from the start is so before the program runs.

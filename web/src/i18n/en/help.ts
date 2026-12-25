@@ -310,7 +310,6 @@ export const HELP: Record<string, string> = {
   "⬇ CubeIDE 프로젝트로 저장": "⬇ Save as a CubeIDE project",
   "파일을 만들지 못했습니다: {error}": "Could not make the file: {error}",
   "켜면 학생의 자동 배선이 꺼집니다. 끄면 어느 핀에 이어도 됩니다.": "When on, the students have no automatic wiring. When off, any pins will do.",
-  "이룬 뒤에 회로나 코드를 고쳤습니다": "the circuit or code was changed after this was reached",
   "이룬 뒤 고침": "changed since",
   "고친 뒤 다시 확인하세요": "Changed: check it again",
   "고친 뒤 다시 확인하지 않은 목표가 있습니다. 선생님께도 그렇게 보입니다.": "Some goals were not checked again after a change. Your teacher sees that too.",
@@ -323,4 +322,5 @@ export const HELP: Record<string, string> = {
   "이전에 낸 것 {n}개": "{n} handed in before",
   "이 회로 보기": "See this circuit",
   "모아 보기에서 저장한 표는 다시 넣을 수 없습니다. 학생이 보낸 링크나 결과 파일을 넣으세요.": "A table saved from the gathered results cannot be read back. Add the links or results files the students sent.",
+  "이룬 뒤 고친 학생이 {k}명입니다.": "{k} changed something after reaching it.",
 };

@@ -29,13 +29,13 @@ export interface TaskWork {
   attempts: number;
   /** The project as it was given (`stateOf`): tells a changed task from the same one. */
   given?: string;
-  /** The project as it was when a goal was reached, by goal. */
+  /** The project as it was when a goal was reached, by goal; "": it was not reached when tried again. */
   reached?: Record<string, string>;
 }
 
-/** The circuit and the code, without what a hand on a knob changes. */
+/** The circuit and the code, without what a hand on a knob changes (values of settings are text). */
 export const stateOf = (p: Pick<Project, "parts" | "wires" | "code">): string =>
-  fnv1a(JSON.stringify([p.parts.map(({ id, kind }) => [id, kind]), p.wires.map(({ a, b }) => [a.part, a.pin, b.part, b.pin]), p.code?.files.map(({ path, text }) => [path, text]) ?? []]));
+  fnv1a(JSON.stringify([p.parts.map(({ id, kind, props }) => [id, kind, Object.entries(props).filter(([, v]) => typeof v === "string").sort(([a], [b]) => (a < b ? -1 : 1))]), p.wires.map(({ a, b }) => [a.part, a.pin, b.part, b.pin]), p.code?.files.map(({ path, text }) => [path, text]) ?? []]));
 
 /** Goals reached with another circuit or code than now. */
 export function changedSince(work: TaskWork, done: string[], project: Pick<Project, "parts" | "wires" | "code">): string[] {
@@ -64,18 +64,15 @@ export interface TaskCheck {
   label: string;
   pass: boolean;
   hint?: string;
-  detail?: string;
+  changed?: boolean;
 }
-
-/** Said of a goal in the results. */
-const CHANGED = t("이룬 뒤에 회로나 코드를 고쳤습니다");
 
 /** The results of a task, as of a lesson: the wiring first, then the goals. */
 export function taskResults(work: TaskWork, wiring: TaskCheck[], done: string[], changed: string[], student: string, now: string): ResultsFile {
   const { task } = work;
   const steps: [string, TaskCheck[]][] = [];
   if (wiring.length) steps.push([t("배선"), wiring]);
-  if (task.goals.length) steps.push([t("목표"), task.goals.map((g) => ({ label: g.title, pass: done.includes(g.id), ...(done.includes(g.id) && changed.includes(g.id) ? { detail: CHANGED } : {}) }))]);
+  if (task.goals.length) steps.push([t("목표"), task.goals.map((g) => ({ label: g.title, pass: done.includes(g.id), ...(done.includes(g.id) && changed.includes(g.id) ? { changed: true } : {}) }))]);
   const all = steps.flatMap(([, checks], step) => checks.map((c, i) => ({ ...c, step, key: `${step}.${i}` })));
   const progress: LessonProgress = {
     id: task.id,
@@ -83,7 +80,7 @@ export function taskResults(work: TaskWork, wiring: TaskCheck[], done: string[],
     startedAt: work.startedAt,
     attempts: work.attempts,
     ...(all.every((c) => c.pass) ? { completedAt: now } : {}),
-    checks: Object.fromEntries(all.map(({ key, step, label, pass, hint, detail }) => [key, { step, label, pass, at: now, ...(hint && !pass ? { hint } : {}), ...(detail ? { detail } : {}) }])),
+    checks: Object.fromEntries(all.map(({ key, step, label, pass, hint, changed }) => [key, { step, label, pass, at: now, ...(hint && !pass ? { hint } : {}), ...(changed ? { changed: true as const } : {}) }])),
   };
   return resultsJson({ [task.id]: progress }, student.trim(), now, [], { [task.id]: steps.map(([title]) => title) });
 }

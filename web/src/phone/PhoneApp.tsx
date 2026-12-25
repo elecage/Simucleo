@@ -72,6 +72,7 @@ import { pinCheck } from "./pinCheck";
 import { PhoneResults } from "./PhoneResults";
 import { addResults, type Kept } from "./results";
 import { draftGoals, draftKey, TaskMaker } from "./TaskMaker";
+import { TiltBox } from "./TiltBox";
 import { TaskPanel } from "./TaskPanel";
 import { switchView } from "./view";
 import { useWiring, WiringPanel } from "./WiringPanel";
@@ -1145,6 +1146,10 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
   const onPropChange = (id: string, key: string, value: number) =>
     setProject((p) => ({ ...p, parts: p.parts.map((q) => (q.id === id ? { ...q, props: { ...q.props, [key]: value } } : q)) }));
 
+  /** Several values of a part at once, as the phone's own sensors give them. */
+  const moveByPhone = (id: string, props: Record<string, number>) =>
+    setProject((p) => ({ ...p, parts: p.parts.map((q) => (q.id === id ? { ...q, props: { ...q.props, ...props } } : q)) }));
+
   const setPartProp = (id: string, key: string, value: string) =>
     setProject((p) => ({ ...p, parts: p.parts.map((q) => (q.id === id ? { ...q, props: { ...q.props, [key]: value } } : q)) }), true);
   const onCode = useCallback((code: CodeProject | undefined, untouched?: boolean) => setProjectRef.current((p) => ({ ...p, code }), !untouched), []);
@@ -1559,6 +1564,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
                       </div>
                     )}
                     <Hints key={`hint-${panel.id}`} hints={touchHints(PART_BY_KIND[panel.kind])} />
+                    {panel.kind === "mpu6050" && <TiltBox key={`tilt-${panel.id}`} onMove={(v) => moveByPhone(panel.id, v)} />}
                     <Ranges key={`range-${panel.id}`} part={panel} onPropChange={onPropChange} />
                     <Settings key={`set-${panel.id}`} part={panel} onChange={setPartProp} />
                     <Enlarged key={panel.id} part={panel} project={project} visuals={visuals} dark={dark} onPropChange={onPropChange} onAction={onAction} />

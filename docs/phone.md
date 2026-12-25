@@ -262,6 +262,15 @@ PC의 [레슨 편집기](lessons.md)에서 만든 레슨도 폰에서 고칠 수
 
 PC 화면과 달리 저절로 받지 않는다. 예제까지 모두 받으면 수십 MB이기 때문이다. 목록 아래 **⬇ 인터넷 없이 쓰기**를 누르면 받는다.
 
+## 폰을 기울여 센서 움직이기
+
+가속도·자이로 센서(MPU-6050)가 있는 회로(디지털 수평계, 짐벌, 흔들어 굴리는 주사위 등)에서 센서를 고르면 **📱 폰을 기울여 움직이기**가 나온다.
+
+- 오른쪽을 내리면 roll, 아래쪽을 내리면 pitch가 커진다. 돌리는 빠르기는 자이로 값이 되고, 흔들면 가속도에 더해진다.
+- 책상에 눕힌 자세가 수평이다. 손에 든 자세를 수평으로 하려면 **지금 자세를 수평으로**를 누른다.
+- 폰에 따라 처음에 센서를 써도 되는지 묻는다. **허용**을 고른다. 센서 값은 폰 안에서만 쓴다.
+- 멈추면 마지막 기울기가 남는다.
+
 ## 아직 없는 것
 
 "해 보기"에 **PC 화면에서**라고 붙은 일은 폰에서 할 수 없다. 레슨의 채점 중 조작은 PC의 레슨 편집기에서 쓴다.
@@ -270,6 +279,7 @@ PC 화면과 달리 저절로 받지 않는다. 예제까지 모두 받으면 �
 
 - `web/src/phone/`: `view.ts`(화면 고르기), `PhoneApp.tsx`, `operable.ts`(회로에서 조작할 부품 고르기), `LessonList.tsx`,
   `WirePicker.tsx`(선 꽂기), `lessons.ts`·`wires.ts`(물어볼 선과 검사), `WiringPanel.tsx`·`pins.ts`(배선 탭), `work.ts`(저장), `NewProject.tsx`(새 프로젝트), `autowire.ts`(자동 배선), `snippets.ts`(시작 코드와 조각), `challenges.ts`·`Challenges.tsx`(도전 과제와 확인), `pinCheck.ts`(코드와 배선의 핀), `HistoryBox.tsx`(이전 상태), `back.ts`(뒤로 가기), `MineList.tsx`·`CircuitMenu.tsx`(내 것), `Inside.tsx`(보드 속), `phone.css`.
+- 폰 기울이기: `tilt.ts`(폰의 자세를 센서 값으로), `TiltBox.tsx`(허락과 버튼). 검사는 `test/tilt.test.ts`, `e2e/phone-tilt.spec.ts`다.
 - 과제: `share/task.ts`(링크에 든 과제를 읽고 결과 파일을 만든다), `TaskMaker.tsx`(내기), `TaskPanel.tsx`(하기), `results.ts`·`PhoneResults.tsx`(모아 보기, IndexedDB의 `phone-results`). 결과는 실습과 같은 형식이라 PC의 표도 읽는다. 검사는 `test/task.test.ts`, `e2e/phone-tasks.spec.ts`다.
 - 선생님이 만든 목표: `ownGoals.ts`(레슨의 동작 검사 하나를 도전 과제로), `GoalForm.tsx`(빈칸), `lessons/when.ts`("언제"와 채점 계획). 링크로 들어온 것은 `task.ts`의 `goalCheck`가 이 폼으로 만들 수 있는 것만 받는다.
 - 레슨과 답장: `LessonMaker.tsx`, `share/reply.ts`·`replies.ts`·`ReplyNote.tsx`, 받는 창은 `share/ReceiveNote.tsx`. 레슨과 그 회로의 짝은 IndexedDB의 `lesson-circuit:<레슨 id>`에 있다. 검사는 `test/own-goals.test.ts`, `test/share-lesson.test.ts`, `e2e/phone-teacher.spec.ts`다.

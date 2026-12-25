@@ -1,5 +1,12 @@
 // The phone screen (src/phone).
 export const PHONE: Record<string, string> = {
+  // ---------------------------------------------------------------- tilting the phone
+  "📱 폰을 기울여 움직이기": "📱 Move it by tilting the phone",
+  "■ 폰 기울이기 멈추기": "■ Stop following the phone",
+  "지금 자세를 수평으로": "Level is how I hold it now",
+  "폰을 기울이거나 흔들어 보세요. 화면이 따라 돌면 폰의 자동 회전을 끄세요.": "Tilt or shake the phone. If the screen turns with it, switch off the phone's auto-rotate.",
+  "이 기기에서 기울기를 읽지 못했습니다. 아래 그림을 끌어서 기울이세요.": "This device reports no tilt. Drag the drawing below to tilt it.",
+  "기울기 센서를 쓰려면 허용해야 합니다. 페이지를 새로 고친 뒤 다시 눌러 ‘허용’을 고르세요. 묻는 창이 나오지 않으면 브라우저의 사이트 설정에서 동작 센서를 허용하세요.": "The motion sensor needs your permission. Reload the page, press again and choose “Allow”. If nothing asks, allow motion sensors in the browser's site settings.",
   "펌웨어를 받지 못했습니다. 인터넷 연결을 확인하고 다시 여세요.": "The firmware could not be downloaded. Check the connection and open it again.",
   "예제를 받지 못했습니다. 인터넷 연결을 확인하고 다시 고르세요.": "The example could not be downloaded. Check the connection and pick it again.",
   "PC 화면": "PC screen",

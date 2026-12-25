@@ -162,5 +162,5 @@ test("without a trigger the view waits, Auto rolls, an unprobed source is flagge
   // The source pin removed from the probes.
   await page.getByLabel("프로브 핀 추가").selectOption("PA6");
   await page.getByRole("button", { name: "PA5 제거" }).click();
-  await expect(page.getByTestId("scope-state")).toContainText("프로브되지 않았습니다");
+  await expect(page.getByTestId("scope-state")).toContainText("파형에 없습니다");
 });

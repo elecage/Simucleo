@@ -29,7 +29,8 @@ function read(name: string) {
   // ("하나반", a class with a name, stays: only what a number stands before goes.)
   const words = s.replace(/\d+\s*(학년|반|번|호|grade|class|no\.?)?/g, " ").split(/[^\p{L}]+/u).filter(Boolean);
   // The school class is not the student's number.
-  const of = (what: string) => Number(s.match(new RegExp(`(\\d+)\\s*${what}`))?.[1]) || undefined;
+  // (Of "2026학년도 2학년 3반" the second.)
+  const of = (what: string) => Number(s.match(new RegExp(`(?<!\\d)(\\d{1,2})\\s*${what}(?!도)`))?.[1]) || undefined; // i18n-ok: words looked for
   const numbers = (s.replace(/\d+\s*(학년|반)/g, " ").match(/\d+/g) ?? []).map((n) => Number(schoolNumber(n)?.[3] ?? n));
   return { words: words.join(" "), glued: words.join(""), numbers, places: placesIn(s, of("학년"), of("반")) }; // i18n-ok: words looked for
 }
@@ -56,7 +57,7 @@ function placesIn(s: string, grade?: number, room?: number): Place[] {
 const clash = (a?: number, b?: number) => a !== undefined && b !== undefined && a !== b;
 
 /** The class a list is of, by its name: only where it says so ("2026 로봇반" and "3-4교시" do not). */
-const placeOf = (list: string): Place | undefined => (/\d\s*(학년|반)|^\s*\d{1,2}\s*-\s*\d{1,2}\s*$/.test(list) ? read(list).places[0] : undefined);
+const placeOf = (list: string): Place | undefined => (/(?<!\d)\d{1,2}\s*(학년(?!도)|반)|^\s*\d{1,2}\s*-\s*\d{1,2}\s*$/.test(list) ? read(list).places[0] : undefined);
 
 /** Whose of the class a result is: undefined if it cannot be told. */
 export function whose(name: string, r: Roster): string | undefined {

@@ -166,3 +166,30 @@ test("a syntax error gives a parsed error at its line and no ELF; an undefined f
   assert.equal(ld.file, "Core/Src/main.c");
   assert.equal(ld.line, call);
 });
+
+test("a clock, a start-up and a bootloader of the project's own", { skip: skip || (!existsSync(join(pub, "examples", "index.json")) && "run npm run examples"), timeout: 240_000 }, async () => {
+  const index = JSON.parse(readFileSync(join(pub, "examples", "index.json"), "utf8")) as { name: string; code?: ExampleCode }[];
+  const made = async (name: string, change = (s: string) => s) => {
+    const { code } = index.find((e) => e.name === name)!;
+    const files = await exampleFiles(code!, async (url) => readFileSync(join(pub, url), "utf8"));
+    const r = await build(files!.map((f) => ({ ...f, text: change(f.text) })), code!.template);
+    assert.equal(r.ok, true, `${name}: ${r.log}`);
+    return run(r.elf!, 1200);
+  };
+  const slow = (n: number) => n >= 2 && n <= 4;
+  assert.ok(slow((await made("hal-blinky-hse-bypass")).toggles), "blinks from the ST-LINK's clock");
+  assert.equal((await made("hal-blinky-hse-crystal")).toggles, 0, "no crystal: Error_Handler");
+  assert.ok(slow((await made("hal-blinky-hse-crystal", (s) => s.replace("CLOCK_HSE_CRYSTAL\n#inc", "CLOCK_HSE_BYPASS\n#inc"))).toggles), "put right");
+  const bare = await made("bare-blinky");
+  assert.ok(bare.toggles > 3, `toggles ${bare.toggles}`);
+  assert.ok(!bare.files.some((f) => f.includes("hal")), bare.files.join("\n"));
+  const first = (s: string) => s.split("\n").slice(0, 3).join("\n");
+  const gcc = await run(new Uint8Array(readFileSync(join(pub, "examples", "hal-bootloader.elf"))), 1200);
+  assert.ok(gcc.console.length > 10);
+  assert.equal(first((await made("hal-bootloader")).console), first(gcc.console));
+  // It cannot grow into the sectors it writes.
+  const { code } = index.find((e) => e.name === "hal-bootloader")!;
+  const files = await exampleFiles(code!, async (url) => readFileSync(join(pub, url), "utf8"));
+  const big = await build(files!.map((f, i) => (i ? f : { ...f, text: f.text + "\n__attribute__((used, section(\".isr_vector\"))) const char big[20000] = {1};\n" })), "boot");
+  assert.equal(big.ok, false);
+});

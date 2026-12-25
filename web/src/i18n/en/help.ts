@@ -275,7 +275,6 @@ export const HELP: Record<string, string> = {
   "지금 이 코드": "This code, as it is",
   "목표를 이미 이룬 코드라면 답을 주는 셈입니다.": "If it reaches the goals already, that gives the answer away.",
   "확인할 목표": "Goals to check",
-  "이 회로의 부품으로 낼 목표가 없습니다. 버튼이나 센서, LED를 더하거나 배선만 확인하세요.": "There is no goal for the parts of this circuit. Add a button, a sensor or an LED, or check only the wiring.",
   "✔ 이 회로로 이룸": "✔ reached with this circuit",
   "배선 확인": "Check the wiring",
   "내 회로와 같은 핀에 이었는지 확인": "Check that it is wired to the same pins as mine",

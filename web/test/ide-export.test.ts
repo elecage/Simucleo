@@ -10,6 +10,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { templateEntries, templateFiles } from "../src/code/ideExport.ts";
 import type { CodeProject } from "../src/code/project.ts";
+import type { Template } from "../src/code/sdk.ts";
 import { DEFAULT_PACK } from "../src/cube/packs.ts";
 import { packFiles } from "../scripts/cube-pack.mjs";
 
@@ -21,7 +22,7 @@ const required = process.env.SIMUCLEO_TOOLCHAIN_TEST === "1";
 const hasGcc = spawnSync("arm-none-eabi-gcc", ["--version"]).status === 0;
 const skip = required ? false : (!existsSync(LIST) && "run npm run examples") || (!existsSync(WASM) && "run npm run wasm") || (!hasGcc && "needs arm-none-eabi-gcc");
 
-const project = (name: string, template: "hal" | "rtos" = "hal"): CodeProject => ({
+const project = (name: string, template: Template = "hal"): CodeProject => ({
   template,
   files: readdirSync(join(FW, name))
     .filter((f) => /\.[ch]$/.test(f) && f !== "ffconf.h")
@@ -73,10 +74,25 @@ async function consoleOf(elf: Uint8Array): Promise<string> {
   return sim.takeConsole();
 }
 
-for (const [name, template] of [["app-plant-watering"], ["hal-uart-printf"], ["hal-spi-sd-logger"], ["freertos-two-tasks", "rtos"]] as [string, "rtos"?][])
+for (const [name, template] of [["app-plant-watering"], ["hal-uart-printf"], ["hal-spi-sd-logger"], ["freertos-two-tasks", "rtos"], ["hal-bootloader", "boot"]] as [string, Template?][])
   test(`${name} as a CubeIDE project`, { skip, timeout: 120_000 }, async () => {
     const [here, there] = [await consoleOf(await exported(project(name, template), "내 project 1")), await consoleOf(new Uint8Array(readFileSync(join(FW, name, "build", `${name}.elf`))))];
     const first = (s: string) => s.replace(/\d+/g, "#").split("\n").slice(0, 2).join("\n");
     assert.ok(there.length > 5, "the example prints");
     assert.equal(first(here), first(there));
   });
+
+test("bare-blinky as a CubeIDE project: its own start-up, no drivers", { skip, timeout: 60_000 }, async () => {
+  const elf = await exported(project("bare-blinky", "bare"), "bare");
+  const { initSync, Simulator } = await import("../src/wasm/pkg/simucleo_wasm.js");
+  initSync({ module: readFileSync(WASM) });
+  const sim = new Simulator();
+  sim.loadElf(elf);
+  let toggles = 0;
+  for (let i = 0, last = sim.pin("A", 5); i < 1200; i++) {
+    sim.runForMs(1);
+    if (sim.pin("A", 5) !== last) toggles++;
+    last = sim.pin("A", 5);
+  }
+  assert.ok(toggles > 2, `toggles ${toggles}`);
+});

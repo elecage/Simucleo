@@ -8,10 +8,13 @@ import { checksFromWiring } from "../lessons/fromWiring";
 import { canonicalJson } from "../lessons/integrity";
 import { fnv1a } from "../lessons/progress";
 import { wiringLabel } from "../lessons/wiring";
-import type { Task } from "../share/task";
+import type { Task, TaskGoal } from "../share/task";
 import { Back } from "./back";
 import { challengesFor } from "./challenges";
+import { ConfirmButton } from "./ConfirmButton";
+import { GoalForm } from "./GoalForm";
 import { context, onBoard } from "./lessons";
+import { ownGoal, partsInUse, sayGoal } from "./ownGoals";
 import type { Device } from "./snippets";
 
 type Start = "whole" | "parts" | "empty";
@@ -22,9 +25,13 @@ interface Draft {
   start: Start;
   code: boolean;
   goals: string[];
+  /** Those worded by the teacher. */
+  own?: TaskGoal[];
   wiring: boolean;
 }
 export const draftKey = (id: string) => `task-draft:${id}`;
+/** The goals made for the task of a circuit: tried in its "도전" tab too. */
+export const draftGoals = async (id: string): Promise<TaskGoal[]> => (await idbGet<Draft>(draftKey(id)))?.own ?? [];
 
 interface Props {
   /** What the circuit is kept under. */
@@ -35,12 +42,16 @@ interface Props {
   /** The goals reached with it. */
   done: string[];
   onSend: (task: Task, project: Project) => void;
+  /** Try one of the own goals with this circuit. */
+  onTry: (own: TaskGoal[], id: string) => void;
   onClose: () => void;
 }
 
-export function TaskMaker({ id, title, project, devices, done, onSend, onClose }: Props) {
+export function TaskMaker({ id, title, project, devices, done, onSend, onTry, onClose }: Props) {
   const all = useMemo(() => challengesFor(devices), [devices]);
   const [d, setD] = useState<Draft | null>(null);
+  /** The own goal in the form; "": a new one. */
+  const [making, setMaking] = useState<string | null>(null);
   // (Parts that are given need not be looked for.)
   const wiring = useMemo(() => checksFromWiring(context(project)).filter((c) => d?.start === "empty" || c.type !== "part"), [project, d?.start]);
   useEffect(() => {
@@ -48,20 +59,22 @@ export function TaskMaker({ id, title, project, devices, done, onSend, onClose }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (!d) return null;
   const set = (x: Partial<Draft>) => setD({ ...d, ...x });
+  const own = d.own ?? [];
+  const canTry = !!project.code?.built;
   const chosen = all.filter((c) => d.goals.includes(c.id));
   // (With the whole circuit given there is no wiring to check.)
   const checks = d.start !== "whole" && d.wiring ? wiring : [];
   const { code } = project;
   const send = () => {
     void idbSet(draftKey(id), d);
-    const goals = chosen.map(({ id, title, goal }) => ({ id, title, goal }));
+    const goals = [...own.map((g) => ownGoal(g.check!)), ...chosen.map(({ id, title, goal }) => ({ id, title, goal }))];
     const name = d.title.trim() || title;
     const given = d.start === "empty" ? defaultProject() : { ...project, wires: d.start === "parts" ? [] : project.wires };
     const { code: _, ...bare } = given;
     onSend(
       {
         // The same task sent again gathers its results in one place.
-        id: `task-${fnv1a(canonicalJson({ id, goals: chosen.map((c) => c.id), checks }))}${fnv1a(name)}`,
+        id: `task-${fnv1a(canonicalJson({ id, goals: goals.map((c) => c.id), checks }))}${fnv1a(name)}`,
         title: name,
         note: d.note.trim(),
         goals,
@@ -102,7 +115,43 @@ export function TaskMaker({ id, title, project, devices, done, onSend, onClose }
           )}
           <fieldset>
             <legend>{t("확인할 목표")}</legend>
-            {all.length === 0 && <p className="touch-hint">{t("이 회로의 부품으로 낼 목표가 없습니다. 버튼이나 센서, LED를 더하거나 배선만 확인하세요.")}</p>}
+            {own.map((g) => making === g.id ? null : (
+              <div key={g.id} className="own-goal" data-goal={g.id}>
+                <b>{sayGoal(g.check!)}</b>
+                {done.includes(g.id) && <em>{t("✔ 이 회로로 이룸")}</em>}
+                <span className="own-do">
+                  {canTry && (
+                    <button
+                      onClick={() => {
+                        void idbSet(draftKey(id), d);
+                        onTry(own, g.id);
+                      }}
+                    >
+                      {t("내 회로로 해 보기")}
+                    </button>
+                  )}
+                  <button onClick={() => setMaking(g.id)}>{t("고치기")}</button>
+                  <ConfirmButton label={t("빼기")} question={t("이 목표를 뺄까요?")} yes={t("빼기")} onYes={() => set({ own: own.filter((x) => x !== g) })} />
+                </span>
+              </div>
+            ))}
+            {making !== null ? (
+              <GoalForm
+                key={making}
+                check={own.find((g) => g.id === making)?.check}
+                parts={partsInUse(devices, project.parts)}
+                onDone={(check) => {
+                  const goal = ownGoal(check);
+                  const next = making ? own.map((g) => (g.id === making ? goal : g)) : [...own, goal];
+                  set({ own: next.filter((g, i) => next.findIndex((x) => x.id === g.id) === i) });
+                  setMaking(null);
+                }}
+                onCancel={() => setMaking(null)}
+              />
+            ) : (
+              <button className="add-goal" disabled={own.length >= 15} onClick={() => setMaking("")}>{t("＋ 목표 직접 만들기")}</button>
+            )}
+            {all.length === 0 && <p className="touch-hint">{t("이 회로의 부품으로 미리 만들어 둔 목표는 없습니다. 직접 만들거나, 배선만 확인하세요.")}</p>}
             {all.map((c) => (
               <label key={c.id} className="task-choice" data-goal={c.id}>
                 <input type="checkbox" checked={d.goals.includes(c.id)} onChange={(e) => set({ goals: e.target.checked ? [...d.goals, c.id] : d.goals.filter((g) => g !== c.id) })} />
@@ -127,8 +176,9 @@ export function TaskMaker({ id, title, project, devices, done, onSend, onClose }
           )}
         </div>
         <footer>
-          {!chosen.length && !checks.length && <p className="touch-hint">{t("확인할 것을 하나 넘게 고르세요.")}</p>}
-          <button className="primary" disabled={!chosen.length && !checks.length} onClick={send}>{t("링크·QR 만들기")}</button>
+          {!chosen.length && !own.length && !checks.length && <p className="touch-hint">{t("확인할 것을 하나 넘게 고르세요.")}</p>}
+          {making !== null && <p className="touch-hint">{t("만들던 목표를 넣거나 취소한 뒤에 보낼 수 있습니다.")}</p>}
+          <button className="primary" disabled={(!chosen.length && !own.length && !checks.length) || making !== null} onClick={send}>{t("링크·QR 만들기")}</button>
         </footer>
       </div>
     </div>

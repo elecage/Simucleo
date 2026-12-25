@@ -1,6 +1,8 @@
 // "내 레슨" (M24): lessons made in the editor or loaded from files, kept in
 // the browser's IndexedDB next to the progress. Pure list helpers.
 import { t } from "../i18n/index.ts";
+import { canonicalJson } from "./integrity.ts";
+import { fnv1a } from "./progress.ts";
 import type { Lesson } from "./types.ts";
 
 export const MINE_KEY = "lessons:mine";
@@ -76,4 +78,18 @@ export function normalizeLesson(raw: unknown): Lesson | null {
   const c = l.code;
   if (c !== undefined && !(isObject(c) && typeof c.example === "string" && (c.main === undefined || typeof c.main === "string" || Array.isArray(c.main)))) delete out.code;
   return out;
+}
+
+/**
+ * A lesson from someone else, as it goes into the list: over the one it is a
+ * newer version of; under another id where that id is of another lesson
+ * (the PC's editor numbers them, so two teachers' first lessons share one).
+ */
+export function placeLesson(list: Lesson[], lesson: Lesson, taken: (id: string) => boolean): { lesson: Lesson; is: "new" | "same" | "changed" } {
+  const old = list.find((l) => l.id === lesson.id);
+  if (old && (old.title === lesson.title || !/^my-lesson-\d+$/.test(old.id))) return { lesson, is: canonicalJson(old) === canonicalJson(lesson) ? "same" : "changed" };
+  if (!old && !taken(lesson.id)) return { lesson, is: "new" };
+  const other = { ...lesson, id: `${lesson.id.slice(0, 80)}-${fnv1a(lesson.title)}` };
+  const again = list.find((l) => l.id === other.id);
+  return { lesson: other, is: !again ? "new" : canonicalJson(again) === canonicalJson(other) ? "same" : "changed" };
 }

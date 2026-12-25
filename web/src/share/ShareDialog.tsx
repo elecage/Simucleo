@@ -6,6 +6,8 @@ import type { ResultsFile } from "../lessons/progress";
 import { CHAT_SAFE_CHARS, encodeShare, fmtBytes, MAX_LINK_CHARS, shareUrl, type Encoded } from "./link";
 import { encodeQr, qrPath, QR_MAX_BYTES } from "./qr";
 import type { Strip } from "./elf";
+import type { Lesson } from "../lessons/types";
+import type { Reply } from "./reply";
 import type { Task } from "./task";
 import { t } from "../i18n";
 
@@ -27,6 +29,10 @@ interface Props {
   mode?: "share" | "teacher";
   /** Sent as a task ("과제 내기"). */
   task?: Task;
+  /** A lesson to send; the project is of no matter then. */
+  made?: Lesson;
+  /** A teacher's answer: likewise. */
+  reply?: Reply;
   /** `result` is of a task: it is what the link is for. */
   ofTask?: boolean;
   /** Not for a task: a project file does not hold it. */
@@ -42,7 +48,7 @@ function anyScreen(href: string): string {
 }
 const num = (n: number) => n.toLocaleString("ko-KR");
 
-export function ShareDialog({ project, name, firmware, lesson, result, mode = "share", task, ofTask, onSaveFile, onClose }: Props) {
+export function ShareDialog({ project, name, firmware, lesson, result, mode = "share", task, made, reply, ofTask, onSaveFile, onClose }: Props) {
   const uploaded = !!firmware && !firmware.example && !!firmware.bytes;
   const [withFirmware, setWithFirmware] = useState(true);
   const [stripDebug, setStripDebug] = useState(true);
@@ -66,6 +72,8 @@ export function ShareDialog({ project, name, firmware, lesson, result, mode = "s
       lesson: lesson && withLesson ? lesson.id : undefined,
       result: result && withResult ? result : undefined,
       task,
+      made,
+      reply,
     }).then(
       (enc) => {
         if (!live) return;
@@ -77,7 +85,7 @@ export function ShareDialog({ project, name, firmware, lesson, result, mode = "s
     return () => {
       live = false;
     };
-  }, [project, name, firmware, uploaded, withFirmware, strip, lesson, withLesson, result, withResult, task]);
+  }, [project, name, firmware, uploaded, withFirmware, strip, lesson, withLesson, result, withResult, task, made, reply]);
 
   const url = built?.url ?? "";
   const tooLong = url.length > MAX_LINK_CHARS;
@@ -94,7 +102,7 @@ export function ShareDialog({ project, name, firmware, lesson, result, mode = "s
   };
   const parts = project.parts.length;
   const wires = project.wires.length;
-  const title = task ? t("📝 과제 보내기") : mode === "teacher" ? t("📤 선생님께 보내기") : t("🔗 링크·QR로 공유");
+  const title = made ? t("📖 레슨 보내기") : reply ? t("💬 답장 보내기") : task ? t("📝 과제 보내기") : mode === "teacher" ? t("📤 선생님께 보내기") : t("🔗 링크·QR로 공유");
 
   return (
     <div className="overlay" role="dialog" aria-label={mode === "teacher" ? t("선생님께 보내기") : t("공유")} onClick={(e) => e.target === e.currentTarget && onClose()}>
@@ -108,13 +116,17 @@ export function ShareDialog({ project, name, firmware, lesson, result, mode = "s
         <div className="share-body">
           <div className="share-main">
             {task && <p className="hint">{t("학생이 링크를 열거나 QR을 찍으면 과제가 열립니다. 학생이 ‘선생님께 보내기’로 돌려준 링크를 열면 결과가 모입니다.")}</p>}
-            <p className="hint">
+            {made && <p className="hint">{t("받은 사람이 링크를 열거나 QR을 찍으면 ‘내 레슨’에 담겨 단계대로 할 수 있습니다. 레슨을 고치면 다시 보내야 합니다.")}</p>}
+            {reply && <p className="hint">{t("이 링크를 {name}에게 보내세요. 과제를 하던 폰에서 열면 그 과제의 맨 위에 답장이 나옵니다.", { name: reply.student || t("학생") })}</p>}
+            {!made && !reply && <p className="hint">
               {t("링크를 연 사람의 브라우저에서 이 회로가 그대로 열립니다. 내용은 주소의")} <code>#</code>{" "}
               {t("뒤에 들어 있어 어느 서버에도 보내지지 않지만, 링크를 가진 사람은 누구나 볼 수 있습니다.")}
-            </p>
+            </p>}
             <ul className="share-summary" data-testid="share-summary">
+              {made && <li>{t("레슨:")} <b>{made.title}</b> · {t("{n}단계", { n: made.steps.length })}</li>}
+              {reply && <li className="share-text">“{reply.text}”</li>}
               {task && <li>{t("과제:")} <b>{task.title}</b> · {t("확인할 것 {n}개", { n: task.goals.length + task.wiring.length })}</li>}
-              <li>
+              {!made && !reply && <><li>
                 {t("프로젝트")} <b>{name || t("(이름 없음)")}</b> · {t("부품 {parts}개 · 와이어 {wires}개", { parts, wires })}
               </li>
               <li>
@@ -126,7 +138,7 @@ export function ShareDialog({ project, name, firmware, lesson, result, mode = "s
                     : uploaded && withFirmware && built
                       ? `${firmware.name} ${fmtBytes(built.enc.elfOriginalBytes)}${built.enc.elfBytes !== built.enc.elfOriginalBytes ? ` → ${fmtBytes(built.enc.elfBytes)}` : ""}`
                       : t("{name} (넣지 않음)", { name: firmware.name })}
-              </li>
+              </li></>}
               {project.code && (
                 <li data-testid="share-code">
                   {t("코드:")} {project.code.files.map((f) => f.path.split("/").pop()).join(", ")} {t("(소스만 넣음 — 받는 쪽에서 빌드)")}

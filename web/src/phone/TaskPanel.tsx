@@ -6,9 +6,10 @@ import { seal } from "../lessons/integrity";
 import { STUDENT_KEY, type ResultsFile } from "../lessons/progress";
 import { evaluateWiring, wiringLabel } from "../lessons/wiring";
 import { changedSince, taskResults, type TaskWork } from "../share/task";
+import { ReplyNote } from "../share/ReplyNote";
 import { Challenges } from "./Challenges";
-import { challengesFor } from "./challenges";
 import { context, onBoard } from "./lessons";
+import { challengesOf } from "./ownGoals";
 
 type Props = Omit<ComponentProps<typeof Challenges>, "only" | "changed" | "head" | "foot"> & {
   work: TaskWork;
@@ -30,7 +31,7 @@ export function TaskPanel({ work, onSend, ...rest }: Props) {
   useEffect(() => void idbGet<string>(STUDENT_KEY).then((s) => typeof s === "string" && setStudent((x) => x || s)), []);
   const passed = wiring.filter((c) => c.pass).length + task.goals.filter((g) => rest.done.includes(g.id)).length;
   const total = wiring.length + task.goals.length;
-  const changed = useMemo(() => changedSince(work, rest.done, rest.project, challengesFor(rest.devices).map((c) => c.id)), [work, rest.done, rest.project, rest.devices]);
+  const changed = useMemo(() => changedSince(work, rest.done, rest.project, challengesOf(task.goals, rest.devices, rest.project.parts).map((c) => c.id)), [work, task, rest.done, rest.project, rest.devices]);
   const next = wiring.find((c) => !c.pass);
   return (
     <Challenges
@@ -42,6 +43,7 @@ export function TaskPanel({ work, onSend, ...rest }: Props) {
           <p>
             <b className="task-title">{task.title}</b> <b data-testid="task-score">{passed}/{total}</b>
           </p>
+          <ReplyNote to={task.id} startedAt={work.startedAt} />
           {task.note && <p className="task-note">{task.note}</p>}
           {wiring.length > 0 && (
             <section className="task-wiring" data-testid="task-wiring">

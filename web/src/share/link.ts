@@ -22,6 +22,10 @@ import { parseResults, type LoadedResult } from "../lessons/teacher.ts";
 import type { ResultsFile } from "../lessons/progress.ts";
 import { ElfError, readElf, stripElf, type Strip } from "./elf.ts";
 import { forShare } from "../code/project.ts";
+import { normalizeLesson } from "../lessons/mine.ts";
+import type { Lesson } from "../lessons/types.ts";
+import { validateLesson } from "../lessons/validate.ts";
+import { readReply, type Reply } from "./reply.ts";
 import { readTask, type Task } from "./task.ts";
 import { t } from "../i18n/index.ts";
 
@@ -55,6 +59,10 @@ export interface ShareDoc {
   result?: ResultsFile;
   /** What is asked of the one who opens it ("과제"). */
   task?: Task;
+  /** A lesson its author sends: the link is for it. */
+  made?: Lesson;
+  /** A teacher's answer to what was handed in: likewise. */
+  reply?: Reply;
 }
 
 export interface ShareInput {
@@ -66,6 +74,8 @@ export interface ShareInput {
   lesson?: string;
   result?: ResultsFile;
   task?: Task;
+  made?: Lesson;
+  reply?: Reply;
 }
 
 export interface Encoded {
@@ -88,6 +98,8 @@ export interface Received {
   /** The lesson result, read and verified like a dropped results file. */
   result?: LoadedResult;
   task?: Task;
+  made?: Lesson;
+  reply?: Reply;
   /** Characters of the fragment. */
   chars: number;
 }
@@ -181,6 +193,8 @@ export async function encodeShare(input: ShareInput, opts: { compress?: boolean 
     ...(input.lesson ? { lesson: input.lesson } : {}),
     ...(input.result ? { result: input.result } : {}),
     ...(input.task ? { task: input.task } : {}),
+    ...(input.made ? { made: input.made } : {}),
+    ...(input.reply ? { reply: input.reply } : {}),
   };
   const json = new TextEncoder().encode(JSON.stringify(doc));
   const body = new Uint8Array(4 + json.length + (elf?.length ?? 0));
@@ -304,7 +318,16 @@ export async function decodeShare(text: string, catalog: Record<string, CatalogE
   }
   const task = readTask(doc.task, new Set(Object.keys(catalog)));
   if (doc.task !== undefined && !task) loaded.notes.push(t("링크에 든 과제를 읽지 못해 회로만 엽니다."));
-  return { loaded, elf, lesson, result, ...(task ? { task } : {}), chars: frag.length };
+  // (Without its lesson or its answer such a link is of no use: said as an error.)
+  let made: Lesson | undefined;
+  if (doc.made !== undefined) {
+    const errors = validateLesson(doc.made, new Set(Object.keys(catalog)));
+    if (errors.length || doc.made.id.length > 100 || doc.made.steps.length > 100) throw new ShareError(t("링크에 든 레슨을 읽지 못했습니다: {error}", { error: errors[0] ?? t("너무 큽니다") }));
+    made = normalizeLesson(doc.made)!;
+  }
+  const reply = readReply(doc.reply);
+  if (doc.reply !== undefined && !reply) throw new ShareError(t("링크에 든 답장을 읽지 못했습니다."));
+  return { loaded, elf, lesson, result, ...(task ? { task } : {}), ...(made ? { made } : {}), ...(reply ? { reply } : {}), chars: frag.length };
 }
 
 /** "12.3 KB". */

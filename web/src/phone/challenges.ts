@@ -1,8 +1,7 @@
 // What to try next with one's own project: goals that fit its parts, and
 // whether the program reaches them. A check runs the firmware from the
 // start, works the parts, and looks at what the outputs did meanwhile.
-import type { FrameLike } from "../lessons/behaviour";
-import { digitsText, litPixels, pixelLevel } from "../lessons/behaviour";
+import { digitsText, litPixels, pixelLevel, type FrameLike, type Recording } from "../lessons/behaviour";
 import { t } from "../i18n";
 import { dims, type Device } from "./snippets";
 
@@ -11,7 +10,6 @@ export type Act = { at: number; press: string; down: boolean } | { at: number; s
 
 interface FramePart extends Omit<FrameLike["parts"][number], "id"> {
   id: string;
-  on?: number;
 }
 export interface Sample {
   /** ms from the reset. */
@@ -27,7 +25,7 @@ export interface Challenge {
   ms: number;
   acts: Act[];
   /** Why it is not reached yet; null: it is. */
-  judge: (samples: Sample[], console: string) => string | null;
+  judge: (samples: Sample[], console: string, rec?: Recording) => string | null;
 }
 
 /** How a part is worked: what makes it say "no" and "yes" (a switch is pressed). */

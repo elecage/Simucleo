@@ -5,7 +5,7 @@
 // one command).
 import { t } from "../i18n/index.ts";
 import { parseDiagnostics, type Diagnostic } from "./diagnostics.ts";
-import { compileFlags, ELF_PATH, linkArgs, objectPath, PROJECT_ROOT, SDK_ROOT, type Template } from "./sdk.ts";
+import { BOOT_LINKER_SCRIPT, bootScript, compileFlags, ELF_PATH, linkArgs, objectPath, PROJECT_ROOT, SDK_LINKER_SCRIPT, SDK_ROOT, type Template } from "./sdk.ts";
 import type { TarEntry } from "./tar.ts";
 
 /** What the build needs of the toolchain's session (`createSession()`). */
@@ -102,6 +102,7 @@ export async function buildProject(session: ToolSession, files: SourceFile[], wr
 
   let err = "";
   await session.remove(ELF_PATH);
+  if (template === "boot") await session.writeFile(BOOT_LINKER_SCRIPT, bootScript(td.decode((await session.readFile(`${SDK_ROOT}/${SDK_LINKER_SCRIPT}`))!)));
   const rc = await session.exec(linkArgs(objects, template), {
     stderr: (b) => {
       if (b) err += td.decode(b, { stream: true });

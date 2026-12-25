@@ -19,6 +19,7 @@ export { askLabels, BOARD_PINS, context, onBoard, failingChecks, lessonAsks } fr
 export { addWired, RECIPES } from "./src/phone/autowire.ts";
 export { canStart, devicesOf, insertSnippet, insertUnder, snippetGroups, starterCode } from "./src/phone/snippets.ts";
 export { challengesFor } from "./src/phone/challenges.ts";
+export { challengesOf, ownGoal, partsInUse, sayGoal } from "./src/phone/ownGoals.ts";
 export { handedIn, ofStudent } from "./src/phone/results.ts";
 export { pinCheck, renamePin } from "./src/phone/pinCheck.ts";
 export { wiredPinsOf } from "./src/cube/wiredPins.ts";

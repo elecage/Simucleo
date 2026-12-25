@@ -5,6 +5,8 @@ import { CHANGED, entryKey, INTEGRITY_KO, lessonCell, mergeResults, parseResults
 import { PART_BY_KIND } from "../parts";
 import { slug } from "../run/ProjectMenu";
 import { decodeShare, findFragments } from "../share/link";
+import { sent } from "../share/replies";
+import { about, type Reply } from "../share/reply";
 import { Back } from "./back";
 import { ConfirmButton } from "./ConfirmButton";
 import { handOver } from "./handOver";
@@ -18,10 +20,12 @@ const when = (h: Handed) => {
 interface Props {
   /** Open a student's circuit. */
   onOpen: (link: string, student: string) => void;
+  /** Send a word back. */
+  onReply: (r: Reply) => void;
   onClose: () => void;
 }
 
-export function PhoneResults({ onOpen, onClose }: Props) {
+export function PhoneResults({ onOpen, onReply, onClose }: Props) {
   const [all, setAll] = useState<Kept[] | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [text, setText] = useState("");
@@ -119,6 +123,7 @@ export function PhoneResults({ onOpen, onClose }: Props) {
                       ))}
                     </ul>
                     <p className="touch-hint">{[when(last), e.lesson.attempts ? t("확인 {n}번", { n: e.lesson.attempts }) : ""].filter(Boolean).join(" · ")}</p>
+                    <Answer to={last} title={lesson.title} onSend={onReply} />
                     {before.length > 0 && (
                       <details className="result-more">
                         <summary>{t("이전에 낸 것 {n}개", { n: before.length })}</summary>
@@ -165,6 +170,38 @@ export function PhoneResults({ onOpen, onClose }: Props) {
           </details>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** "답장": a word to the student about what was handed in last. */
+function Answer({ to, title, onSend }: { to: Handed; title: string; onSend: (r: Reply) => void }) {
+  const [text, setText] = useState("");
+  const [old, setOld] = useState<Reply[]>([]);
+  const startedAt = String(to.result.file.lessons[0].startedAt ?? "");
+  const refresh = () => void sent.all().then((all) => setOld(about(all, to.lesson, startedAt)));
+  useEffect(refresh, [to.lesson, startedAt]);
+  // (Read from a table: it does not say which piece of work it is of.)
+  if (!startedAt) return null;
+  return (
+    <div className="answer">
+      {old.map((r) => (
+        <p key={r.at} className="touch-hint">
+          💬 {new Date(r.at).toLocaleString()} · {r.text} <button onClick={() => onSend(r)}>{t("링크 다시 보기")}</button>
+        </p>
+      ))}
+      <textarea value={text} rows={2} maxLength={1000} placeholder={t("학생에게 답장 쓰기")} onChange={(e) => setText(e.target.value)} aria-label={t("답장")} />
+      <button
+        disabled={!text.trim()}
+        onClick={() => {
+          const r: Reply = { to: to.lesson, startedAt, title, student: to.from.result.file.student.trim().slice(0, 60), text: text.trim(), at: new Date().toISOString() };
+          void sent.add(r).then(refresh);
+          setText("");
+          onSend(r);
+        }}
+      >
+        {t("답장 링크 만들기")}
+      </button>
     </div>
   );
 }

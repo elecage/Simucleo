@@ -11,8 +11,10 @@ interface Props {
   onShare: () => void;
   /** Send it as a task ("과제"). */
   onTask?: () => void;
+  /** Make a lesson of it, or change the lesson that is open. */
+  onLesson?: { change: boolean; go: () => void };
   onSave: () => void;
-  onPicture: () => void;
+  onPicture: (as: "png" | "svg") => void;
   /** The code as a project for STM32CubeIDE. */
   onIde?: () => void;
   /** The circuit as it was at earlier builds. */
@@ -23,7 +25,7 @@ interface Props {
   onClose: () => void;
 }
 
-export function CircuitMenu({ title, own, onShare, onTask, onSave, onPicture, onIde, onHistory, onCopy, onElf, onClose }: Props) {
+export function CircuitMenu({ title, own, onShare, onTask, onLesson, onSave, onPicture, onIde, onHistory, onCopy, onElf, onClose }: Props) {
   const elf = useRef<HTMLInputElement>(null);
   const then = (f: () => void) => () => {
     onClose();
@@ -41,8 +43,12 @@ export function CircuitMenu({ title, own, onShare, onTask, onSave, onPicture, on
         ) : <b>{title}</b>}
         <button onClick={then(onShare)}>{t("🔗 링크·QR로 공유")}</button>
         {onTask && <button onClick={then(onTask)}>{t("📝 과제로 내기 (선생님)")}</button>}
+        {onLesson && <button onClick={then(onLesson.go)}>{onLesson.change ? t("📖 레슨 고치기 (선생님)") : t("📖 레슨으로 만들기 (선생님)")}</button>}
         <button onClick={then(onSave)}>{t("💾 파일로 저장")}</button>
-        <button onClick={then(onPicture)}>{t("🖼 그림으로 저장")}</button>
+        <div className="menu-row">
+          <button onClick={then(() => onPicture("png"))}>{t("🖼 그림으로 저장")}</button>
+          <button onClick={then(() => onPicture("svg"))} aria-label={t("SVG 그림으로 저장")} title={t("크게 늘려도 깨지지 않는 그림입니다. 문서나 인쇄물에 넣을 때 쓰세요.")}>SVG</button>
+        </div>
         {onIde && <button onClick={then(onIde)}>{t("⬇ CubeIDE 프로젝트로 저장")}</button>}
         {onHistory && <button onClick={then(onHistory)}>{t("🕘 이전 상태로 돌아가기")}</button>}
         {onCopy && <button onClick={then(onCopy)}>{t("📋 내 회로로 복사")}</button>}

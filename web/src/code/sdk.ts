@@ -31,9 +31,12 @@ export const ARCH_FLAGS = [
  * stm32f4xx_hal_conf.h, stm32f4xx_it.c, MSP, SystemClock_Config and
  * syscalls.c in its files and takes only the start-up code, SystemInit and the
  * HAL drivers prebuilt; "rtos" the template of the FreeRTOS examples:
- * hal-common with freertos-common's handlers and time base, and the kernel.
+ * hal-common with freertos-common's handlers and time base, and the kernel;
+ * "boot" hal-common in the first 32 KB of flash (the bootloader, which must
+ * not grow into what it writes); "bare" nothing but the project's own files.
  */
-export type Template = "hal" | "cube" | "rtos";
+export const TEMPLATES = ["hal", "cube", "rtos", "boot", "bare"] as const;
+export type Template = (typeof TEMPLATES)[number];
 
 /** clang flags for a student's .c file. */
 export function compileFlags(projectIncludes: string[], template: Template = "hal"): string[] {
@@ -82,9 +85,12 @@ export const RTOS_OBJECTS = [
   ...["tasks", "queue", "list", "timers", "event_groups", "stream_buffer", "port", "heap_4", "cmsis_os2"],
   ...["stm32f4xx_it", "stm32f4xx_hal_timebase_tim", "freertos_hooks"],
 ].map((o) => `lib/rtos/${o}.o`);
-export const objectsFor = (t: Template) => (t === "cube" ? CUBE_OBJECTS : t === "rtos" ? [...SDK_OBJECTS.filter((o) => !o.endsWith("_it.o")), ...RTOS_OBJECTS] : SDK_OBJECTS);
+export const objectsFor = (t: Template) => (t === "bare" ? [] : t === "cube" ? CUBE_OBJECTS : t === "rtos" ? [...SDK_OBJECTS.filter((o) => !o.endsWith("_it.o")), ...RTOS_OBJECTS] : SDK_OBJECTS);
 export const SDK_LIBS = ["lib/libgcc.a", "lib/libc_nano.a", "lib/libm.a", "lib/libnosys.a"];
 export const SDK_LINKER_SCRIPT = "lib/STM32F401RETx_FLASH.ld";
+/** The linker script of "boot", made of the SDK's by `bootScript`. */
+export const BOOT_LINKER_SCRIPT = `${OUT}/boot.ld`;
+export const bootScript = (ld: string) => ld.replace(/(FLASH[^\n]*LENGTH\s*=\s*)512K/, "$132K");
 
 /** Every file of the SDK bundle the link needs (checked when packing it). */
 export const SDK_LINK_FILES = [
@@ -105,16 +111,18 @@ export const ELF_PATH = `${OUT}/app.elf`;
 /** ld.lld's command line, the same order as arm-none-eabi-gcc's. */
 export function linkArgs(objects: string[], template: Template = "hal"): string[] {
   const s = (p: string) => `${SDK_ROOT}/${p}`;
+  // (A clock_config.c of the project takes the place of the template's.)
+  const ownClock = objects.some((o) => o.endsWith("clock_config.o"));
   return [
     "ld.lld",
     "-o",
     ELF_PATH,
     "-T",
-    s(SDK_LINKER_SCRIPT),
+    template === "boot" ? BOOT_LINKER_SCRIPT : s(SDK_LINKER_SCRIPT),
     "--gc-sections",
     s("lib/crti.o"),
     s("lib/crtbegin.o"),
-    ...objectsFor(template).map(s),
+    ...objectsFor(template).filter((o) => !ownClock || !o.endsWith("/clock_config.o")).map(s),
     ...objects,
     s("lib/libhal.a"),
     "--start-group",

@@ -10,7 +10,7 @@ import { ConfirmButton } from "../phone/ConfirmButton";
 import { nucleoSignal } from "../parts/nucleo";
 import type { Netlist } from "../sim/simulator";
 import type { Runner } from "../sim/useRunner";
-import { behaviourLabel, evaluateBehaviour, gradeMs, probedPins, Recording } from "./behaviour";
+import { behaviourLabel, evaluateBehaviour, gradeMs, lessonPlan, probedPins, Recording } from "./behaviour";
 import { involved, type Involved } from "./fromWiring";
 import { LESSONS, type LessonEntry } from "./index";
 import { seal } from "./integrity";
@@ -33,6 +33,7 @@ import {
   type ResultsFile,
 } from "./progress";
 import { isWiring, type BehaviourCheck, type CheckResult, type Lesson, type WiringCheck } from "./types";
+import { ReplyNote } from "../share/ReplyNote";
 import { evaluateWiring, shortName, wiringLabel, type WiringContext } from "./wiring";
 
 const nameOf = (kind: string) => PART_BY_KIND[kind]?.name ?? kind;
@@ -316,7 +317,7 @@ export function LessonPanel({
     if (!lesson) return;
     if (!runner.firmware) {
       setMessage(
-        lesson.firmware === "upload"
+        lesson.firmware === "upload" || lesson.code
           ? solo
             ? t("먼저 '코드' 탭에서 코드를 고치고 '빌드'하세요.")
             : lesson.code
@@ -327,8 +328,9 @@ export function LessonPanel({
       return;
     }
     setMessage(null);
-    const total = gradeMs(lesson);
-    const stimuli = (lesson.grade?.stimuli ?? []).map((s) => ({ s, done: false, released: false }));
+    const plan = lessonPlan(lesson, (kind, prop) => project.parts.find((p) => p.kind === kind)?.props[prop]);
+    const total = plan.ms;
+    const stimuli = plan.stimuli.map((s) => ({ s, done: false, released: false }));
     const rec = new Recording();
     const epoch = (Date.now() % 1_000_000_000) + 1;
     const partOf = (kind: string) => project.parts.find((p) => p.kind === kind)?.id;
@@ -357,6 +359,12 @@ export function LessonPanel({
       runner.setSpeedCap(Infinity);
       runner.holdBreaks(false);
       runner.setProbes([], "lesson");
+      // What the run set for a check's "when" goes back to where it was.
+      for (const { s, done } of stimuli)
+        if (done && "set" in s && !lesson.grade?.stimuli?.includes(s)) {
+          const old = project.parts.find((p) => p.kind === s.set.kind)?.props[s.set.prop];
+          if (old !== undefined) onSetProp(s.set.kind, s.set.prop, old);
+        }
       for (const st of stimuli) {
         if ("press" in st.s && st.done && !st.released) {
           st.released = true;
@@ -367,7 +375,11 @@ export function LessonPanel({
     const finish = () => {
       if (finished) return;
       stop();
-      const partsOfKind = (kind: string) => project.parts.filter((p) => p.kind === kind).map((p) => p.id);
+      const partsOfKind = (kind: string, color?: string) => project.parts.filter((p) => p.kind === kind && (!color || p.props.color === color)).map((p) => p.id);
+      const partOfRun = (c: BehaviourCheck) => {
+        const span = plan.span(c);
+        return span ? rec.part(span) : rec;
+      };
       const results: { key: string; step: number; label: string; result: CheckResult }[] = [];
       lesson.steps.forEach((s, i) =>
         s.checks.forEach((c, j) => {
@@ -376,7 +388,7 @@ export function LessonPanel({
             key: checkKey(i, j),
             step: i,
             label: c.label ?? behaviourLabel(c, short),
-            result: evaluateBehaviour(c, rec, partsOfKind, short),
+            result: evaluateBehaviour(c, partOfRun(c), partsOfKind, short),
           });
         }),
       );
@@ -668,6 +680,7 @@ export function LessonPanel({
               )}
             </details>
           )}
+          {mine && <ReplyNote to={lesson.id} startedAt={mine.startedAt} />}
           {solo?.intro}
           {!solo && <p className="hint" data-testid="lesson-firmware">
             {t("펌웨어: {name}", { name: runner.firmware ?? t("없음") })}

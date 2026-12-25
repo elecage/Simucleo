@@ -122,10 +122,12 @@ function editable(project, file) {
   return { template: "hal", main: `${project}/main.c` };
 }
 
-/** Try-its (by index) that need what only the PC screen has: other tabs, or editing code of several files. */
-const PC_ONLY = /(레지스터|SWV|RTOS) 탭|상태 줄/;
+/** Try-its (by index) that need what only the PC screen has: editing code of several files. */
 const CODE = /코드 탭|코드에서/;
-const pcOnly = (entry) => (entry.ko?.tryIt ?? []).flatMap((s, i) => (PC_ONLY.test(s) || (CODE.test(s) && !entry.code) ? [i] : []));
+const pcOnly = (entry) => (entry.ko?.tryIt ?? []).flatMap((s, i) => (CODE.test(s) && !entry.code ? [i] : []));
+/** Those that look at one of the tabs the phone screen has together as "보드 속". */
+const INSIDE = /(레지스터|SFR|메모리|FLASH|SWV|RTOS) 탭/;
+const inside = (entry) => (entry.ko?.tryIt ?? []).flatMap((s, i) => (INSIDE.test(s) ? [i] : []));
 
 /** Does the example read the board's button B1 (PC13)? The phone screen leaves out one that does nothing. */
 function usesB1(project) {
@@ -157,6 +159,8 @@ for (const [project, file, description, opt] of EXAMPLES) {
   if (code) entry.code = code;
   const pc = pcOnly(entry);
   if (pc.length) entry.pcOnly = pc;
+  const seen = inside(entry);
+  if (seen.length) entry.inside = seen;
   if (!usesB1(project)) entry.b1 = false;
   // A project with the wiring the firmware expects (web/examples/<name>.simucleo.json).
   const projectFile = `${entry.name}.simucleo.json`;

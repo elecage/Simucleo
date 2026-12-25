@@ -21,6 +21,8 @@ export interface Example {
   en?: ExampleText;
   /** Indexes in `tryIt` that only the PC screen can do. */
   pcOnly?: number[];
+  /** Those done in the phone screen's "보드 속" tab. */
+  inside?: number[];
   /** false: the firmware never reads the board's button B1. */
   b1?: boolean;
   /** A project file with the wiring this firmware expects. */

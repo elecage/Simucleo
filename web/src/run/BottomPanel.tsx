@@ -10,6 +10,7 @@ import { t } from "../i18n";
 import { DEFAULT_SETTINGS, SwvView, useSwvState } from "./SwvView";
 import type { SwvSettings } from "./swv";
 import { Console, Phone } from "./Terminals";
+import { Memory, Registers } from "./CoreViews";
 import { FlashView } from "./FlashView";
 import { SfrView } from "./SfrView";
 import { XmodemSend, type SendFile, type UploadedFile } from "./XmodemSend";
@@ -19,8 +20,6 @@ const CodePanel = lazy(() => import("../code/CodePanel"));
 
 /** A fixed tab, or `bt:<part id>` for an HC-05's phone. */
 type Tab = "console" | "code" | "source" | "waveform" | "rtos" | "swv" | "flash" | "registers" | "sfr" | "memory" | `bt:${string}`;
-
-const hex = (v: number, w = 8) => "0x" + (v >>> 0).toString(16).toUpperCase().padStart(w, "0");
 
 export function BottomPanel({
   runner,
@@ -169,74 +168,5 @@ export function BottomPanel({
         )}
       </div>
     </section>
-  );
-}
-
-function Registers({ runner }: { runner: Runner }) {
-  const f = runner.frame;
-  if (!f) return <p className="hint">{t("펌웨어를 불러오면 레지스터가 보입니다.")}</p>;
-  const names = ["R0", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9", "R10", "R11", "R12", "SP", "LR", "PC"];
-  const x = f.xpsr >>> 0;
-  const flags = ["N", "Z", "C", "V", "Q"].map((n, i) => (x & (1 << (31 - i)) ? n : n.toLowerCase())).join("");
-  return (
-    <div className="registers">
-      <table>
-        <tbody>
-          {names.map((n, i) => (
-            <tr key={n}>
-              <th>{n}</th>
-              <td>{hex(f.regs[i])}</td>
-              <td className="dim">{i === 15 && f.function ? `<${f.function}>` : (f.regs[i] | 0).toString()}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <table>
-        <tbody>
-          <tr><th>xPSR</th><td>{hex(x)}</td><td className="dim">{flags}</td></tr>
-          <tr><th>MSP</th><td>{hex(f.msp)}</td><td /></tr>
-          <tr><th>PSP</th><td>{hex(f.psp)}</td><td /></tr>
-          <tr><th>{t("모드")}</th><td colSpan={2}>{f.exception ? `Handler (${f.exception})` : "Thread"}</td></tr>
-          <tr><th>{t("클럭")}</th><td colSpan={2}>{(f.clockHz / 1e6).toFixed(1)} MHz</td></tr>
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function Memory({ runner }: { runner: Runner }) {
-  const [addrText, setAddrText] = useState("0x20000000");
-  const addr = (parseInt(addrText, 16) || 0) >>> 0;
-  const timeMs = runner.frame?.timeMs;
-  const { readMemory } = runner;
-  // Refresh with every frame while this tab is open.
-  useEffect(() => {
-    readMemory(addr & ~0xf, 256);
-  }, [addr, timeMs, readMemory]);
-  const mem = runner.memory;
-  const rows = [];
-  if (mem) {
-    for (let r = 0; r < mem.bytes.length; r += 16) {
-      const chunk = Array.from(mem.bytes.slice(r, r + 16));
-      rows.push(
-        <tr key={r}>
-          <th>{hex(mem.addr + r)}</th>
-          <td>{chunk.map((b) => b.toString(16).padStart(2, "0")).join(" ")}</td>
-          <td className="dim">{chunk.map((b) => (b >= 32 && b < 127 ? String.fromCharCode(b) : ".")).join("")}</td>
-        </tr>,
-      );
-    }
-  }
-  return (
-    <div className="memory">
-      <label>
-        {t("주소")}{" "}
-        <input value={addrText} onChange={(e) => setAddrText(e.target.value)} aria-label={t("메모리 주소")} />
-      </label>
-      <span className="hint">{t(" 0x08000000 플래시 · 0x20000000 SRAM · 0x40000000 Peripheral")}</span>
-      <table>
-        <tbody>{rows}</tbody>
-      </table>
-    </div>
   );
 }

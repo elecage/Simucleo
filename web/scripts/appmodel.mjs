@@ -14,6 +14,10 @@ export { PART_BY_KIND, busCatalog, boardSignals } from "./src/parts/index.ts";
 export { toCircuit } from "./src/editor/model.ts";
 export { projectNets } from "./src/editor/nets.ts";
 export { askLabels, BOARD_PINS, failingChecks, lessonAsks } from "./src/phone/lessons.ts";
+export { addWired, RECIPES } from "./src/phone/autowire.ts";
+export { canStart, devicesOf, insertSnippet, insertUnder, snippetGroups, starterCode } from "./src/phone/snippets.ts";
+export { wiredPinsOf } from "./src/cube/wiredPins.ts";
+export { defaultProject } from "./src/editor/model.ts";
 export { pinChoices, withPicks, without } from "./src/phone/wires.ts";
 `;
 

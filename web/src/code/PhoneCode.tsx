@@ -1,13 +1,17 @@
 // The code tab on a phone. Tapping a number in the code offers to change it
 // (no keyboard needed); typing in the code itself is switched on with
-// "편집", which adds a row of the symbols a phone keyboard hides.
-import { redo, undo } from "@codemirror/commands";
-import type { EditorView } from "@codemirror/view";
+// "편집", which adds a row of the symbols a phone keyboard hides. Tapping a
+// line offers to change that line, and "＋ 조각" puts in code for the parts.
+import { copyLineDown, deleteLine, moveLineDown, moveLineUp, redo, toggleLineComment, undo } from "@codemirror/commands";
+import { EditorView } from "@codemirror/view";
 import { useEffect, useMemo, useState, type PointerEvent, type RefObject } from "react";
 import { t } from "../i18n/index.ts";
 import { ConfirmButton } from "../phone/ConfirmButton.tsx";
 import { setTyping } from "./cm.ts";
+import { Snippets } from "./Snippets.tsx";
 import type { CompilerState } from "./compiler.ts";
+import type { WiredPins } from "../cube/wiring.ts";
+import { insertSnippet, insertUnder, snippetGroups, type Snippet } from "../phone/snippets.ts";
 import { codeNumbers, newNumber, numberAt, stepNumber } from "./numbers.ts";
 
 interface Problem {
@@ -37,7 +41,11 @@ interface Props {
   onGoto: (file: string | null, line: number | null) => void;
   onBuild: () => void;
   onReset?: () => void;
+  /** The configuration tool, for a project made with it. */
+  onConfig?: () => void;
   onTyping: (on: boolean) => void;
+  /** What the board's pins are wired to: the snippets are about that. */
+  wired?: WiredPins;
 }
 
 const KEYS = ["Tab", ";", "(", ")", "{", "}", "=", "<", ">", "\"", "&", "|", "!", "+", "-", "*", "/", "_", "#", "[", "]", ","];
@@ -54,16 +62,26 @@ const baseName = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 /** Tapping a tool must not take the focus (and the keyboard) from the code. */
 const keepFocus = (e: PointerEvent) => e.preventDefault();
 
-export function PhoneCode({ host, view, doc, text, files, active, onFile, comp, downloaded, status, failed, problems, notice, onGoto, onBuild, onReset, onTyping }: Props) {
+export function PhoneCode({ host, view, doc, text, files, active, onFile, comp, downloaded, status, failed, problems, notice, onGoto, onBuild, onReset, onConfig, onTyping, wired }: Props) {
   const [typing, setOn] = useState(false);
   const [asking, setAsking] = useState(false);
   /** Where the number being changed starts. */
   const [at, setAt] = useState<number | null>(null);
+  /** The line (1-based) tapped. */
+  const [line, setLine] = useState<number | null>(null);
+  /** The pieces of code are offered. */
+  const [picking, setPicking] = useState(false);
+  const [said, setSaid] = useState<string | null>(null);
   // `text` follows an edit a little later: draw the new number at once.
   const [, redraw] = useState(0);
   useEffect(() => {
     setOn(false);
     setAt(null);
+    setLine(null);
+    // A generated main.c is long: open it where one's own code goes.
+    const v = view.current;
+    const loop = v?.state.doc.toString().indexOf("/* USER CODE BEGIN WHILE */") ?? -1;
+    if (v && loop >= 0) requestAnimationFrame(() => v.dispatch({ selection: { anchor: loop }, effects: EditorView.scrollIntoView(loop, { y: "start" }) }));
   }, [doc]);
   useEffect(() => onTyping(typing), [typing, onTyping]);
   useEffect(() => () => onTyping(false), [onTyping]);
@@ -75,11 +93,13 @@ export function PhoneCode({ host, view, doc, text, files, active, onFile, comp, 
 
   const choose = (from: number, to: number) => {
     setAt(from);
+    setLine(null);
     view.current?.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: true });
   };
   const type = (on: boolean) => {
     setOn(on);
     setAt(null);
+    setLine(null);
     view.current?.dispatch({ effects: setTyping(on) });
     if (on) view.current?.focus();
     else view.current?.contentDOM.blur();
@@ -96,7 +116,37 @@ export function PhoneCode({ host, view, doc, text, files, active, onFile, comp, 
     v.dispatch(v.state.replaceSelection(key === "Tab" ? "  " : key), { scrollIntoView: true, userEvent: "input" });
     v.focus();
   };
+  const state = view.current?.state;
+  const chosen = line !== null && state && line <= state.doc.lines ? state.doc.line(line) : null;
+  const chooseLine = (n: number) => {
+    const v = view.current;
+    if (!v) return;
+    const l = v.state.doc.line(Math.min(Math.max(n, 1), v.state.doc.lines));
+    setAt(null);
+    setLine(l.number);
+    v.dispatch({ selection: { anchor: l.to }, scrollIntoView: true });
+  };
+  /** A command of the editor on the chosen line; the line stays chosen where it went. */
+  const onLine = (command: (v: EditorView) => boolean) => {
+    const v = view.current;
+    if (!v) return;
+    command(v);
+    chooseLine(v.state.doc.lineAt(v.state.selection.main.head).number);
+    redraw((n) => n + 1);
+  };
+  const place = typing ? (state?.doc.lineAt(state.selection.main.head).number ?? null) : line;
+  const put = (s: Snippet) => {
+    const v = view.current;
+    if (!v) return;
+    const done = insertSnippet(now(), s, place);
+    setPicking(false);
+    if (!done) return setSaid(t("넣을 곳을 찾지 못했습니다. 함수 안의 줄을 먼저 누르세요."));
+    setSaid(null);
+    v.dispatch({ changes: done.changes, userEvent: "input" });
+    chooseLine(v.state.doc.lineAt(done.cursor).number);
+  };
   const build = () => {
+    setSaid(null);
     if (comp.phase === "ready" || downloaded || agreed()) {
       if (typing) type(false);
       onBuild();
@@ -110,8 +160,19 @@ export function PhoneCode({ host, view, doc, text, files, active, onFile, comp, 
       <div className="phone-code-bar">
         <button className="primary" onClick={build} disabled={busy}>{t("▶ 빌드")}</button>
         <button onClick={() => type(!typing)} aria-pressed={typing}>{typing ? t("✓ 편집 끝") : t("⌨ 편집")}</button>
+        <button onClick={() => setPicking(true)}>{t("＋ 조각")}</button>
         <button className="icon" onPointerDown={keepFocus} onClick={() => view.current && undo(view.current)} aria-label={t("실행 취소")}>↶</button>
         <button className="icon" onPointerDown={keepFocus} onClick={() => view.current && redo(view.current)} aria-label={t("다시 실행")}>↷</button>
+        {onConfig && (
+          <button
+            onClick={() => {
+              if (typing) type(false);
+              onConfig();
+            }}
+          >
+            {t("⚙ 설정")}
+          </button>
+        )}
         {onReset && (
           <ConfirmButton
             label={t("원래대로")}
@@ -124,6 +185,7 @@ export function PhoneCode({ host, view, doc, text, files, active, onFile, comp, 
           />
         )}
       </div>
+      {picking && <Snippets groups={snippetGroups(now(), wired ?? {})} under={insertUnder(now(), place)} onPick={put} onClose={() => setPicking(false)} />}
       {asking && (
         <div className="code-ask" role="alertdialog" aria-label={t("컴파일러 받기")}>
           <p>{t("처음 한 번 컴파일러를 받습니다 (약 20 MB, 와이파이 권장). 코드는 이 폰 안에서 빌드됩니다.")}</p>
@@ -147,7 +209,7 @@ export function PhoneCode({ host, view, doc, text, files, active, onFile, comp, 
         </div>
       )}
       {!typing && (
-        <p className={failed ? "phone-code-status error" : "phone-code-status"} data-testid="build-status">{notice ?? status}</p>
+        <p className={failed ? "phone-code-status error" : "phone-code-status"} data-testid="build-status">{said ?? notice ?? status}</p>
       )}
       {comp.phase === "loading" && !comp.starting && comp.total > 0 && <progress className="code-progress" max={comp.total} value={comp.done} />}
       {!typing && problems.length > 0 && (
@@ -186,13 +248,44 @@ export function PhoneCode({ host, view, doc, text, files, active, onFile, comp, 
           if (pos === null || pos === undefined) return;
           const n = numberAt(now(), pos);
           if (n) choose(n.from, n.to);
-          else setAt(null);
+          else chooseLine(view.current!.state.doc.lineAt(pos).number);
         }}
       />
       {number ? (
         <NumberBar key={number.from} value={number.text} name={label ? label.name : t("숫자")} note={label?.note} onChange={change} onClose={() => setAt(null)} />
+      ) : chosen && !typing ? (
+        <div className="line-bar" data-testid="line-bar">
+          <div className="line-edit">
+            <span className="dim">{chosen.number}</span>
+            <input
+              type="text"
+              value={chosen.text.trimStart()}
+              aria-label={t("{n}번째 줄 고치기", { n: chosen.number })}
+              autoCapitalize="off"
+              autoComplete="off"
+              autoCorrect="off"
+              spellCheck={false}
+              onChange={(e) => {
+                const from = chosen.from + (chosen.text.length - chosen.text.trimStart().length);
+                view.current?.dispatch({ changes: { from, to: chosen.to, insert: e.target.value }, userEvent: "input.type" });
+                redraw((n) => n + 1);
+              }}
+              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+              enterKeyHint="done"
+            />
+            <button className="icon" onClick={() => setLine(null)} aria-label={t("줄 고치기 닫기")}>×</button>
+          </div>
+          <div className="line-do">
+            <button onClick={() => setPicking(true)}>{t("＋ 아래에")}</button>
+            <button className="icon" onClick={() => onLine(moveLineUp)} aria-label={t("줄 위로")}>▲</button>
+            <button className="icon" onClick={() => onLine(moveLineDown)} aria-label={t("줄 아래로")}>▼</button>
+            <button className="icon" onClick={() => onLine(copyLineDown)} aria-label={t("줄 복사")}>⧉</button>
+            <button className="icon" onClick={() => onLine(toggleLineComment)} aria-label={t("줄 끄기 (주석)")}>//</button>
+            <button className="icon" onClick={() => onLine(deleteLine)} aria-label={t("줄 지우기")}>🗑</button>
+          </div>
+        </div>
       ) : (
-        !typing && <p className="touch-hint">{t("밑줄 친 숫자를 누르면 값을 바꿀 수 있습니다. 바꾼 뒤 ▶ 빌드를 누르세요.")}</p>
+        !typing && <p className="touch-hint">{t("숫자를 누르면 값을, 줄을 누르면 그 줄을 고칩니다. ＋ 조각은 부품에 맞는 코드를 넣습니다. 바꾼 뒤 ▶ 빌드를 누르세요.")}</p>
       )}
       {typing && (
         <div className="code-keys" role="group" aria-label={t("기호 넣기")}>

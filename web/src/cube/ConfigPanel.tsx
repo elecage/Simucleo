@@ -4,6 +4,7 @@
 // so the toolbar and the circuit never move. It edits a draft of the
 // configuration; "코드 생성" writes the files into the code tab's project,
 // keeping the USER CODE regions.
+import { Back } from "../phone/back.ts";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { CodeProject } from "../code/project.ts";
 import { AHB_DIVS, APB_DIVS, computeClock, HSE_HZ, HSI_HZ, PLLP_VALUES, type ClockConfig, type ClockIssue } from "./clock.ts";
@@ -37,6 +38,7 @@ import { diffLines, diffStats, foldDiff } from "./diff.ts";
 import { wiringCheck, type WiredPins } from "./wiring.ts";
 import { download } from "../editor/project.ts";
 import { t } from "../i18n/index.ts";
+import { ConfirmBox } from "../phone/ConfirmButton.tsx";
 import "./cube.css";
 
 export interface ConfigPanelProps {
@@ -50,13 +52,15 @@ export interface ConfigPanelProps {
   wired?: WiredPins;
   /** Messages to show first (what an import left out). */
   notes?: string[];
+  /** The phone screen: the pins as a list, questions on the page itself, closed once the code is made. */
+  phone?: boolean;
 }
 
 type Tab = "pins" | "clock" | "peripherals" | "code";
 
 const mhz = (hz: number) => `${+(hz / 1e6).toFixed(3)} MHz`;
 
-export default function ConfigPanel({ code, start, onApply, onClose, wired, notes: notes0 = [] }: ConfigPanelProps) {
+export default function ConfigPanel({ code, start, onApply, onClose, wired, notes: notes0 = [], phone }: ConfigPanelProps) {
   const isCube = code?.template === "cube";
   const initial = useMemo(() => {
     if (start) return { config: clone(start), warnings: [] as string[] };
@@ -83,9 +87,15 @@ export default function ConfigPanel({ code, start, onApply, onClose, wired, note
       return f(c) ?? c;
     });
 
+  const [asking, setAsking] = useState<{ question: string; yes: string; go: () => void } | null>(null);
+  const ask = (question: string, yes: string, go: () => void) => {
+    if (phone) setAsking({ question, yes, go });
+    else if (window.confirm(question)) go();
+  };
+
   const close = () => {
-    if (isCube && JSON.stringify(cfg) !== saved && !window.confirm(t("코드를 생성하지 않은 설정 변경이 있습니다. 버리고 닫을까요?"))) return;
-    onClose();
+    if (isCube && JSON.stringify(cfg) !== saved) ask(t("코드를 생성하지 않은 설정 변경이 있습니다. 버리고 닫을까요?"), t("버리고 닫기"), onClose);
+    else onClose();
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -97,15 +107,15 @@ export default function ConfigPanel({ code, start, onApply, onClose, wired, note
 
   const generateNow = () => {
     if (hasErrors(issues)) return;
-    let next: CodeProject;
-    if (isCube) next = applyRegeneration(code!, cfg);
-    else {
-      if (code && !window.confirm(t("지금 코드 탭의 코드를 설정 도구 프로젝트로 바꿉니다(회로는 그대로). 계속할까요?"))) return;
-      next = newCubeProject(cfg);
-    }
-    onApply(next);
-    setSaved(JSON.stringify(cfg));
-    setDone(t("코드를 생성했습니다 ({time}). 코드 탭에서 ▶ 빌드하세요.", { time: new Date().toLocaleTimeString() }));
+    const make = (next: CodeProject) => {
+      onApply(next);
+      if (phone) return onClose();
+      setSaved(JSON.stringify(cfg));
+      setDone(t("코드를 생성했습니다 ({time}). 코드 탭에서 ▶ 빌드하세요.", { time: new Date().toLocaleTimeString() }));
+    };
+    if (isCube) make(applyRegeneration(code!, cfg));
+    else if (code) ask(t("지금 코드 탭의 코드를 설정 도구 프로젝트로 바꿉니다(회로는 그대로). 계속할까요?"), t("바꾸기"), () => make(newCubeProject(cfg)));
+    else make(newCubeProject(cfg));
   };
 
   const loadIoc = async (f: File) => {
@@ -115,10 +125,8 @@ export default function ConfigPanel({ code, start, onApply, onClose, wired, note
     setTab("pins");
   };
 
-  return (
-    <div className="cube-panel" data-testid="config-panel" role="dialog" aria-label={t("설정 도구")}>
-      <div className="cube-bar">
-        <b>{t("⚙ 설정 (.ioc)")}</b>
+  const project = (
+    <>
         <label className="cube-name">
           {t("프로젝트")}{" "}
           <input aria-label={t("CubeIDE 프로젝트 이름")} value={cfg.projectName} onChange={(e) => update((c) => void (c.projectName = e.target.value))} size={14} />
@@ -133,16 +141,29 @@ export default function ConfigPanel({ code, start, onApply, onClose, wired, note
             ))}
           </select>
         </label>
+    </>
+  );
+  const iocFiles = (
+    <>
+        <button onClick={() => iocInput.current?.click()} title={t("CubeMX .ioc 파일을 읽어 이 설정으로")}>
+          {t(".ioc 불러오기")}
+        </button>
+        <input ref={iocInput} type="file" accept={phone ? undefined : ".ioc"} hidden data-testid="ioc-input" onChange={(e) => e.target.files?.[0] && void loadIoc(e.target.files[0])} />
+        <button onClick={() => download(`${cfg.projectName || "simucleo"}.ioc`, new Blob([exportIoc(cfg)], { type: "text/plain" }))}>{t(".ioc 내보내기")}</button>
+    </>
+  );
+
+  return (
+    <div className={phone ? "cube-panel phone" : "cube-panel"} data-testid="config-panel" role="dialog" aria-label={t("설정 도구")}>
+      <div className="cube-bar">
+        <b>{phone ? t("⚙ 설정") : t("⚙ 설정 (.ioc)")}</b>
+        {!phone && project}
         <span className={errors ? "cube-count bad" : warns ? "cube-count warn" : "cube-count ok"} data-testid="config-status">
           {errors ? t("오류 {n}", { n: errors }) : t("오류 없음")}
           {warns ? t(" · 경고 {n}", { n: warns }) : ""}
         </span>
         <span className="cube-spacer" />
-        <button onClick={() => iocInput.current?.click()} title={t("CubeMX .ioc 파일을 읽어 이 설정으로")}>
-          {t(".ioc 불러오기")}
-        </button>
-        <input ref={iocInput} type="file" accept=".ioc" hidden data-testid="ioc-input" onChange={(e) => e.target.files?.[0] && void loadIoc(e.target.files[0])} />
-        <button onClick={() => download(`${cfg.projectName || "simucleo"}.ioc`, new Blob([exportIoc(cfg)], { type: "text/plain" }))}>{t(".ioc 내보내기")}</button>
+        {!phone && iocFiles}
         <button className="primary" onClick={() => setTab("code")} title={t("바뀔 코드를 보고 생성합니다")}>
           {t("코드 생성…")}
         </button>
@@ -166,12 +187,29 @@ export default function ConfigPanel({ code, start, onApply, onClose, wired, note
         ))}
       </nav>
       <div className="cube-body">
-        {tab === "pins" && <PinTab cfg={cfg} setCfg={setCfg} issues={issues} wired={wired} />}
+        {tab === "pins" && <PinTab cfg={cfg} setCfg={setCfg} issues={issues} wired={wired} phone={phone} />}
         {tab === "clock" && <ClockTab cfg={cfg} update={update} issues={tree.issues} />}
         {tab === "peripherals" && <PeripheralTab cfg={cfg} setCfg={setCfg} update={update} />}
+        {tab === "code" && phone && (
+          <div className="cube-files-bar">
+            {project}
+            {iocFiles}
+          </div>
+        )}
         {tab === "code" && <CodeTab code={code} cfg={cfg} canGenerate={!hasErrors(issues)} generate={generateNow} done={done} dirty={dirty} />}
       </div>
       <Problems issues={issues} wiring={wiring} notes={notes} onNotes={() => setNotes([])} />
+      {phone && <Back to={close} />}
+      {asking && (
+        <ConfirmBox
+          {...asking}
+          onYes={() => {
+            setAsking(null);
+            asking.go();
+          }}
+          onNo={() => setAsking(null)}
+        />
+      )}
     </div>
   );
 }
@@ -287,11 +325,18 @@ function PackageView({ cfg, issues, selected, onPick }: { cfg: CubeConfig; issue
   );
 }
 
-function PinTab({ cfg, setCfg, issues, wired }: { cfg: CubeConfig; setCfg: (c: CubeConfig) => void; issues: Issue[]; wired?: WiredPins }) {
+function PinTab({ cfg, setCfg, issues, wired, phone }: { phone?: boolean; cfg: CubeConfig; setCfg: (c: CubeConfig) => void; issues: Issue[]; wired?: WiredPins }) {
   const [sel, setSel] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ pin: string; x: number; y: number } | null>(null);
-  const [view, setView] = useState<"package" | "list">("package");
+  const [view, setView] = useState<"package" | "list">(phone ? "list" : "package");
   const [filter, setFilter] = useState<"all" | "used">("all");
+  const [find, setFind] = useState("");
+  const shown = (p: PackagePin) => {
+    if (p.kind !== "io" || (filter === "used" && !cfg.pins[p.name])) return false;
+    const q = find.trim().toUpperCase();
+    // `D7` is the pin printed so, not D7 of another name too.
+    return !q || p.name.startsWith(q) || boardNames(p.name).some((n) => n.toUpperCase().split(/\W+/).includes(q));
+  };
   const assign = (pin: string, signal: string | null) => {
     setCfg(assignPin(cfg, pin, signal));
     setMenu(null);
@@ -300,14 +345,14 @@ function PinTab({ cfg, setCfg, issues, wired }: { cfg: CubeConfig; setCfg: (c: C
   return (
     <div className="cube-pins">
       <div className="cube-pins-left">
-        <div className="cube-seg">
+        {!phone && <div className="cube-seg">
           <button aria-pressed={view === "package"} onClick={() => setView("package")}>
             {t("패키지")}
           </button>
           <button aria-pressed={view === "list"} onClick={() => setView("list")}>
             {t("목록")}
           </button>
-        </div>
+        </div>}
         {view === "package" ? (
           <div className="pkg-wrap" onClick={(e) => e.target === e.currentTarget && setMenu(null)}>
             <PackageView
@@ -352,6 +397,7 @@ function PinTab({ cfg, setCfg, issues, wired }: { cfg: CubeConfig; setCfg: (c: C
             <label>
               <input type="checkbox" checked={filter === "used"} onChange={(e) => setFilter(e.target.checked ? "used" : "all")} /> {t("쓰는 핀만")}
             </label>
+            {phone && <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder={t("핀 찾기 (예: PA5, D13)")} aria-label={t("핀 찾기")} />}
             <table>
               <thead>
                 <tr>
@@ -363,8 +409,8 @@ function PinTab({ cfg, setCfg, issues, wired }: { cfg: CubeConfig; setCfg: (c: C
                 </tr>
               </thead>
               <tbody>
-                {PACKAGE_PINS.filter((p) => p.kind === "io" && (filter === "all" || cfg.pins[p.name])).map((p) => (
-                  <tr key={p.name} className={sel === p.name ? "sel" : ""} onClick={() => setSel(p.name)} data-row={p.name}>
+                {PACKAGE_PINS.filter(shown).map((p) => (
+                  <tr key={p.name} className={sel === p.name ? "sel" : ""} onClick={(e) => setSel(phone && sel === p.name && !(e.target instanceof HTMLSelectElement) ? null : p.name)} data-row={p.name}>
                     <td>{p.number}</td>
                     <td>{p.name}</td>
                     <td className="dim">{boardNames(p.name).join(" ")}</td>
@@ -387,7 +433,7 @@ function PinTab({ cfg, setCfg, issues, wired }: { cfg: CubeConfig; setCfg: (c: C
           </div>
         )}
       </div>
-      <div className="cube-pins-right">{sel ? <PinEditor pin={sel} cfg={cfg} setCfg={setCfg} wired={wired} /> : <p className="dim">{t("핀을 누르면 신호를 고르고 설정합니다. 초록은 쓰는 핀, 빨강은 오류.")}</p>}</div>
+      {(sel || !phone) && <div className="cube-pins-right">{sel ? <PinEditor pin={sel} cfg={cfg} setCfg={setCfg} wired={wired} /> : <p className="dim">{t("핀을 누르면 신호를 고르고 설정합니다. 초록은 쓰는 핀, 빨강은 오류.")}</p>}</div>}
     </div>
   );
 }

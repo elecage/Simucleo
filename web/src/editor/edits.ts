@@ -1,8 +1,8 @@
 // What the editors of the PC screen (App) and the phone screen (phone/)
 // share: a new part's place, a new wire's way, and their names and colours.
 import { PART_BY_KIND } from "../parts";
-import { boardExit, routePoints } from "../schematic/wiring";
-import { pinPosition, type PinRef, type PlacedPart, type Point, type Project } from "./model";
+import { boardExit, choosePin, routePoints } from "../schematic/wiring";
+import { pinKey, pinPosition, type PinRef, type PlacedPart, type Point, type Project } from "./model";
 import { t } from "../i18n";
 
 export const WIRE_COLORS = ["#e53935", "#1e88e5", "#43a047", "#fdd835", "#fb8c00", "#8e24aa", "#212121"];
@@ -43,6 +43,24 @@ export function freeSpot(parts: PlacedPart[], kind: string, c: Point): Point {
     }
   }
   return { x, y };
+}
+
+/** The pins a wire between two terminals of the schematic joins: of each (all GND pins, the two legs of a switch), a free one near the other. */
+export function wireBetween(project: Pick<Project, "parts" | "wires">, a: { part: string; ids: string[] }, b: { part: string; ids: string[] }): { a: PinRef; b: PinRef } | null {
+  const used = new Set(project.wires.flatMap((w) => [pinKey(w.a), pinKey(w.b)]));
+  const options = ({ part, ids }: typeof a) => {
+    const p = project.parts.find((q) => q.id === part);
+    return ids.flatMap((id) => {
+      const at = p && pinPosition(p, id);
+      return at ? [{ id, at, used: used.has(pinKey({ part, pin: id })) }] : [];
+    });
+  };
+  const [optA, optB] = [options(a), options(b)];
+  if (!optA.length || !optB.length) return null;
+  // Each end on the pin of its terminal nearest the other end.
+  const ca = choosePin(optA, optB[0].at)!;
+  const cb = choosePin(optB, ca.at)!;
+  return { a: { part: a.part, pin: ca.id }, b: { part: b.part, pin: cb.id } };
 }
 
 /** Bend points of a wire between two pins: square, and leaving the board on a lane of its own. */

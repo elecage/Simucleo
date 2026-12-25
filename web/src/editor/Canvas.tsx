@@ -269,12 +269,20 @@ export function Canvas({
   useEffect(() => {
     const el = svgRef.current;
     if (!el) return;
+    let settled = 0;
     const ro = new ResizeObserver(() => {
       setBox(`${el.clientWidth}x${el.clientHeight}`);
-      if (operate && !viewMoved.current) fitRef.current();
+      if (!operate || viewMoved.current) return;
+      fitRef.current();
+      // Once more when the size has settled (a phone's keyboard going away).
+      clearTimeout(settled);
+      settled = window.setTimeout(() => !viewMoved.current && fitRef.current(), 250);
     });
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => {
+      clearTimeout(settled);
+      ro.disconnect();
+    };
   }, [operate]);
   /** The view was moved or zoomed since the last fit. */
   const viewMoved = useRef(false);

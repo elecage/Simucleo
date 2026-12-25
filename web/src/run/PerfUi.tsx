@@ -13,9 +13,9 @@ import { t } from "../i18n";
 
 const MODE_LABEL: Record<PerfMode, string> = { auto: t("자동"), off: t("끄기"), on: t("켜기") };
 const MODE_HINT: Record<PerfMode, string> = {
-  auto: t("화면 그리기 때문에 실시간을 못 따라가면 저절로 켠다"),
-  off: t("항상 모든 프레임을 그린다"),
-  on: t("항상 가볍게 그린다"),
+  auto: t("화면을 그리느라 실시간을 못 따라가면 저절로 켭니다"),
+  off: t("항상 모든 프레임을 그립니다"),
+  on: t("항상 가볍게 그립니다"),
 };
 
 /** The 성능 button (and the notice when auto mode switched on) for the status slot. */
@@ -87,7 +87,7 @@ function PerfPopover({ runner, anchor, onClose }: { runner: Runner; anchor: RefO
       </div>
       <p className="hint">
         {t(
-          "{hint}. 켜면 화면을 덜 자주 그리고(초당 30 → 15 → 10 → 5번), 화면 밖 부품과 빛 번짐 효과는 그리지 않고, 파형은 초당 10번까지만 다시 그린다. 시뮬레이션 결과(펌웨어 동작, 채점, 파형 캡처)는 똑같다.",
+          "{hint}. 켜면 화면을 덜 자주 그리고(초당 30 → 15 → 10 → 5번), 화면 밖 부품과 빛 번짐 효과는 그리지 않고, 파형은 초당 10번까지만 다시 그립니다. 시뮬레이션 결과(펌웨어 동작, 채점, 파형 캡처)는 똑같습니다.",
           { hint: MODE_HINT[p.mode] },
         )}
       </p>
@@ -118,9 +118,9 @@ const VERDICT_LABEL: Record<Verdict, string> = {
   느림: t("느림"),
 };
 const VERDICT_HINT: Record<Verdict, string> = {
-  충분: t("이 기기는 예제를 실시간으로 넉넉히 돌린다."),
-  "성능 모드 권장": t("실시간은 되지만 여유가 적다. 성능 모드를 켜거나 자동으로 둔다."), // i18n-ok
-  느림: t("화면 없이도 실시간을 못 따라간다. 시간은 느리게 가지만 결과는 같다."),
+  충분: t("이 기기는 예제를 실시간으로 넉넉히 돌립니다."),
+  "성능 모드 권장": t("실시간으로 돌지만 여유가 적습니다. 성능 모드를 켜거나 자동으로 두세요."), // i18n-ok
+  느림: t("화면 없이도 실시간을 못 따라갑니다. 시간은 느리게 가지만 결과는 같습니다."),
 };
 const VERDICT_CLASS: Record<Verdict, string> = { 충분: "ok", "성능 모드 권장": "mid", 느림: "slow" }; // i18n-ok
 
@@ -151,7 +151,7 @@ function DeviceCheck({ runner }: { runner: Runner }) {
     <section className="device-check" data-testid="device-check">
       <h4>{t("이 기기에서 잘 돌아갈까?")}</h4>
       <p className="hint">
-        {t("예제 {n}개를 화면 없이 몇 초씩 최대 속도로 돌려 본다(약 10초). 실행 중이던 시뮬레이션은 그동안 멈춘다.", {
+        {t("예제 {n}개를 화면 없이 몇 초씩 최대 속도로 돌려 봅니다(약 10초). 실행 중이던 시뮬레이션은 그동안 멈춥니다.", {
           n: CHECK_EXAMPLES.length,
         })}
       </p>

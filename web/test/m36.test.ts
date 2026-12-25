@@ -119,10 +119,10 @@ test("conflicts: a signal on two pins, an AF the pin lacks, a shared EXTI line, 
   const msgs = (c: CubeConfig) => validate(c).map((i) => `${i.severity}:${i.message}`);
   let c = nucleoDefaults();
   c.pins.PA9 = { signal: "USART2_TX" };
-  assert.ok(msgs(c).some((m) => m.startsWith("error:") && m.includes("USART2_TX을(를) 두 핀(PA2, PA9)")), msgs(c).join("\n"));
+  assert.ok(msgs(c).some((m) => m.startsWith("error:") && m.includes("USART2_TX를 두 핀(PA2, PA9)")), msgs(c).join("\n"));
   c = nucleoDefaults();
   c.pins.PB0 = { signal: "USART1_TX" };
-  assert.ok(msgs(c).some((m) => m.includes("PB0: USART1_TX은(는) 이 핀의 대체 기능(AF)에 없습니다")), msgs(c).join("\n"));
+  assert.ok(msgs(c).some((m) => m.includes("PB0: USART1_TX는 이 핀의 대체 기능(AF)에 없습니다")), msgs(c).join("\n"));
   c = assignPin(nucleoDefaults(), "PA13", "GPXTI13");
   assert.ok(msgs(c).some((m) => m.includes("EXTI 줄 13")), msgs(c).join("\n"));
   assert.ok(msgs(c).some((m) => m.startsWith("warning:") && m.includes("SWD")), msgs(c).join("\n"));

@@ -441,7 +441,7 @@ export function tableRows(m: Merged, opts: TableOptions = {}): Row[] {
 // -------------------------------------------------------------------- CSV
 
 /** Said of a goal that was reached, with the circuit or code changed since. */
-export const CHANGED = t("이룬 뒤 고침");
+export const CHANGED = t("성공한 뒤 고침");
 
 export const INTEGRITY_KO: Record<Integrity, string> = { verified: t("검증됨"), tampered: t("변조됨"), unverified: t("검증 안 됨") };
 
@@ -456,7 +456,7 @@ export function fmtDuration(ms: number | undefined): string {
   return m % 60 ? t("{h}시간 {m}분", { h, m: m % 60 }) : t("{h}시간", { h });
 }
 
-const csvCell = (v: string | number | null | undefined) => {
+export const csvCell = (v: string | number | null | undefined) => {
   const s = v === null || v === undefined ? "" : String(v);
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };

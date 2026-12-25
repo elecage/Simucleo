@@ -26,6 +26,7 @@ import { normalizeLesson } from "../lessons/mine.ts";
 import type { Lesson } from "../lessons/types.ts";
 import { validateLesson } from "../lessons/validate.ts";
 import { readReply, type Reply } from "./reply.ts";
+import { readCourse, type Course } from "./course.ts";
 import { readTask, type Task } from "./task.ts";
 import { t } from "../i18n/index.ts";
 
@@ -63,6 +64,8 @@ export interface ShareDoc {
   made?: Lesson;
   /** A teacher's answer to what was handed in: likewise. */
   reply?: Reply;
+  /** Lessons and tasks in an order: likewise. */
+  course?: Course;
 }
 
 export interface ShareInput {
@@ -76,6 +79,7 @@ export interface ShareInput {
   task?: Task;
   made?: Lesson;
   reply?: Reply;
+  course?: Course;
 }
 
 export interface Encoded {
@@ -100,6 +104,8 @@ export interface Received {
   task?: Task;
   made?: Lesson;
   reply?: Reply;
+  /** `bad`: how many of its items could not be read. */
+  course?: { course: Course; bad: number };
   /** Characters of the fragment. */
   chars: number;
 }
@@ -195,6 +201,7 @@ export async function encodeShare(input: ShareInput, opts: { compress?: boolean 
     ...(input.task ? { task: input.task } : {}),
     ...(input.made ? { made: input.made } : {}),
     ...(input.reply ? { reply: input.reply } : {}),
+    ...(input.course ? { course: input.course } : {}),
   };
   const json = new TextEncoder().encode(JSON.stringify(doc));
   const body = new Uint8Array(4 + json.length + (elf?.length ?? 0));
@@ -248,7 +255,7 @@ export async function decodeShare(text: string, catalog: Record<string, CatalogE
   if (Number(ver) !== SHARE_VERSION) {
     throw new ShareError(
       Number(ver) > SHARE_VERSION
-        ? t("이 링크는 더 새 버전의 Simucleo에서 만들었습니다 (형식 {ver}). 페이지를 새로 고쳐 최신 버전으로 여세요.", { ver })
+        ? t("이 링크는 지금보다 높은 버전의 Simucleo에서 만들었습니다 (형식 {ver}). 페이지를 새로 고쳐 최신 버전으로 여세요.", { ver })
         : t("알 수 없는 링크 형식입니다 (형식 {ver}).", { ver }),
     );
   }
@@ -327,7 +334,9 @@ export async function decodeShare(text: string, catalog: Record<string, CatalogE
   }
   const reply = readReply(doc.reply);
   if (doc.reply !== undefined && !reply) throw new ShareError(t("링크에 든 답장을 읽지 못했습니다."));
-  return { loaded, elf, lesson, result, ...(task ? { task } : {}), ...(made ? { made } : {}), ...(reply ? { reply } : {}), chars: frag.length };
+  const course = readCourse(doc.course, catalog);
+  if (doc.course !== undefined && !course) throw new ShareError(t("링크에 든 수업 묶음을 읽지 못했습니다."));
+  return { loaded, elf, lesson, result, ...(task ? { task } : {}), ...(made ? { made } : {}), ...(reply ? { reply } : {}), ...(course ? { course } : {}), chars: frag.length };
 }
 
 /** "12.3 KB". */

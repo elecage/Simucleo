@@ -206,7 +206,7 @@ test("import an .ioc fixture: pins, timers and ADC come in, unsupported parts ar
   const page = await warmPage(browser);
   await page.getByTestId("open-config").click();
   await page.getByTestId("ioc-input").setInputFiles("test/data/m36/pwm-adc.ioc");
-  await expect(page.getByTestId("config-problems")).toContainText("pwm-adc.ioc을(를) 불러왔습니다");
+  await expect(page.getByTestId("config-problems")).toContainText("pwm-adc.ioc을 불러왔습니다");
   await expect(page.getByTestId("config-problems")).toContainText("DMA: 이 주변장치는 아직 지원하지 않아");
   await expect(page.getByLabel("CubeIDE 프로젝트 이름")).toHaveValue("pwm_adc");
   await expect(panel(page).locator('[data-pin="PA5"]')).toHaveClass(/set/);

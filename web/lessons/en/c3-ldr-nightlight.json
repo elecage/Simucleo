@@ -14,7 +14,7 @@
   "LDR은 밝으면 저항이 작고(수백 Ω–1 kΩ), 어두우면 커집니다(수십–수백 kΩ).": "An LDR has a low resistance in bright light (a few hundred Ω–1 kΩ) and a high one in the dark (tens to hundreds of kΩ).",
   "- 밝음(R_LDR ≈ 1 kΩ): V ≈ 0.3 V → ADC ≈ 370": "- Bright (R_LDR ≈ 1 kΩ): V ≈ 0.3 V → ADC ≈ 370",
   "- 어두움(R_LDR ≈ 30 kΩ 이상): V ≈ 2.5 V 이상 → ADC ≈ 3100 이상": "- Dark (R_LDR ≈ 30 kΩ or more): V ≈ 2.5 V or more → ADC ≈ 3100 or more",
-  "LDR은 방향이 없지만, 검사는 1번 핀이 A1 쪽이기를 기대합니다. 핀에 마우스를 올려 번호를 확인하세요.": "An LDR has no direction, but the check expects pin 1 on the A1 side. Hover over a pin to see its number.",
+  "LDR은 방향이 없지만, 1번 핀이 A1 쪽이어야 검사를 통과합니다. 핀에 마우스를 올려 번호를 확인하세요.": "An LDR has no direction, but the check expects pin 1 on the A1 side. Hover over a pin to see its number.",
   "LDR 1번 핀 → A1": "LDR pin 1 → A1",
   "LDR 2번 핀 → GND": "LDR pin 2 → GND",
   "LED: D6 → 저항 → LED → GND": "LED: D6 → resistor → LED → GND",

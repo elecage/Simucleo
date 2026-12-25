@@ -25,7 +25,7 @@ export function packFilesOf(id: string): Promise<PackFile[]> {
   if (!p) {
     p = (async () => {
       const l = (await packIndex()).find((x) => x.id === id);
-      if (!l) throw new Error(t("드라이버 묶음 {id}이(가) 사이트에 없습니다", { id }));
+      if (!l) throw new Error(t("드라이버 묶음 {id|이/가} 사이트에 없습니다", { id }));
       const r = await fetch(`./${l.url}`);
       if (!r.ok) throw new Error(`${l.url}: HTTP ${r.status}`);
       return readTar(await maybeGunzip(new Uint8Array(await r.arrayBuffer())))

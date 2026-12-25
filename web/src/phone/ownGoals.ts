@@ -25,8 +25,8 @@ export const ownGoal = (check: BehaviourCheck): TaskGoal => ({ id: `own${fnv1a(c
 
 /** What is not in the goal's own words: how long it is looked at, where that decides. */
 export const watched = (c: BehaviourCheck): string =>
-  c.type === "console" && (c.count ?? 1) > 1 ? t("{s}초 동안 나온 것을 셉니다.", { s: Math.round(windowMs(c) / 1000) })
-  : c.type === "level" && c.when?.how === "tap" ? t("뗀 뒤 약 2초 동안 그대로여야 합니다.")
+  c.type === "console" && (c.count ?? 1) > 1 ? t("{s}초 동안 나온 횟수를 셉니다.", { s: Math.round(windowMs(c) / 1000) })
+  : c.type === "level" && c.when?.how === "tap" ? t("손을 뗀 뒤 약 2초 동안 그 상태가 이어져야 합니다.")
   : "";
 
 type Part = Pick<Project["parts"][number], "id" | "kind" | "props">;

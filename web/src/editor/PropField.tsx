@@ -28,7 +28,7 @@ export const PROP_LABEL: Record<string, string> = {
   short: t("단락"),
   term: t("종단 저항 120 Ω"),
   osc: t("수정 발진자"),
-  full: t("손잡이 눈금의 끝 (g)"),
+  full: t("손잡이 최대 눈금 (g)"),
   track: t("트랙 (oval·curves 선, room·corridor 벽, empty 빈 탁자)"),
 };
 

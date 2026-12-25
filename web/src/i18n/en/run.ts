@@ -146,9 +146,9 @@ export const RUN: Record<string, string> = {
   "자동": "Auto",
   "끄기": "Off",
   "켜기": "On",
-  "화면 그리기 때문에 실시간을 못 따라가면 저절로 켠다": "Turns on by itself when drawing keeps the simulation from keeping up with real time",
-  "항상 모든 프레임을 그린다": "Always draws every frame",
-  "항상 가볍게 그린다": "Always draws lightly",
+  "화면을 그리느라 실시간을 못 따라가면 저절로 켭니다": "Turns on by itself when drawing keeps the simulation from keeping up with real time",
+  "항상 모든 프레임을 그립니다": "Always draws every frame",
+  "항상 가볍게 그립니다": "Always draws lightly",
   "⚡ 성능 모드 켜짐": "⚡ Performance mode on",
   "⚡ 성능 모드": "⚡ Performance mode",
   "⚡ 성능": "⚡ Performance",
@@ -158,7 +158,7 @@ export const RUN: Record<string, string> = {
   "성능 모드": "Performance mode",
   "성능 모드 닫기": "Close performance mode",
   "성능 모드 설정": "Performance mode setting",
-  "{hint}. 켜면 화면을 덜 자주 그리고(초당 30 → 15 → 10 → 5번), 화면 밖 부품과 빛 번짐 효과는 그리지 않고, 파형은 초당 10번까지만 다시 그린다. 시뮬레이션 결과(펌웨어 동작, 채점, 파형 캡처)는 똑같다.":
+  "{hint}. 켜면 화면을 덜 자주 그리고(초당 30 → 15 → 10 → 5번), 화면 밖 부품과 빛 번짐 효과는 그리지 않고, 파형은 초당 10번까지만 다시 그립니다. 시뮬레이션 결과(펌웨어 동작, 채점, 파형 캡처)는 똑같습니다.":
     "{hint}. When on, the screen is drawn less often (30 → 15 → 10 → 5 times a second), parts off screen and glow effects are not drawn, and the waveform is redrawn at most 10 times a second. The simulation results (firmware behavior, grading, waveform captures) are the same.",
   "켜짐 (자동)": "On (auto)",
   "켜짐": "On",
@@ -172,11 +172,11 @@ export const RUN: Record<string, string> = {
   "충분": "Enough",
   "성능 모드 권장": "Performance mode recommended",
   "느림": "Slow",
-  "이 기기는 예제를 실시간으로 넉넉히 돌린다.": "This device runs the examples in real time with room to spare.",
-  "실시간은 되지만 여유가 적다. 성능 모드를 켜거나 자동으로 둔다.": "Real time is reached, but with little headroom. Turn performance mode on or leave it on auto.",
-  "화면 없이도 실시간을 못 따라간다. 시간은 느리게 가지만 결과는 같다.": "It cannot keep up with real time even without drawing. Time runs slower, but the results are the same.",
+  "이 기기는 예제를 실시간으로 넉넉히 돌립니다.": "This device runs the examples in real time with room to spare.",
+  "실시간으로 돌지만 여유가 적습니다. 성능 모드를 켜거나 자동으로 두세요.": "Real time is reached, but with little headroom. Turn performance mode on or leave it on auto.",
+  "화면 없이도 실시간을 못 따라갑니다. 시간은 느리게 가지만 결과는 같습니다.": "It cannot keep up with real time even without drawing. Time runs slower, but the results are the same.",
   "이 기기에서 잘 돌아갈까?": "Will it run well on this device?",
-  "예제 {n}개를 화면 없이 몇 초씩 최대 속도로 돌려 본다(약 10초). 실행 중이던 시뮬레이션은 그동안 멈춘다.":
+  "예제 {n}개를 화면 없이 몇 초씩 최대 속도로 돌려 봅니다(약 10초). 실행 중이던 시뮬레이션은 그동안 멈춥니다.":
     "Runs {n} {n#example/examples} for a few seconds each at full speed without drawing (about 10 s). A running simulation pauses meanwhile.",
   "점검 중… ({done}/{total})": "Checking… ({done}/{total})",
   "기기 점검": "Check device",
@@ -236,7 +236,7 @@ export const RUN: Record<string, string> = {
   "줄 번호를 클릭하면 중단점이 생깁니다. 조건을 적으면 그 식이 참일 때만 멈춥니다.":
     "Click a line number to set a breakpoint. With a condition, it stops only when the expression is true.",
   "호출 스택": "Call stack",
-  "{fn}에서 멈췄지만 그 소스가 없어, 그것을 부른 곳을 보여 줍니다.": "Stopped in {fn}, which has no source; showing where it was called from.",
+  "{fn}에서 멈췄지만 소스가 없어, 이 함수를 부른 곳을 보여 줍니다.": "Stopped in {fn}, which has no source; showing where it was called from.",
   "실행 중인 코드": "Running code",
   "지역 변수": "Local variables",
   "전역 변수 (이 파일)": "Global variables (this file)",
@@ -281,13 +281,13 @@ export const RUN: Record<string, string> = {
 
   // Waveform.tsx
   "데이터": "Data",
-  "재START": "Re-START",
+  "반복 START": "Re-START",
   "리셋": "Reset",
   "탐색": "Search",
   "픽셀": "Pixel",
   "바이트": "Byte",
   "텍스트": "Text",
-  "트리거 소스 핀이 프로브되지 않았습니다 — 핀을 추가하세요": "The trigger source pin is not probed — add the pin",
+  "트리거 소스 핀이 파형에 없습니다. 핀을 추가하세요": "The trigger source pin is not probed — add the pin",
   "트리거 대기 중…": "Waiting for trigger…",
   "트리거됨 — 수집 중…": "Triggered — collecting…",
   "정지 (단일 캡처 완료)": "Stopped (single capture done)",
@@ -420,7 +420,7 @@ export const RUN: Record<string, string> = {
   // SWV (SwvView.tsx)
   "(잠자기: WFI/WFE)": "(asleep: WFI/WFE)",
   "CPU 점유": "CPU share",
-  "DWT가 이만큼의 사이클마다 PC를 하나 샘플링합니다 (통계 프로파일)": "The DWT samples the PC once every this many cycles (statistical profile)",
+  "DWT가 정한 사이클마다 PC를 한 번씩 샘플링합니다 (통계 프로파일)": "The DWT samples the PC once every this many cycles (statistical profile)",
   "ITM 자극 포트: 펌웨어가 이 포트에 쓴 값만 지나갑니다 (ITM_TER)": "ITM stimulus ports: only what the firmware writes to these ports gets through (ITM_TER)",
   "ITM 콘솔": "ITM console",
   "ITM 포트": "ITM ports",

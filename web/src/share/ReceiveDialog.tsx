@@ -89,7 +89,7 @@ export function ReceiveDialog({ incoming, current, lessonTitle, onOpen, onCancel
               </ul>
               {r.task && task ? (
                 <p className="hint">
-                  {task.onPhone ? t("과제는 폰 화면에서 합니다. 여기서 열면 회로만 열립니다.") : task.onFresh ? t("선생님이 이 과제를 고쳤습니다. 새로 시작하면 바뀐 회로와 코드를 받고, 하던 것도 ‘내 것’에 남습니다. 이어서 하면 할 말만 바뀝니다.") : task.started ? t("이미 시작한 과제입니다. 하던 것을 이어서 엽니다.") : t("열면 ‘내 것’에 담깁니다. 하던 다른 회로는 그대로입니다.")}
+                  {task.onPhone ? t("과제는 폰 화면에서 합니다. 여기서 열면 회로만 열립니다.") : task.onFresh ? t("선생님이 이 과제를 고쳤습니다. 새로 시작하면 바뀐 회로와 코드를 받고, 하던 과제도 ‘내 것’에 남습니다. 이어서 하면 선생님이 쓴 말만 바뀝니다.") : task.started ? t("이미 시작한 과제입니다. 하던 곳부터 이어집니다.") : t("열면 ‘내 것’에 담깁니다. 하던 다른 회로는 그대로입니다.")}
                 </p>
               ) : current.dirty ? (
                 <p className="hint warn" data-testid="receive-warning">

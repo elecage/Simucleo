@@ -103,7 +103,7 @@ export function pinCheck(text: string, devices: Device[]): PinIssue[] {
     } else
       out.push({
         key: `use.${a.d.part}`,
-        say: a.out ? t("{pin}에는 {name|이/가} 있는데 코드는 그 핀을 읽기만 합니다.", { name: a.d.name, pin: a.pin }) : t("{pin}에는 {name|이/가} 있는데 코드는 그 핀으로 내보냅니다.", { name: a.d.name, pin: a.pin }),
+        say: a.out ? t("{pin}에는 {name|이/가} 있는데 코드는 그 핀을 읽기만 합니다.", { name: a.d.name, pin: a.pin }) : t("{pin}에는 {name|이/가} 있는데 코드는 그 핀으로 신호를 내보냅니다.", { name: a.d.name, pin: a.pin }),
       });
   }
   for (const [pin] of lost) out.push({ key: `lost.${pin}`, say: t("코드가 쓰는 {pin}에 아무 부품도 이어져 있지 않습니다.", { pin }) });

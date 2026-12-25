@@ -202,7 +202,7 @@ function brightness(c: Extract<BehaviourCheck, { type: "brightness" }>, rec: Rec
             }),
     };
   }
-  return { pass: false, detail, hint: t("{name|이/가} 꺼지지 않았습니다 (최소 {min}). 계속 켜져 있으면 깜빡이지 않는 것입니다.", { name, min: pct(min) }) };
+  return { pass: false, detail, hint: t("{name|이/가} 꺼지지 않았습니다 (최소 {min}). 계속 켜져 있으면 깜빡임으로 치지 않습니다.", { name, min: pct(min) }) };
 }
 
 /** The brightest NeoPixel of a chain, 0–1: one colour (`channel` 0 R, 1 G, 2 B) or any. */

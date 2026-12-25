@@ -41,8 +41,9 @@ import { ShareDialog, type ShareFirmware } from "./share/ShareDialog";
 import { useSourceUpload } from "./upload/useSourceUpload";
 import { fromDataTransfer } from "./upload/folder";
 import { switchView } from "./phone/view";
+import { BackupBox } from "./share/BackupBox";
 import { ReceiveDialog } from "./share/ReceiveDialog";
-import { ReceiveLesson, ReceiveReply } from "./share/ReceiveNote";
+import { ReceiveCourse, ReceiveLesson, ReceiveReply } from "./share/ReceiveNote";
 import { got } from "./share/replies";
 import { listMine } from "./phone/work";
 import { Splitter } from "./layout/Splitter";
@@ -218,6 +219,7 @@ export function App() {
   const [editorOpen, setEditorOpen] = useState(false);
   const [preview, setPreview] = useState<{ lesson: Lesson; seq: number } | null>(null);
   const [teacherOpen, setTeacherOpen] = useState(false);
+  const [backupOpen, setBackupOpen] = useState(false);
   const [teacherFiles, setTeacherFiles] = useState<LoadedResult[]>([]);
   const [gradeMarks, setGradeMarks] = useState<Involved[] | null>(null);
   useEffect(() => {
@@ -276,7 +278,7 @@ export function App() {
       if (st === "empty") loaded = { project: defaultProject(), notes: [] };
       else if ("example" in st) {
         const r = await fetch(`./examples/${st.example}`);
-        if (!r.ok) throw new Error(t("{name}을(를) 찾지 못했습니다", { name: st.example }));
+        if (!r.ok) throw new Error(t("{name|을/를} 찾지 못했습니다", { name: st.example }));
         loaded = parse(await r.text());
       } else loaded = parse(JSON.stringify(st.project));
     } catch (e) {
@@ -331,7 +333,7 @@ export function App() {
     const r = await fetch(`./examples/${ex.project}`);
     const text = r.ok ? await r.text() : null;
     if (gen !== loadGen.current) return;
-    if (text === null) return setNotice(t("{name}을(를) 찾지 못했습니다", { name: ex.project }));
+    if (text === null) return setNotice(t("{name|을/를} 찾지 못했습니다", { name: ex.project }));
     try {
       const l = parse(text);
       // The example's own firmware, whether or not its project file names one.
@@ -964,6 +966,7 @@ export function App() {
           onRemoveMine={removeMine}
           onEdit={openEditor}
           onTeacher={() => setTeacherOpen(true)}
+          onBackup={() => setBackupOpen(true)}
           preview={preview}
           onMarks={setGradeMarks}
           onActive={setActiveLesson}
@@ -987,6 +990,16 @@ export function App() {
           onShare={(made) => setShare({ mode: "share", made: stamped(myLessons, made) })}
           onNew={() => changeDraft(blankLesson(myLessons.map((m) => m.id)))}
           onClose={() => setEditorOpen(false)}
+        />
+      )}
+      {backupOpen && (
+        <BackupBox
+          onBack={() => {
+            void idbGet<unknown>(MINE_KEY).then((l) => setMyLessons(Array.isArray(l) ? l.map(normalizeLesson).filter((x): x is Lesson => x !== null) : []));
+            // (The panel keeps the progress itself.)
+            setLessonKey((k) => k + 1);
+          }}
+          onClose={() => setBackupOpen(false)}
         />
       )}
       {teacherOpen && <TeacherView files={teacherFiles} onFiles={setTeacherFiles} onClose={() => setTeacherOpen(false)} />}
@@ -1038,7 +1051,16 @@ export function App() {
           />
         );
       })()}
-      {incoming && !incoming.received?.reply && !incoming.received?.made && restoredDone && (
+      {incoming?.received?.course && (
+        <ReceiveCourse
+          {...incoming.received.course}
+          is="new"
+          titleOf={(id) => LESSONS.find((e) => e.lesson.id === id)?.lesson.title}
+          onPhone={() => switchView("phone", true)}
+          onCancel={cancelIncoming}
+        />
+      )}
+      {incoming && !incoming.received?.reply && !incoming.received?.made && !incoming.received?.course && restoredDone && (
         <ReceiveDialog
           incoming={incoming}
           current={{ name: projectName, parts: project.parts.length, wires: project.wires.length, dirty }}
@@ -1148,7 +1170,7 @@ export function App() {
           <p className="hint">
             {t("부품이나 와이어를 선택하세요.")}
             <br />
-            {t("배선: 핀을 클릭한 뒤 다른 핀을 클릭하거나, 핀에서 끌어다 놓기. 가는 길에 빈 곳을 클릭하면 꺾는 점.")}
+            {t("배선: 핀을 클릭한 뒤 다른 핀을 클릭하거나, 핀에서 끌어다 놓으세요. 중간에 빈 곳을 클릭하면 꺾는 점이 생깁니다.")}
             <br />
             {t("회로도에서도 배선: 핀 끝에서 다른 핀 끝으로 끌어 놓기. 핀 끝을 클릭해 고르면 연결 끊기.")}
             <br />
@@ -1219,7 +1241,7 @@ function SdImageButtons({
             e.target.value = "";
             if (!f) return;
             runner.sdLoad(part, await f.arrayBuffer());
-            setMsg(t("{name}을(를) 카드에 넣었습니다.", { name: f.name }));
+            setMsg(t("{name|을/를} 카드에 넣었습니다.", { name: f.name }));
           }}
         />
       </div>

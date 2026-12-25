@@ -316,9 +316,9 @@ export function validate(c: CubeConfig, tree: ClockTree = computeClock(c.clock))
     const generic = /^GPIO_(Input|Output|Analog)$/.test(s);
     const exti = /^GPXTI(\d+)$/.exec(s);
     const adc = /^ADC1_IN(\d+)$/.exec(s);
-    if (exti && Number(exti[1]) !== portPin(pin).pin) err(pin, t("{pin}: EXTI 줄 {line}은(는) {pin}에 없습니다(핀 번호와 같은 줄만 됨).", { pin, line: exti[1] }));
-    else if (adc && adcChannel(pin) !== Number(adc[1])) err(pin, t("{pin}: {signal}은(는) 이 핀에 없습니다{why}.", { pin, signal: s, why: adcChannel(pin) === null ? t("(아날로그 입력이 없는 핀)") : t("(이 핀은 ADC1_IN{ch})", { ch: adcChannel(pin) ?? "" }) }));
-    else if (!generic && !exti && !adc && afNumber(pin, s) === null && !isFixedSignal(pin, s)) err(pin, t("{pin}: {signal}은(는) 이 핀의 대체 기능(AF)에 없습니다.", { pin, signal: s }));
+    if (exti && Number(exti[1]) !== portPin(pin).pin) err(pin, t("{pin}: EXTI 줄 {line|은/는} {pin}에 없습니다(핀 번호와 같은 줄만 됨).", { pin, line: exti[1] }));
+    else if (adc && adcChannel(pin) !== Number(adc[1])) err(pin, t("{pin}: {signal|은/는} 이 핀에 없습니다{why}.", { pin, signal: s, why: adcChannel(pin) === null ? t("(아날로그 입력이 없는 핀)") : t("(이 핀은 ADC1_IN{ch})", { ch: adcChannel(pin) ?? "" }) }));
+    else if (!generic && !exti && !adc && afNumber(pin, s) === null && !isFixedSignal(pin, s)) err(pin, t("{pin}: {signal|은/는} 이 핀의 대체 기능(AF)에 없습니다.", { pin, signal: s }));
     else if (!signalSupported(s)) warn(pin, t("{pin}: {signal}의 코드는 아직 만들지 않습니다(설정만 저장).", { pin, signal: s }));
     if (!generic) bySignal.set(s, [...(bySignal.get(s) ?? []), pin]);
     if (v.label) {
@@ -328,14 +328,14 @@ export function validate(c: CubeConfig, tree: ClockTree = computeClock(c.clock))
       else labels.set(m, pin);
     }
   }
-  for (const [s, pins] of bySignal) if (pins.length > 1) err(pins.join(", "), t("{signal}을(를) 두 핀({pins})에 두었습니다. 신호 하나는 한 핀에만.", { signal: s, pins: pins.join(", ") }));
+  for (const [s, pins] of bySignal) if (pins.length > 1) err(pins.join(", "), t("{signal|을/를} 두 핀({pins})에 두었습니다. 신호 하나는 한 핀에만.", { signal: s, pins: pins.join(", ") }));
   // EXTI lines are shared by all ports: PA0 and PB0 cannot both be EXTI0.
   const extiLines = new Map<number, string[]>();
   for (const [pin, v] of Object.entries(c.pins)) if (/^GPXTI/.test(v.signal)) extiLines.set(portPin(pin).pin, [...(extiLines.get(portPin(pin).pin) ?? []), pin]);
-  for (const [line, pins] of extiLines) if (pins.length > 1) err(pins.join(", "), t("EXTI 줄 {line}을(를) {pins}가 함께 쓸 수 없습니다(포트마다 줄 하나).", { line, pins: pins.join(", ") }));
+  for (const [line, pins] of extiLines) if (pins.length > 1) err(pins.join(", "), t("EXTI 줄 {line|을/를} {pins}가 함께 쓸 수 없습니다(모든 포트가 줄 하나를 같이 씀).", { line, pins: pins.join(", ") }));
   if (c.sys.debug === "serial_wire") {
     for (const [pin, s] of [["PA13", "SYS_JTMS-SWDIO"], ["PA14", "SYS_JTCK-SWCLK"]])
-      if (c.pins[pin]?.signal !== s) warn(pin, t("{pin}을(를) 다른 용도로 쓰면 SWD 디버깅(ST-LINK)이 끊깁니다.", { pin }));
+      if (c.pins[pin]?.signal !== s) warn(pin, t("{pin|을/를} 다른 용도로 쓰면 SWD 디버깅(ST-LINK)이 끊깁니다.", { pin }));
   }
   if (c.pins.PA2 && c.pins.PA2.signal !== "USART2_TX") warn("PA2", t("PA2는 ST-LINK 가상 COM(USART2_TX)에 이어져 있습니다. 콘솔이 나오지 않습니다."));
   if (c.pins.PA3 && c.pins.PA3.signal !== "USART2_RX") warn("PA3", t("PA3은 ST-LINK 가상 COM(USART2_RX)에 이어져 있습니다."));
@@ -347,7 +347,7 @@ export function validate(c: CubeConfig, tree: ClockTree = computeClock(c.clock))
   for (const u of USARTS) {
     const v = c.usart[u];
     if (!v) continue;
-    if (!(v.baud >= 300 && v.baud <= 10_500_000)) err(u, t("{periph}: 보레이트 {baud}은(는) 쓸 수 없습니다.", { periph: u, baud: v.baud }));
+    if (!(v.baud >= 300 && v.baud <= 10_500_000)) err(u, t("{periph}: 보레이트 {baud|은/는} 쓸 수 없습니다.", { periph: u, baud: v.baud }));
     else {
       const f = busClock(tree, u);
       const div = f / (16 * v.baud);
@@ -394,7 +394,7 @@ export function validate(c: CubeConfig, tree: ClockTree = computeClock(c.clock))
     for (const r of adc.ranks) {
       if (!SAMPLING.includes(r.sampling)) err("ADC1", t("ADC1 IN{ch}: 샘플링 {cycles} 사이클은 고를 수 없습니다.", { ch: r.channel, cycles: r.sampling }));
       const pin = Object.entries(c.pins).find(([, v]) => v.signal === `ADC1_IN${r.channel}`);
-      if (!pin) err("ADC1", t("ADC1: IN{ch}을(를) 변환하는데 그 핀이 ADC1_IN{ch}로 설정되지 않았습니다.", { ch: r.channel }));
+      if (!pin) err("ADC1", t("ADC1: IN{ch|을/를} 변환하는데 그 핀이 ADC1_IN{ch}로 설정되지 않았습니다.", { ch: r.channel }));
     }
     const adcClk = tree.pclk2 / 4;
     if (adcClk > 36_000_000) err("ADC1", t("ADC1: ADC 클럭 {mhz} MHz(PCLK2 ÷ 4): 최대 36 MHz입니다.", { mhz: (adcClk / 1e6).toFixed(1) }));

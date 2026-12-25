@@ -268,7 +268,7 @@ export const loadCell = sliderModule({
   kind: "hx711",
   name: t("무게 센서 (HX711)"),
   category: "sensor",
-  description: t("5 kg 로드셀과 24비트 ADC HX711. DT가 Low가 되면 새 값이 준비된 것입니다. SCK를 24번 올렸다 내리며 DT에서 MSB부터 읽고, 25번째 펄스로 다음 측정(채널 A, 128배)을 고릅니다. 초당 10번 측정합니다. 이 로드셀은 1 g에 약 420, 빈 접시에서 약 84000입니다: 실제 저울처럼 영점과 비율을 맞춰야 합니다. 그림의 손잡이로 접시의 무게를 바꿉니다."),
+  description: t("5 kg 로드셀과 24비트 ADC HX711. DT가 Low가 되면 새 값이 준비되었다는 뜻입니다. SCK를 24번 올렸다 내리며 DT에서 MSB부터 읽고, 25번째 펄스로 다음 측정(채널 A, 128배)을 고릅니다. 초당 10번 측정합니다. 이 로드셀은 1 g에 약 420, 빈 접시에서 약 84000입니다: 실제 저울처럼 영점과 비율을 맞춰야 합니다. 그림의 손잡이로 접시의 무게를 바꿉니다."),
   pins: ["VCC", "GND", "SCK", "DT"],
   pinLabels: { SCK: t("SCK (클럭 입력)"), DT: t("DT (데이터 출력, 준비되면 Low)") },
   props: { grams: 0, full: "5000" },

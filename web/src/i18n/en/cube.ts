@@ -1,11 +1,11 @@
 // English for the cube strings (M34): Korean source text → English. See ../index.ts.
 export const CUBE: Record<string, string> = {
   // ConfigPanel: window, toolbar, tabs
-  "코드를 생성하지 않은 설정 변경이 있습니다. 버리고 닫을까요?": "Some settings changes have not been generated into code. Discard them and close?",
+  "설정을 바꾸고 아직 코드를 생성하지 않았습니다. 바꾼 설정을 버리고 닫을까요?": "Some settings changes have not been generated into code. Discard them and close?",
   "지금 코드 탭의 코드를 설정 도구 프로젝트로 바꿉니다(회로는 그대로). 계속할까요?":
     "This replaces the code in the Code tab with a configuration tool project (the circuit stays as it is). Continue?",
   "코드를 생성했습니다 ({time}). 코드 탭에서 ▶ 빌드하세요.": "Code generated ({time}). Build it in the Code tab with ▶.",
-  "{name}을(를) 불러왔습니다.": "Loaded {name}.",
+  "{name|을/를} 불러왔습니다.": "Loaded {name}.",
   "설정 도구": "Configuration tool",
   "⚙ 설정 (.ioc)": "⚙ Configuration (.ioc)",
   "프로젝트": "Project",
@@ -97,7 +97,7 @@ export const CUBE: Record<string, string> = {
   "플래시 대기": "Flash latency",
   "자동 ({n})": "Auto ({n})",
   "전압 스케일": "Voltage scale",
-  "SysTick·Cortex 클럭 = HCLK ({f}). 숫자는 고치는 대로 다시 계산하고, 넘는 값은 빨간 상자와 아래 목록으로 알려 준다.":
+  "SysTick·Cortex 클럭 = HCLK ({f}). 숫자를 고치면 바로 다시 계산하고, 한도를 넘는 값은 빨간 상자와 아래 목록으로 알려 줍니다.":
     "SysTick·Cortex clock = HCLK ({f}). Frequencies are recalculated as you edit; values out of range show as red boxes and in the list below.",
   // Peripherals
   "category::연결": "Connectivity",
@@ -190,7 +190,7 @@ export const CUBE: Record<string, string> = {
   "SysTick (HAL 시간)": "SysTick (HAL time base)",
   "SysTick 우선순위": "SysTick priority",
   "디버그": "Debug",
-  "시간 기준: SysTick. PA13/PA14를 다른 용도로 쓰면 ST-LINK 디버깅이 끊긴다.": "Time base: SysTick. Using PA13/PA14 for anything else cuts off ST-LINK debugging.",
+  "시간 기준: SysTick. PA13/PA14를 다른 용도로 쓰면 ST-LINK 디버깅이 끊깁니다.": "Time base: SysTick. Using PA13/PA14 for anything else cuts off ST-LINK debugging.",
   // Code generation tab
   "설정대로 다시 생성합니다. USER CODE BEGIN/END 사이의 코드는 그대로 남깁니다.": "Regenerates the code from the settings. Code between USER CODE BEGIN/END is kept as it is.",
   "이 설정으로 새 프로젝트(Core/, Drivers/는 고른 STM32CubeF4 버전)를 만들어 코드 탭에 엽니다.":
@@ -232,21 +232,21 @@ export const CUBE: Record<string, string> = {
   "플래시 대기 {ws}: 0–7이어야 합니다.": "Flash latency {ws}: must be 0–7.",
   // config.ts checks
   "{pin}: STM32F401RETx(LQFP64)에 없는 핀입니다.": "{pin}: not a pin of the STM32F401RETx (LQFP64).",
-  "{pin}: EXTI 줄 {line}은(는) {pin}에 없습니다(핀 번호와 같은 줄만 됨).": "{pin}: EXTI line {line} is not on {pin} (only the line with the pin's number).",
-  "{pin}: {signal}은(는) 이 핀에 없습니다{why}.": "{pin}: {signal} is not on this pin{why}.",
+  "{pin}: EXTI 줄 {line|은/는} {pin}에 없습니다(핀 번호와 같은 줄만 됨).": "{pin}: EXTI line {line} is not on {pin} (only the line with the pin's number).",
+  "{pin}: {signal|은/는} 이 핀에 없습니다{why}.": "{pin}: {signal} is not on this pin{why}.",
   "(아날로그 입력이 없는 핀)": " (this pin has no analog input)",
   "(이 핀은 ADC1_IN{ch})": " (this pin is ADC1_IN{ch})",
-  "{pin}: {signal}은(는) 이 핀의 대체 기능(AF)에 없습니다.": "{pin}: {signal} is not one of this pin's alternate functions (AF).",
+  "{pin}: {signal|은/는} 이 핀의 대체 기능(AF)에 없습니다.": "{pin}: {signal} is not one of this pin's alternate functions (AF).",
   "{pin}: {signal}의 코드는 아직 만들지 않습니다(설정만 저장).": "{pin}: code for {signal} is not generated yet (settings are saved only).",
   "{pin}: 라벨 '{label}'은(는) C 이름으로 쓸 수 없습니다.": "{pin}: the label '{label}' cannot be used as a C name.",
   "{pin}: 라벨 '{label}'을(를) {other}도 씁니다.": "{pin}: the label '{label}' is also used by {other}.",
-  "{signal}을(를) 두 핀({pins})에 두었습니다. 신호 하나는 한 핀에만.": "{signal} is on two pins ({pins}). One signal goes on one pin only.",
-  "EXTI 줄 {line}을(를) {pins}가 함께 쓸 수 없습니다(포트마다 줄 하나).": "{pins} cannot share EXTI line {line} (one line for all ports).",
-  "{pin}을(를) 다른 용도로 쓰면 SWD 디버깅(ST-LINK)이 끊깁니다.": "Using {pin} for anything else cuts off SWD debugging (ST-LINK).",
+  "{signal|을/를} 두 핀({pins})에 두었습니다. 신호 하나는 한 핀에만.": "{signal} is on two pins ({pins}). One signal goes on one pin only.",
+  "EXTI 줄 {line|을/를} {pins}가 함께 쓸 수 없습니다(모든 포트가 줄 하나를 같이 씀).": "{pins} cannot share EXTI line {line} (one line for all ports).",
+  "{pin|을/를} 다른 용도로 쓰면 SWD 디버깅(ST-LINK)이 끊깁니다.": "Using {pin} for anything else cuts off SWD debugging (ST-LINK).",
   "PA2는 ST-LINK 가상 COM(USART2_TX)에 이어져 있습니다. 콘솔이 나오지 않습니다.": "PA2 is connected to the ST-LINK virtual COM port (USART2_TX). The console will show nothing.",
   "PA3은 ST-LINK 가상 COM(USART2_RX)에 이어져 있습니다.": "PA3 is connected to the ST-LINK virtual COM port (USART2_RX).",
   "{periph}: {signal} 핀이 정해지지 않았습니다.": "{periph}: no pin chosen for {signal}.",
-  "{periph}: 보레이트 {baud}은(는) 쓸 수 없습니다.": "{periph}: baud rate {baud} cannot be used.",
+  "{periph}: 보레이트 {baud|은/는} 쓸 수 없습니다.": "{periph}: baud rate {baud} cannot be used.",
   "{periph}: {baud} bps는 이 버스 클럭({mhz} MHz)으로 낼 수 없습니다.": "{periph}: {baud} bps cannot be made from this bus clock ({mhz} MHz).",
   "{periph}: 실제 보레이트 {baud} bps, 오차 {err}%.": "{periph}: actual baud rate {baud} bps, error {err}%.",
   "{periph}: 8비트에 패리티를 켜면 데이터는 7비트입니다(CubeMX의 Word Length는 패리티를 포함).":
@@ -265,7 +265,7 @@ export const CUBE: Record<string, string> = {
   "ADC1: 채널이 둘 이상이면 스캔 모드를 켜야 합니다.": "ADC1: with more than one channel, scan mode must be on.",
   "ADC1: 일반 변환은 16개까지입니다.": "ADC1: up to 16 regular conversions.",
   "ADC1 IN{ch}: 샘플링 {cycles} 사이클은 고를 수 없습니다.": "ADC1 IN{ch}: a sampling time of {cycles} cycles is not available.",
-  "ADC1: IN{ch}을(를) 변환하는데 그 핀이 ADC1_IN{ch}로 설정되지 않았습니다.": "ADC1: IN{ch} is converted, but its pin is not set to ADC1_IN{ch}.",
+  "ADC1: IN{ch|을/를} 변환하는데 그 핀이 ADC1_IN{ch}로 설정되지 않았습니다.": "ADC1: IN{ch} is converted, but its pin is not set to ADC1_IN{ch}.",
   "ADC1: ADC 클럭 {mhz} MHz(PCLK2 ÷ 4): 최대 36 MHz입니다.": "ADC1: ADC clock {mhz} MHz (PCLK2 ÷ 4): 36 MHz at most.",
   "NVIC {irq}_IRQn: 켜져 있지만 이 설정에서 쓰는 주변장치가 없습니다(코드를 만들지 않음).":
     "NVIC {irq}_IRQn: enabled, but no peripheral in these settings uses it (no code generated).",
@@ -277,23 +277,23 @@ export const CUBE: Record<string, string> = {
   ".ioc에 MCU 이름(Mcu.UserName)이 없습니다. STM32F401RETx로 읽습니다.": "The .ioc has no MCU name (Mcu.UserName). Reading it as STM32F401RETx.",
   "이 .ioc는 {mcu}용입니다. 이 도구는 {ours}(Nucleo-F401RE)만 지원해서 같은 이름의 핀만 옮깁니다.":
     "This .ioc is for {mcu}. This tool supports only {ours} (Nucleo-F401RE), so only pins with the same names are carried over.",
-  "펌웨어 패키지 '{fw}'은(는) 들어 있지 않아 {pack}을(를) 씁니다.": "Firmware package '{fw}' is not included; using {pack}.",
+  "펌웨어 패키지 '{fw}'은(는) 들어 있지 않아 {pack|을/를} 씁니다.": "Firmware package '{fw}' is not included; using {pack}.",
   "가상 핀 {name}({signal})은(는) 지원하지 않아 건너뜁니다.": "Virtual pin {name} ({signal}) is not supported; skipped.",
   "핀 '{name}'은(는) STM32F401RETx(LQFP64)에 없어 건너뜁니다.": "Pin '{name}' does not exist on the STM32F401RETx (LQFP64); skipped.",
-  "{pin}: {tim}은(는) 지원하지 않는 타이머입니다.": "{pin}: {tim} is not a supported timer.",
-  "{pin}: {signal}의 모드 '{mode}'은(는) 아직 지원하지 않습니다(PWM 출력만). 핀만 남기지 않습니다.":
+  "{pin}: {tim|은/는} 지원하지 않는 타이머입니다.": "{pin}: {tim} is not a supported timer.",
+  "{pin}: {signal}의 모드 '{mode}'은(는) 아직 지원하지 않습니다(PWM 출력만). 그래서 이 핀 설정도 가져오지 않습니다.":
     "{pin}: mode '{mode}' of {signal} is not supported yet (PWM output only). The pin is not kept on its own.",
   "{pin}: {signal}: ADC1만 있습니다.": "{pin}: {signal}: only ADC1 exists.",
   "{pin}: 디버그 모드 '{mode}'은(는) SWD로 읽습니다.": "{pin}: debug mode '{mode}' is read as SWD.",
   "{pin}: 이벤트 모드({mode})는 인터럽트로 읽습니다.": "{pin}: event mode ({mode}) is read as an interrupt.",
-  "{pin}: 신호 {signal}은(는) 지원하지 않아 건너뜁니다.": "{pin}: signal {signal} is not supported; skipped.",
+  "{pin}: 신호 {signal|은/는} 지원하지 않아 건너뜁니다.": "{pin}: signal {signal} is not supported; skipped.",
   "{pin}: {signal}(흐름 제어·NSS·SMBA 등)은 아직 지원하지 않아 건너뜁니다.": "{pin}: {signal} (flow control, NSS, SMBA, …) is not supported yet; skipped.",
   "{periph}: {mode} 모드는 지원하지 않아 비동기(UART)로 읽습니다.": "{periph}: {mode} mode is not supported; read as asynchronous (UART).",
   "ADC1: 채널 {ch}(내부 온도·VREFINT 등)은 아직 지원하지 않아 건너뜁니다.": "ADC1: channel {ch} (internal temperature, VREFINT, …) is not supported yet; skipped.",
   "{periph}: 이 주변장치는 아직 지원하지 않아 설정을 건너뜁니다.": "{periph}: this peripheral is not supported yet; its settings are skipped.",
   "HSE {mhz} MHz: Nucleo-F401RE의 HSE는 ST-LINK의 8 MHz라 8 MHz로 읽습니다.": "HSE {mhz} MHz: the Nucleo-F401RE's HSE is the ST-LINK's 8 MHz, so it is read as 8 MHz.",
   "NVIC {irq}_IRQn: 이 도구가 쓰지 않는 인터럽트라 건너뜁니다.": "NVIC {irq}_IRQn: an interrupt this tool does not use; skipped.",
-  "NVIC 우선순위 그룹 {group}은(는) 그룹 4로 읽습니다.": "NVIC priority group {group} is read as group 4.",
+  "NVIC 우선순위 그룹 {group|은/는} 그룹 4로 읽습니다.": "NVIC priority group {group} is read as group 4.",
   "{periph}: 지원하지 않는 설정 {n}개를 건너뜁니다.": "{periph}: skipping {n} unsupported {n#setting/settings}.",
   // mcu.ts: what the board connects to a pin
   "LD2 (초록 LED)": "LD2 (green LED)",
@@ -302,24 +302,24 @@ export const CUBE: Record<string, string> = {
   "USART2_RX → ST-LINK 가상 COM": "USART2_RX → ST-LINK virtual COM",
   "ST-LINK MCO 8 MHz (HSE 바이패스)": "ST-LINK MCO 8 MHz (HSE bypass)",
   // packload.ts, tree.ts
-  "드라이버 묶음 {id}이(가) 사이트에 없습니다": "Driver pack {id} is not on the site",
+  "드라이버 묶음 {id|이/가} 사이트에 없습니다": "Driver pack {id} is not on the site",
   "프로젝트에 .ioc가 없습니다.": "The project has no .ioc.",
   "이 폴더(zip)에 .ioc 파일이 없습니다. CubeMX/CubeIDE 프로젝트의 폴더를 고르세요.": "This folder (zip) has no .ioc file. Choose the folder of a CubeMX/CubeIDE project.",
-  ".ioc가 {n}개 있어 {path}을(를) 씁니다.": "Found {n} .ioc files; using {path}.",
+  ".ioc가 {n}개 있어 {path|을/를} 씁니다.": "Found {n} .ioc files; using {path}.",
   "{path}: 파일 이름에 쓸 수 없는 글자가 있어 건너뜁니다.": "{path}: the file name has characters that cannot be used; skipped.",
   "{path}: 텍스트 파일이 아니라 건너뜁니다.": "{path}: not a text file; skipped.",
   "시작 코드·SystemInit(Core/Startup, system_stm32f4xx.c)은 고른 STM32CubeF4 묶음의 것을 씁니다.":
     "The startup code and SystemInit (Core/Startup, system_stm32f4xx.c) come from the chosen STM32CubeF4 pack.",
   "Core/Src/main.c가 없어 설정에서 새로 만듭니다.": "Core/Src/main.c is missing; generating it from the settings.",
   // wiring.ts: settings vs the circuit
-  "{pin}에 {parts}이(가) 이어져 있는데 {pin}은(는) 설정되지 않았습니다(리셋 상태: 아날로그 입력).":
+  "{pin}에 {parts|이/가} 이어져 있는데 {pin|은/는} 설정되지 않았습니다(리셋 상태: 아날로그 입력).":
     "{parts} is wired to {pin}, but {pin} is not configured (reset state: analog input).",
-  "{pin}의 {part}을(를) 켜려면 GPIO_Output(또는 TIM PWM)이어야 하는데 {signal}입니다.": "To drive {part} on {pin}, it must be GPIO_Output (or TIM PWM), but it is {signal}.",
-  "{pin}의 {part}에는 PWM 펄스가 필요한데 {signal}입니다(TIMx_CHy로).": "{part} on {pin} needs PWM pulses, but the pin is {signal} (use TIMx_CHy).",
-  "{pin}의 {part}을(를) 읽으려면 GPIO_Input 또는 GPXTI{n}(인터럽트)여야 하는데 {signal}입니다.":
+  "{pin}의 {part|을/를} 켜려면 GPIO_Output(또는 TIM PWM)이어야 하는데 {signal}입니다.": "To drive {part} on {pin}, it must be GPIO_Output (or TIM PWM), but it is {signal}.",
+  "{pin}의 {part}에는 PWM 펄스가 필요한데 {signal}입니다(TIMx_CHy로 바꾸세요).": "{part} on {pin} needs PWM pulses, but the pin is {signal} (use TIMx_CHy).",
+  "{pin}의 {part|을/를} 읽으려면 GPIO_Input 또는 GPXTI{n}(인터럽트)여야 하는데 {signal}입니다.":
     "To read {part} on {pin}, it must be GPIO_Input or GPXTI{n} (interrupt), but it is {signal}.",
-  "{pin}의 {part}은(는) 아날로그 값인데 {pin}에는 ADC 입력이 없습니다. A0–A5 같은 ADC 핀으로 옮기세요.":
+  "{pin}의 {part|은/는} 아날로그 값인데 {pin}에는 ADC 입력이 없습니다. A0–A5 같은 ADC 핀으로 옮기세요.":
     "{part} on {pin} is an analog value, but {pin} has no ADC input. Move it to an ADC pin such as A0–A5.",
-  "{pin}의 {part}을(를) 읽으려면 ADC1_IN{ch}이어야 하는데 {signal}입니다.": "To read {part} on {pin}, it must be ADC1_IN{ch}, but it is {signal}.",
-  "{pin}은(는) 아날로그인데 {part}이(가) 이어져 있습니다.": "{pin} is analog, but {part} is wired to it.",
+  "{pin}의 {part|을/를} 읽으려면 ADC1_IN{ch}이어야 하는데 {signal}입니다.": "To read {part} on {pin}, it must be ADC1_IN{ch}, but it is {signal}.",
+  "{pin|은/는} 아날로그인데 {part|이/가} 이어져 있습니다.": "{pin} is analog, but {part} is wired to it.",
 };

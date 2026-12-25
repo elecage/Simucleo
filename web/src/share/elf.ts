@@ -66,7 +66,7 @@ export function readElf(bytes: Uint8Array): ElfInfo {
   let budget = bytes.length;
   const take = (len: number, what: string) => {
     budget -= len;
-    if (budget < 0) throw new ElfError(t("{what}이(가) 겹쳐 파일보다 많은 데이터를 가리킵니다.", { what }));
+    if (budget < 0) throw new ElfError(t("{what|이/가} 겹쳐 파일보다 많은 데이터를 가리킵니다.", { what }));
   };
   const segments: ElfSegment[] = [];
   for (let i = 0; i < phnum; i++) {

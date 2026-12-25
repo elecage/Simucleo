@@ -130,7 +130,7 @@ export function Challenges({ runner, project, devices, done, onDone, onProps, on
     <div className="goals" data-testid="goals">
       {head}
       {!only && <p>
-        {t("코드를 고쳐 목표를 이루고, 시뮬레이터에게 확인받으세요.")} <b>{reached}/{list.length}</b>
+        {t("코드를 고쳐 목표를 달성하고, 시뮬레이터로 확인하세요.")} <b>{reached}/{list.length}</b>
       </p>}
       {list.map((c, i) => {
         const [on, ok] = [open === c.id, done.includes(c.id)];
@@ -169,7 +169,7 @@ export function Challenges({ runner, project, devices, done, onDone, onProps, on
                 {now && <p className="hint">{t("시뮬레이터가 부품을 대신 움직이며 봅니다.")}</p>}
                 {said?.id === c.id && (
                   <p className={said.why === null ? "goal-say ok" : "goal-say no"} role="status">
-                    {said.why ?? t("이루었습니다!")}{" "}
+                    {said.why ?? t("해냈습니다!")}{" "}
                     {said.why === null && next && next.id !== c.id && <button onClick={() => setOpen(next.id)}>{t("다음 목표: {title}", { title: next.title })}</button>}
                   </p>
                 )}

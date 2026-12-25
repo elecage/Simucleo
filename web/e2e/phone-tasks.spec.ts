@@ -190,6 +190,16 @@ test("a task changed by the teacher, and code changed after a goal", async ({ pa
   await tab(student, "과제");
   await expect(goals).toContainText("고친 뒤 다시 확인하세요");
   await student.waitForTimeout(700);
+  // A wire gone: the goal cannot be tried, and is not passed off as done.
+  await tab(student, "배선");
+  await button(student, "고르기").tap();
+  // (The one over the resistor's end, on top of it.)
+  await student.locator('.bench-circuit [data-id^="resistor"]').first().tap();
+  await button(student, "선 지우기").tap();
+  await tab(student, "과제");
+  await expect(goals.locator("[data-goal=invert]")).toContainText("부품을 먼저 이으세요");
+  await expect(goals.locator("[data-goal=invert]")).toContainText("고친 뒤 다시 확인하세요");
+  await student.waitForTimeout(700);
   // Other words: on with it, and they are there.
   await student.goto("/");
   await student.goto(again);

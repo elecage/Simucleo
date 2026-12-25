@@ -75,7 +75,7 @@ export function wiringCheck(c: CubeConfig, wired: WiredPins): WiringIssue[] {
       const input = s === "GPIO_Input" || /^GPXTI\d+$/.test(s);
       const analog = /^ADC1_IN\d+$/.test(s) || s === "GPIO_Analog";
       if (role === "output" && !output) out.push({ pin, message: t("{pin}의 {part|을/를} 켜려면 GPIO_Output(또는 TIM PWM)이어야 하는데 {signal}입니다.", { pin, part: what([p]), signal: s }) });
-      else if (role === "pwm" && !/^TIM\d+_CH\d$/.test(s) && s !== "GPIO_Output") out.push({ pin, message: t("{pin}의 {part}에는 PWM 펄스가 필요한데 {signal}입니다(TIMx_CHy로).", { pin, part: what([p]), signal: s }) });
+      else if (role === "pwm" && !/^TIM\d+_CH\d$/.test(s) && s !== "GPIO_Output") out.push({ pin, message: t("{pin}의 {part}에는 PWM 펄스가 필요한데 {signal}입니다(TIMx_CHy로 바꾸세요).", { pin, part: what([p]), signal: s }) });
       else if (role === "input" && !input) out.push({ pin, message: t("{pin}의 {part|을/를} 읽으려면 GPIO_Input 또는 GPXTI{n}(인터럽트)여야 하는데 {signal}입니다.", { pin, part: what([p]), n: pin.slice(2), signal: s }) });
       else if (role === "analog" && !/^ADC1_IN\d+$/.test(s))
         out.push({

@@ -281,13 +281,13 @@ export const RUN: Record<string, string> = {
 
   // Waveform.tsx
   "데이터": "Data",
-  "재START": "Re-START",
+  "반복 START": "Re-START",
   "리셋": "Reset",
   "탐색": "Search",
   "픽셀": "Pixel",
   "바이트": "Byte",
   "텍스트": "Text",
-  "트리거 소스 핀이 프로브되지 않았습니다 — 핀을 추가하세요": "The trigger source pin is not probed — add the pin",
+  "트리거 소스 핀이 파형에 없습니다. 핀을 추가하세요": "The trigger source pin is not probed — add the pin",
   "트리거 대기 중…": "Waiting for trigger…",
   "트리거됨 — 수집 중…": "Triggered — collecting…",
   "정지 (단일 캡처 완료)": "Stopped (single capture done)",

@@ -1423,7 +1423,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
         )}
         {opened.behind && (
           <p className="bench-restored behind" data-testid="behind" role="alert">
-            <span>{t("다른 탭에서 이 회로를 고쳤습니다. 여기서 고친 것은 저장하지 않고 있습니다.")}</span>
+            <span>{t("다른 탭에서 이 회로를 고쳤습니다. 지금 여기서 고치는 내용은 저장되지 않습니다.")}</span>
             <button onClick={() => void onReload()}>{t("그 내용 열기")}</button>
             <button onClick={() => void onKeepThis()}>{t("이 화면 것으로")}</button>
           </p>

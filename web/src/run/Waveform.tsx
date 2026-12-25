@@ -128,7 +128,7 @@ const KIND_TEXT: Record<AnnotationKind, string> = {
   data: t("데이터"),
   address: t("주소"),
   start: "START",
-  restart: t("재START"),
+  restart: t("반복 START"),
   stop: "STOP",
   reset: t("리셋"),
   triplet: t("탐색"),
@@ -186,7 +186,7 @@ type Drag = { kind: "trigger" | "a" | "b" | "pan"; x0: number; view0: View } | n
 
 const STATE_TEXT: Record<ScopeState, string> = {
   off: "",
-  nosource: t("트리거 소스 핀이 프로브되지 않았습니다 — 핀을 추가하세요"),
+  nosource: t("트리거 소스 핀이 파형에 없습니다. 핀을 추가하세요"),
   armed: t("트리거 대기 중…"),
   collecting: t("트리거됨 — 수집 중…"),
   stopped: t("정지 (단일 캡처 완료)"),

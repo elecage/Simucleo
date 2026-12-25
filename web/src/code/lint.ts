@@ -50,7 +50,7 @@ export const RULE_TITLE: Record<LintRule, string> = {
 
 const WHY: Record<LintRule, string> = {
   "delay-in-isr":
-    t("HAL_Delay는 SysTick 인터럽트가 1 ms마다 올리는 uwTick을 보며 기다립니다. 인터럽트 처리 함수(…_IRQHandler, …Callback) 안에서는 SysTick이 같거나 낮은 우선순위라 끼어들지 못해 uwTick이 멈추고, 함수가 영원히 돌아오지 않을 수 있습니다. 그렇지 않더라도 인터럽트 안에서 기다리면 그동안 다른 인터럽트와 main이 멈춥니다. 인터럽트에서는 플래그만 세우고, 기다리는 일은 main의 while(1)에서 하세요."),
+    t("HAL_Delay는 SysTick 인터럽트가 1 ms마다 올리는 uwTick을 보며 기다립니다. 인터럽트 처리 함수(…_IRQHandler, …Callback) 안에서는 SysTick의 우선순위가 같거나 낮아 끼어들지 못합니다. 그러면 uwTick이 멈추고 함수가 영원히 끝나지 않을 수 있습니다. 그렇지 않더라도 인터럽트 안에서 기다리면 그동안 다른 인터럽트와 main이 멈춥니다. 인터럽트에서는 플래그만 세우고, 기다리는 일은 main의 while(1)에서 하세요."),
   "loop-in-isr":
     t("인터럽트 처리 함수는 짧게 끝나야 합니다. 그 안의 while(1)이나 for(;;)은 빠져나오지 못해 main과 우선순위가 같거나 낮은 인터럽트가 모두 멈춥니다(펌웨어가 \"멈춘\" 것처럼 보임). 반복할 일은 main의 루프에서 하고, 인터럽트에서는 변수나 플래그만 바꾸세요."),
   "clock-missing":
@@ -58,9 +58,9 @@ const WHY: Record<LintRule, string> = {
   "write-input":
     t("HAL_GPIO_WritePin·TogglePin은 출력 데이터 레지스터(ODR)를 바꿉니다. 핀이 입력(GPIO_MODE_INPUT, 인터럽트 모드)으로 설정되어 있으면 출력 드라이버가 꺼져 있어 핀 전압은 바뀌지 않습니다(입력에서는 ODR이 풀업·풀다운에도 쓰이지 않음 — PUPDR이 정함). 그 핀을 출력으로 쓰려면 Mode를 GPIO_MODE_OUTPUT_PP로 설정하세요."),
   "assign-in-if":
-    t("C에서 =는 대입이고 비교는 ==입니다. if (x = 5)는 x에 5를 넣고 그 값(0이 아님)을 참으로 보므로 항상 실행됩니다. 비교하려면 ==를 쓰세요. 정말 대입한 값을 검사하려는 것이면 괄호를 한 번 더 써서 if ((x = f()))처럼 뜻을 보이세요."),
+    t("C에서 =는 대입이고 비교는 ==입니다. if (x = 5)는 x에 5를 넣고 그 값(0이 아님)을 참으로 보므로 항상 실행됩니다. 비교하려면 ==를 쓰세요. 정말 대입한 값을 검사하려는 것이면 if ((x = f()))처럼 괄호를 한 번 더 써서 일부러 그랬다는 것을 나타내세요."),
   "printf-uart":
-    t("이 템플릿의 printf는 syscalls.c의 _write가 huart2(USART2, ST-LINK 가상 COM 포트)로 보냅니다. huart2를 HAL_UART_Init으로 초기화하지 않으면 HAL_UART_Transmit이 바로 오류로 돌아와 콘솔에 아무것도 나오지 않습니다. hal-uart-printf 예제의 MX_USART2_UART_Init처럼 huart2.Instance = USART2, BaudRate 115200 등을 정하고 HAL_UART_Init(&huart2)를 부르세요."),
+    t("이 템플릿의 printf는 syscalls.c의 _write가 huart2(USART2, ST-LINK 가상 COM 포트)로 보냅니다. huart2를 HAL_UART_Init으로 초기화하지 않으면 HAL_UART_Transmit이 바로 오류를 반환해 콘솔에 아무것도 나오지 않습니다. hal-uart-printf 예제의 MX_USART2_UART_Init처럼 huart2.Instance = USART2, BaudRate 115200 등을 정하고 HAL_UART_Init(&huart2)를 부르세요."),
   "printf-newline":
     t("newlib의 stdout은 줄 단위로 버퍼링됩니다. \\n이 나오거나 버퍼가 찰 때까지 printf한 글자는 UART로 나가지 않습니다. 바로 보이게 하려면 끝에 \\n을 넣거나 fflush(stdout)을 부르세요."),
   "volatile-shared":

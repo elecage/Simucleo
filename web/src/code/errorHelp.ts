@@ -159,23 +159,23 @@ export function errorHelp(d: Told, text: string): Help | null {
   if (/^(multi-character|character constant too long)/.test(m)) return { say: t("글자 여러 개는 '가 아니라 \"로 감쌉니다.") };
   if (/statement has empty body/.test(m)) return { say: t("이 줄 끝의 ; 때문에 뒤의 { }가 조건과 상관없이 실행됩니다. ;를 지우세요.") };
   if (/^expression result unused/.test(m)) return { say: t("값만 있고 아무 일도 하지 않는 문장입니다. 함수 이름이나 =가 빠졌는지 보세요.") };
-  if (/^unterminated \/\* comment/.test(m)) return { say: t("/*로 시작한 설명을 */로 닫지 않았습니다. 그 뒤가 모두 설명으로 여겨집니다.") };
+  if (/^unterminated \/\* comment/.test(m)) return { say: t("/*로 시작한 설명을 */로 닫지 않았습니다. 그래서 그 뒤가 모두 설명으로 처리됩니다.") };
   if (/^using the result of an assignment as a condition/.test(m)) {
     const eq = at !== null && /^=\s*[\w.]+\s*(\)|&&|\|\|)/.test(text.slice(at)) ? at : null;
     return { say: t("=는 값을 넣는 기호입니다. 같은지 비교하려면 ==를 쓰세요."), fix: put("==", t("==로 바꾸기"), eq, 1) };
   }
-  if (/^expected expression/.test(m)) return { say: t("여기에 값이나 계산식이 있어야 합니다. 빈 괄호, 남은 쉼표, 앞줄의 빠진 것을 보세요.") };
+  if (/^expected expression/.test(m)) return { say: t("여기에 값이나 계산식이 있어야 합니다. 빈 괄호나 남는 쉼표가 있는지, 앞줄에 빠진 것이 있는지 보세요.") };
   if ((x = /^\s*((?:static|const|unsigned|int|float|bool|char|double|long|short)\b(?:\s+(?:int|float|bool|char|long|short)\b)*)\s*=/.exec(bare))) return { say: t("{kw} 뒤에 변수의 이름이 있어야 합니다. 예: int count = 0;", { kw: x[1] }) };
   if (/^invalid operands to binary expression/.test(m))
     return { say: /%/.test(bare) ? t("%(나머지)는 정수끼리만 됩니다. 소수가 섞였으면 int step = cm * 20;처럼 정수 변수에 먼저 넣으세요.") : t("이 두 값은 함께 계산할 수 없습니다. 값의 종류(숫자, 글자)를 보세요.") };
   // (Only there: what is before the line has closed all it opened.)
   const depth = start === null ? 0 : [...maskC(text.slice(0, start))].reduce((n, c) => n + (c === "{" ? 1 : c === "}" ? -1 : 0), 0);
   if (depth <= 0 && /^expected (identifier or '\('|parameter declarator|function body)|^type specifier missing|must be a constant|^initializer element is not/.test(m))
-    return { say: t("이 문장은 함수 밖에 있습니다. main()의 { } 안에 있어야 하는데, 위에서 }를 먼저 닫지 않았는지 보세요.") };
+    return { say: t("이 문장은 함수 밖에 있습니다. main()의 { } 안에 있어야 합니다. 위쪽에서 }로 너무 일찍 닫지 않았는지 보세요.") };
   if ((x = /^redefinition of '([^']+)'/.exec(m))) return { say: t("{name|을/를} 두 번 만들었습니다. 하나를 지우거나 이름을 바꾸세요.", { name: x[1] }) };
   if ((x = /^unused variable '([^']+)'/.exec(m)) || (x = /^variable '([^']+)' set but not used/.exec(m))) return { say: t("{name|을/를} 만들었지만 쓰지 않습니다. 그대로 두어도 돌아갑니다.", { name: x[1] }) };
   if ((x = /^'([^']+)' file not found/.exec(m))) return { say: t("{name} 파일이 없습니다. #include의 철자를 보세요.", { name: x[1] }) };
-  if (/^(incompatible (integer to pointer|pointer to integer)|passing |assigning to |initializing )/.test(m)) return { say: t("넣은 값의 종류가 맞지 않습니다. 숫자가 들어갈 자리에 글자(\"…\")를, 또는 그 반대로 넣지 않았는지 보세요.") };
+  if (/^(incompatible (integer to pointer|pointer to integer)|passing |assigning to |initializing )/.test(m)) return { say: t("넣은 값의 종류가 맞지 않습니다. 숫자 자리에 글자(\"…\")를 넣었거나, 글자 자리에 숫자를 넣지 않았는지 보세요.") };
   if (/^expression is not assignable/.test(m)) return { say: t("=의 왼쪽에는 변수가 있어야 합니다. 비교하려던 것이면 ==를 쓰세요.") };
   if (/^expected '\('/.test(m)) return { say: t("if, while, for 뒤에는 (조건)이 와야 합니다.") };
   if (/^expected '{'/.test(m)) return { say: t("{가 빠졌습니다."), fix: put("{", t("{c} 넣기", { c: "{" })) };

@@ -23,7 +23,7 @@ export const CLASSES: Record<string, string> = {
   "파일에는 학생 이름과 결과도 들어 있습니다. 다른 사람에게 보내지 마세요. ‘이전 상태’ 목록은 들어가지 않습니다.": "The file also holds students' names and results. Do not send it to others. Earlier states are not in it.",
   "백업 파일이 너무 큽니다.": "The backup file is too large.",
   "Simucleo 백업 파일이 아닙니다.": "This is not a Simucleo backup file.",
-  "더 새 버전의 Simucleo에서 만든 백업입니다. 페이지를 새로 고친 뒤 여세요.": "This backup was made by a newer version of Simucleo. Reload the page and open it again.",
+  "지금보다 높은 버전의 Simucleo에서 만든 백업입니다. 페이지를 새로 고친 뒤 여세요.": "This backup was made by a newer version of Simucleo. Reload the page and open it again.",
   "{title} (백업)": "{title} (backup)",
   // ---------------------------------------------------------------- class
   "우리 반": "My class",

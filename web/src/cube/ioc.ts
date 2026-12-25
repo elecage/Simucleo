@@ -132,7 +132,7 @@ export function parseIoc(text: string): IocResult {
         continue;
       }
       if (!/PWM Generation/.test(mode)) {
-        warnings.push(t("{pin}: {signal}의 모드 '{mode}'은(는) 아직 지원하지 않습니다(PWM 출력만). 핀만 남기지 않습니다.", { pin, signal, mode: mode.split(",")[1] ?? "?" }));
+        warnings.push(t("{pin}: {signal}의 모드 '{mode}'은(는) 아직 지원하지 않습니다(PWM 출력만). 그래서 이 핀 설정도 가져오지 않습니다.", { pin, signal, mode: mode.split(",")[1] ?? "?" }));
         continue;
       }
     }

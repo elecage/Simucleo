@@ -80,13 +80,13 @@ const FIELDS: Record<string, Field[]> = {
   noWarnings: [],
   blink: [
     { k: "kind", label: t("부품 종류"), t: "kind" },
-    { k: "color", label: t("LED 색 (비우면 아무 색)"), t: "text", placeholder: "red" },
+    { k: "color", label: t("LED 색 (비우면 색 상관없음)"), t: "text", placeholder: "red" },
     { k: "ms", label: t("몇 ms마다 한 번"), t: "number" },
     { k: "tolerance", label: t("허용 오차 (0.1 = ±10%)"), t: "number" },
   ],
   level: [
     { k: "kind", label: t("부품 종류"), t: "kind" },
-    { k: "color", label: t("LED 색 (비우면 아무 색)"), t: "text", placeholder: "red" },
+    { k: "color", label: t("LED 색 (비우면 색 상관없음)"), t: "text", placeholder: "red" },
     { k: "min", label: t("줄곧 이 값 이상 (0–1, 서보는 각도)"), t: "number" },
     { k: "max", label: t("줄곧 이 값 이하 (0–1, 서보는 각도)"), t: "number" },
   ],
@@ -408,7 +408,7 @@ export function LessonEditor({ draft, onChange, examples, project, wiring, stamp
               <legend>{t("기본 정보")}</legend>
               <div className="editor-fields">
                 <label className="req">
-                  <span>{t("id (영문, 진행·결과 파일의 열쇠)")}</span>
+                  <span>{t("id (영문, 진행 기록과 결과 파일을 구분하는 이름)")}</span>
                   <input value={draft.id} onChange={(e) => set("id", e.target.value)} aria-label={t("레슨 id")} />
                 </label>
                 <label className="req">

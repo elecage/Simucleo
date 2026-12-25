@@ -332,7 +332,7 @@ export function validate(c: CubeConfig, tree: ClockTree = computeClock(c.clock))
   // EXTI lines are shared by all ports: PA0 and PB0 cannot both be EXTI0.
   const extiLines = new Map<number, string[]>();
   for (const [pin, v] of Object.entries(c.pins)) if (/^GPXTI/.test(v.signal)) extiLines.set(portPin(pin).pin, [...(extiLines.get(portPin(pin).pin) ?? []), pin]);
-  for (const [line, pins] of extiLines) if (pins.length > 1) err(pins.join(", "), t("EXTI 줄 {line|을/를} {pins}가 함께 쓸 수 없습니다(포트마다 줄 하나).", { line, pins: pins.join(", ") }));
+  for (const [line, pins] of extiLines) if (pins.length > 1) err(pins.join(", "), t("EXTI 줄 {line|을/를} {pins}가 함께 쓸 수 없습니다(모든 포트가 줄 하나를 같이 씀).", { line, pins: pins.join(", ") }));
   if (c.sys.debug === "serial_wire") {
     for (const [pin, s] of [["PA13", "SYS_JTMS-SWDIO"], ["PA14", "SYS_JTCK-SWCLK"]])
       if (c.pins[pin]?.signal !== s) warn(pin, t("{pin|을/를} 다른 용도로 쓰면 SWD 디버깅(ST-LINK)이 끊깁니다.", { pin }));

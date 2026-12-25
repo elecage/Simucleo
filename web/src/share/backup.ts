@@ -176,7 +176,7 @@ export async function readBackup(text: string, catalog: Catalog): Promise<{ at: 
     raw = null;
   }
   if (!isBackup(raw)) throw new Error(t("Simucleo 백업 파일이 아닙니다."));
-  if (raw!.version !== 1) throw new Error(t("더 새 버전의 Simucleo에서 만든 백업입니다. 페이지를 새로 고친 뒤 여세요."));
+  if (raw!.version !== 1) throw new Error(t("지금보다 높은 버전의 Simucleo에서 만든 백업입니다. 페이지를 새로 고친 뒤 여세요."));
   const out: Entries = new Map();
   let bad = 0;
   for (const [key, v] of Object.entries(object(raw!.entries) ?? {})) {

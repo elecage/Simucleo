@@ -5,7 +5,7 @@
   "가변저항을 돌려도 LED가 켜지지 않는 펌웨어의 버그를 중단점·감시식(watch)·단계 실행으로 찾고, 고쳐서 통과합니다.": "Use breakpoints, watches and stepping to find the bug in firmware whose LED never lights however far you turn the potentiometer, then fix it to pass.",
   "중단점을 걸고 단계 실행(Step Over/Into)으로 코드를 따라간다": "Set breakpoints and follow the code by stepping (Step Over/Into)",
   "감시식과 지역 변수 창으로 값이 언제 틀어지는지 찾는다": "Find when a value goes wrong with the watch and local variables panels",
-  "정수 오버플로(자료형 범위)를 버그 원인으로 식별한다": "Identify integer overflow (data type range) as the cause of a bug",
+  "버그의 원인이 정수 오버플로(자료형 범위)임을 찾아낸다": "Identify integer overflow (data type range) as the cause of a bug",
   "**가변저항 ADC → 시리얼 출력**, **내 펌웨어 만들기: 2 Hz 깜빡이**.": "**Potentiometer ADC → serial output**, **Making your own firmware: a 2 Hz blink**.",
   "증상 확인": "Check the symptom",
   "**▶ 실행**하고 가변저항을 끝까지 돌려 보세요. 콘솔에 `pot 4095 avg 15 LED off`처럼 **pot은 큰데 avg가 작습니다**. LED는 켜지지 않습니다.": "Press **▶ Run** and turn the potentiometer all the way. The console shows something like `pot 4095 avg 15 LED off`: **pot is large but avg is small**. The LED doesn't light.",

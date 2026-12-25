@@ -32,6 +32,11 @@ export function saveProjectFile(project: Project, name: string, runner: Pick<Run
 }
 
 /** The circuit on screen, the schematic or the breadboard, as a PNG. */
+/** …as an SVG. */
+export const drawingOf = (within: ParentNode = document): Blob | null => {
+  const el = shown(within);
+  return el && new Blob([exportSvg(el)], { type: "image/svg+xml" });
+};
 export async function pictureOf(within: ParentNode = document): Promise<Blob | null> {
   const el = shown(within);
   return el && svgToPng(exportSvg(el));
@@ -45,8 +50,8 @@ export function ProjectMenu({ project, name, runner, onNew, onOpenText }: Props)
   const save = () => saveProjectFile(project, name, runner, withElf);
 
   const saveSvg = () => {
-    const el = shown(document);
-    if (el) download(`${slug(name)}.svg`, new Blob([exportSvg(el)], { type: "image/svg+xml" }));
+    const svg = drawingOf();
+    if (svg) download(`${slug(name)}.svg`, svg);
   };
   const savePng = async () => {
     const png = await pictureOf();

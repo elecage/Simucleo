@@ -77,8 +77,44 @@ export interface NoWarningsCheck extends CheckBase {
 
 // Behaviour checks: evaluated over a run of the firmware ("채점").
 
+/**
+ * While an input is as said: a switch (`B1`, `tact-switch`, …) let go, held,
+ * or pressed once before; or a sensor at a value (`prop`: which, where it has
+ * two). The grader works the input. See when.ts for the kinds.
+ */
+export interface When {
+  kind: string;
+  how?: "off" | "on" | "tap";
+  prop?: string;
+  value?: number;
+}
+
+interface BehaviourBase extends CheckBase {
+  /** Only then; else over the whole run. */
+  when?: When;
+}
+
+/** An output of `kind` (a LED, a buzzer, a relay, …) goes on once in `ms` ± `tolerance` (default 0.1). */
+export interface BlinkCheck extends BehaviourBase {
+  type: "blink";
+  kind: string;
+  /** Only parts of this colour. */
+  color?: string;
+  ms: number;
+  tolerance?: number;
+}
+
+/** An output of `kind` stays between `min` and `max`: how strongly it is on (0–1), a servo's angle in degrees. */
+export interface LevelCheck extends BehaviourBase {
+  type: "level";
+  kind: string;
+  color?: string;
+  min?: number;
+  max?: number;
+}
+
 /** Pin `pin` toggles with a period of `ms` ± `tolerance` (default 0.05). */
-export interface PeriodCheck extends CheckBase {
+export interface PeriodCheck extends BehaviourBase {
   type: "period";
   pin: string;
   ms: number;
@@ -90,7 +126,7 @@ export interface PeriodCheck extends CheckBase {
  * than `below` at another (either may be left out). `channel`: 0 R, 1 G,
  * 2 B for an RGB LED.
  */
-export interface BrightnessCheck extends CheckBase {
+export interface BrightnessCheck extends BehaviourBase {
   type: "brightness";
   kind: string;
   channel?: number;
@@ -99,7 +135,7 @@ export interface BrightnessCheck extends CheckBase {
 }
 
 /** The virtual COM port printed text matching `pattern` at least `count` times. */
-export interface ConsoleCheck extends CheckBase {
+export interface ConsoleCheck extends BehaviourBase {
   type: "console";
   pattern: string;
   flags?: string;
@@ -110,7 +146,7 @@ export interface ConsoleCheck extends CheckBase {
  * The numbers captured by the first group of `pattern` in the console
  * output spread over at least `minSpread` (max − min).
  */
-export interface ConsoleValuesCheck extends CheckBase {
+export interface ConsoleValuesCheck extends BehaviourBase {
   type: "consoleValues";
   pattern: string;
   minSpread: number;
@@ -121,7 +157,7 @@ export interface ConsoleValuesCheck extends CheckBase {
  * time, see `dutyWindows`) was between `min` and `max`: at some moment (`mode: "some"`, the default) or the
  * whole time (`"always"`).
  */
-export interface DutyCheck extends CheckBase {
+export interface DutyCheck extends BehaviourBase {
   type: "duty";
   pin: string;
   min: number;
@@ -130,7 +166,7 @@ export interface DutyCheck extends CheckBase {
 }
 
 /** A servo's `angle` or a motor's `rpm` moved over at least `minSpread`. */
-export interface MotionCheck extends CheckBase {
+export interface MotionCheck extends BehaviourBase {
   type: "motion";
   kind: string;
   field: "angle" | "rpm";
@@ -141,7 +177,7 @@ export interface MotionCheck extends CheckBase {
  * A display of `kind` shows something: an OLED at least `minPixels` lit
  * pixels (default 20), a character LCD text matching `text` (default: any).
  */
-export interface DisplayCheck extends CheckBase {
+export interface DisplayCheck extends BehaviourBase {
   type: "display";
   kind: string;
   minPixels?: number;
@@ -149,12 +185,14 @@ export interface DisplayCheck extends CheckBase {
 }
 
 /** The firmware ran the whole time (no Error_Handler, HardFault, …). */
-export interface RunningCheck extends CheckBase {
+export interface RunningCheck extends BehaviourBase {
   type: "running";
 }
 
 export type WiringCheck = PartCheck | ConnectedCheck | SeriesCheck | NoWarningsCheck;
 export type BehaviourCheck =
+  | BlinkCheck
+  | LevelCheck
   | PeriodCheck
   | BrightnessCheck
   | ConsoleCheck
@@ -167,6 +205,8 @@ export type Check = WiringCheck | BehaviourCheck;
 
 export const WIRING_TYPES = ["part", "connected", "series", "noWarnings"] as const;
 export const BEHAVIOUR_TYPES = [
+  "blink",
+  "level",
   "period",
   "brightness",
   "console",
@@ -249,6 +289,8 @@ export interface Lesson {
   code?: LessonCode;
   grade?: GradeSettings;
   steps: LessonStep[];
+  /** When it was last changed (ISO): tells an old link from a new one. */
+  changed?: string;
 }
 
 /** The outcome of one check. */

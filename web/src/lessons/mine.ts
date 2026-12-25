@@ -1,6 +1,8 @@
 // "내 레슨" (M24): lessons made in the editor or loaded from files, kept in
 // the browser's IndexedDB next to the progress. Pure list helpers.
 import { t } from "../i18n/index.ts";
+import { canonicalJson } from "./integrity.ts";
+import { fnv1a } from "./progress.ts";
 import type { Lesson } from "./types.ts";
 
 export const MINE_KEY = "lessons:mine";
@@ -13,6 +15,13 @@ export const PREVIEW_ID = "__preview";
 export function upsertLesson(list: Lesson[], lesson: Lesson): Lesson[] {
   const i = list.findIndex((l) => l.id === lesson.id);
   return i < 0 ? [...list, lesson] : list.map((l, j) => (j === i ? lesson : l));
+}
+
+const content = ({ changed: _, ...l }: Lesson) => canonicalJson(l);
+/** With the time of its last change, if it differs from the one in the list. */
+export function stamped(list: Lesson[], lesson: Lesson, now = new Date().toISOString()): Lesson {
+  const old = list.find((l) => l.id === lesson.id);
+  return old && content(old) === content(lesson) ? old : { ...lesson, changed: now };
 }
 
 export const removeLesson = (list: Lesson[], id: string) => list.filter((l) => l.id !== id);
@@ -76,4 +85,20 @@ export function normalizeLesson(raw: unknown): Lesson | null {
   const c = l.code;
   if (c !== undefined && !(isObject(c) && typeof c.example === "string" && (c.main === undefined || typeof c.main === "string" || Array.isArray(c.main)))) delete out.code;
   return out;
+}
+
+/**
+ * A lesson from someone else, as it goes into the list: over the one it is a
+ * newer version of; under another id where that id is of another lesson
+ * (the PC's editor numbers them, so two teachers' first lessons share one).
+ * "older": the list has a later version, which is to stay.
+ */
+export function placeLesson(list: Lesson[], lesson: Lesson, taken: (id: string) => boolean): { lesson: Lesson; is: "new" | "same" | "changed" | "older" } {
+  const than = (old: Lesson, l: Lesson) => (content(old) === content(l) ? "same" : (old.changed ?? "") > (l.changed ?? "") ? "older" : "changed");
+  const old = list.find((l) => l.id === lesson.id);
+  if (old && (old.title === lesson.title || !/^my-lesson-\d+$/.test(old.id))) return { lesson, is: than(old, lesson) };
+  if (!old && !taken(lesson.id)) return { lesson, is: "new" };
+  const other = { ...lesson, id: `${lesson.id.slice(0, 80)}-${fnv1a(lesson.title)}` };
+  const again = list.find((l) => l.id === other.id);
+  return { lesson: other, is: again ? than(again, other) : "new" };
 }

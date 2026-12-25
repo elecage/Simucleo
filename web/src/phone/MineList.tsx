@@ -19,9 +19,12 @@ interface Props {
   onResults: () => void;
   onLesson: (l: Lesson) => void;
   onRemoveLesson: (id: string) => void;
+  /** Make a lesson of one of the circuits, or change one. */
+  onMakeLesson: (circuit: string) => void;
+  onEditLesson: (l: Lesson) => void;
 }
 
-export function MineList({ seq, lessons, onFile, onPick, onResults, onLesson, onRemoveLesson }: Props) {
+export function MineList({ seq, lessons, onFile, onPick, onResults, onLesson, onRemoveLesson, onMakeLesson, onEditLesson }: Props) {
   const [mine, setMine] = useState<MyCircuit[] | null>(null);
   const file = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -62,7 +65,7 @@ export function MineList({ seq, lessons, onFile, onPick, onResults, onLesson, on
       </section>
       <section>
         <h3>{t("내 레슨")}</h3>
-        {lessons.length === 0 && <p className="hint">{t("선생님이 준 레슨 파일(.json)을 열면 여기에 나옵니다. 레슨을 만드는 편집기는 PC 화면에 있습니다.")}</p>}
+        {lessons.length === 0 && <p className="hint">{t("선생님이 준 레슨 링크나 파일(.json)을 열면 여기에 나옵니다.")}</p>}
         <div className="gallery-cards">
           {lessons.map(({ lesson: l, errors }) => (
             <div key={l.id} className="mine-lesson">
@@ -71,10 +74,18 @@ export function MineList({ seq, lessons, onFile, onPick, onResults, onLesson, on
                 <span>{errors[0] ?? l.goal.replace(/[`*]/g, "")}</span>
                 <span className="dim">{[l.level, l.pcOnly && t("PC 화면에서")].filter(Boolean).join(" · ")}</span>
               </button>
+              <div className="mine-do">
+              <button onClick={() => onEditLesson(l)}>{t("고치기·보내기")}</button>
               <ConfirmButton label={t("지우기")} question={t("레슨 '{title}'을(를) 이 폰에서 지울까요?", { title: l.title })} yes={t("지우기")} onYes={() => onRemoveLesson(l.id)} />
+              </div>
             </div>
           ))}
         </div>
+        <details className="result-more make-lesson">
+          <summary>{t("＋ 레슨 만들기 (선생님)")}</summary>
+          <p className="hint">{mine?.length ? t("어느 회로로 만들까요? 완성된 회로에서 시작하면 배선과 동작을 골라서 확인할 수 있습니다.") : t("먼저 레슨에 쓸 회로를 ‘새 프로젝트 만들기’로 만드세요.")}</p>
+          {mine?.map((c) => <button key={c.id} onClick={() => onMakeLesson(c.id)}>{c.name || t("(이름 없음)")}</button>)}
+        </details>
       </section>
     </div>
   );

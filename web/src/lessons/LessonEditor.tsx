@@ -8,11 +8,13 @@ import { download } from "../editor/project";
 import { t } from "../i18n";
 import { PARTS, PART_BY_KIND } from "../parts";
 import type { Example } from "../run/RunControls";
+import { ON } from "./behaviour";
 import { checksFromWiring, POWER } from "./fromWiring";
 import { LESSONS } from "./index";
 import { normalizeLesson } from "./mine";
-import { BEHAVIOUR_TYPES, WIRING_TYPES, type Check, type Lesson, type LessonStep, type Stimulus } from "./types";
+import { BEHAVIOUR_TYPES, isWiring, WIRING_TYPES, type Check, type Lesson, type LessonStep, type Stimulus } from "./types";
 import { REQUIRED, THROUGH, validateLesson } from "./validate";
+import { WhenField } from "./WhenField";
 import type { WiringContext } from "./wiring";
 
 interface Props {
@@ -22,10 +24,14 @@ interface Props {
   project: Project;
   wiring: WiringContext;
   /** Store in "내 레슨". */
+  /** With the time of its last change. */
+  stamp(l: Lesson): Lesson;
   onSaveMine(l: Lesson): void;
   /** Run the draft on the current project. */
   onPreview(l: Lesson): void;
   onNew(): void;
+  /** Send it as a link. */
+  onShare(l: Lesson): void;
   onClose(): void;
 }
 
@@ -35,6 +41,8 @@ const TYPE_KO: Record<string, string> = {
   connected: t("핀 연결 (connected)"),
   series: t("직렬 연결 (series)"),
   noWarnings: t("전기 규칙 경고 없음 (noWarnings)"),
+  blink: t("부품이 깜빡임 (blink)"),
+  level: t("켜짐·밝기·각도 (level)"),
   period: t("핀 주기 (period)"),
   brightness: t("LED 밝기 (brightness)"),
   console: t("콘솔 출력 (console)"),
@@ -69,6 +77,18 @@ const FIELDS: Record<string, Field[]> = {
     { k: "through", label: t("사이의 부품 (쉼표로)"), t: "through" },
   ],
   noWarnings: [],
+  blink: [
+    { k: "kind", label: t("부품 종류"), t: "kind" },
+    { k: "color", label: t("LED 색 (비우면 아무 색)"), t: "text", placeholder: "red" },
+    { k: "ms", label: t("몇 ms마다 한 번"), t: "number" },
+    { k: "tolerance", label: t("허용 오차 (0.1 = ±10%)"), t: "number" },
+  ],
+  level: [
+    { k: "kind", label: t("부품 종류"), t: "kind" },
+    { k: "color", label: t("LED 색 (비우면 아무 색)"), t: "text", placeholder: "red" },
+    { k: "min", label: t("줄곧 이 값 이상 (0–1, 서보는 각도)"), t: "number" },
+    { k: "max", label: t("줄곧 이 값 이하 (0–1, 서보는 각도)"), t: "number" },
+  ],
   period: [
     { k: "pin", label: t("핀"), t: "signal" },
     { k: "ms", label: t("주기 (ms)"), t: "number" },
@@ -112,6 +132,8 @@ const DEFAULTS: Record<string, Record<string, unknown>> = {
   connected: { kind: "led-5mm", pin: "A", to: "PA5" },
   series: { from: "PA5", to: "GND", through: ["resistor", "led-5mm"] },
   noWarnings: {},
+  blink: { kind: "led-5mm", ms: 1000 },
+  level: { kind: "led-5mm", min: ON },
   period: { pin: "PA5", ms: 1000, tolerance: 0.05 },
   brightness: { kind: "led-5mm", above: 0.5, below: 0.1 },
   console: { pattern: "hello" },
@@ -132,7 +154,7 @@ const move = <T,>(list: T[], i: number, d: number) => {
   return out;
 };
 
-function CheckForm({ c, onChange, onRemove, onMove }: { c: Check; onChange(c: Check): void; onRemove(): void; onMove(d: number): void }) {
+export function CheckForm({ c, onChange, onRemove, onMove }: { c: Check; onChange(c: Check): void; onRemove(): void; /** None on the phone. */ onMove?(d: number): void }) {
   const x = c as unknown as Record<string, unknown>;
   const set = (k: string, v: unknown) => {
     const next = { ...x };
@@ -236,18 +258,28 @@ function CheckForm({ c, onChange, onRemove, onMove }: { c: Check; onChange(c: Ch
             ))}
           </optgroup>
         </select>
-        <button className="small" onClick={() => onMove(-1)} aria-label={t("검사 위로")}>
-          ↑
-        </button>
-        <button className="small" onClick={() => onMove(1)} aria-label={t("검사 아래로")}>
-          ↓
-        </button>
+        {onMove && (
+          <>
+            <button className="small" onClick={() => onMove(-1)} aria-label={t("검사 위로")}>
+              ↑
+            </button>
+            <button className="small" onClick={() => onMove(1)} aria-label={t("검사 아래로")}>
+              ↓
+            </button>
+          </>
+        )}
         <button className="small" onClick={onRemove} aria-label={t("검사 삭제")}>
           {t("삭제")}
         </button>
       </div>
       <div className="editor-fields">
         {FIELDS[c.type]?.map(field)}
+        {!isWiring(c) && (
+          <label className="wide">
+            <span>{t("언제 (채점이 그 입력을 대신 움직입니다)")}</span>
+            <WhenField when={c.when} onChange={(w) => set("when", w)} />
+          </label>
+        )}
         <label>
           <span>{t("표시 이름 (비우면 자동)")}</span>
           <input value={c.label ?? ""} onChange={(e) => set("label", e.target.value)} aria-label={t("표시 이름")} />
@@ -261,7 +293,7 @@ function CheckForm({ c, onChange, onRemove, onMove }: { c: Check; onChange(c: Ch
   );
 }
 
-export function LessonEditor({ draft, onChange, examples, project, wiring, onSaveMine, onPreview, onNew, onClose }: Props) {
+export function LessonEditor({ draft, onChange, examples, project, wiring, stamp, onSaveMine, onPreview, onNew, onShare, onClose }: Props) {
   const [stimuliText, setStimuliText] = useState(() => JSON.stringify(draft.grade?.stimuli ?? [], null, 1));
   const [stimuliError, setStimuliError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -586,10 +618,13 @@ export function LessonEditor({ draft, onChange, examples, project, wiring, onSav
               </button>
               <button
                 disabled={errors.length > 0}
-                onClick={() => download(`${draft.id}.json`, new Blob([json], { type: "application/json" }))}
+                onClick={() => download(`${draft.id}.json`, new Blob([JSON.stringify(stamp(draft), null, 2) + "\n"], { type: "application/json" }))}
                 title={t("web/lessons/에 넣거나 다른 선생님께 줄 수 있는 파일")}
               >
                 {t("JSON 파일로 내려받기")}
+              </button>
+              <button disabled={errors.length > 0} onClick={() => onShare(draft)} title={t("받은 사람의 ‘내 레슨’에 담깁니다")}>
+                {t("링크·QR로 보내기")}
               </button>
               <button disabled={errors.length > 0} onClick={() => onPreview(draft)} title={t("시작 회로를 불러오지 않고 지금 회로·펌웨어로 실행해 봅니다")}>
                 {t("미리 보기 (현재 프로젝트로)")}

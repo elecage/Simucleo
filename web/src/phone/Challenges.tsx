@@ -5,7 +5,9 @@ import { t } from "../i18n";
 import type { Project } from "../editor/model";
 import type { Runner } from "../sim/useRunner";
 import { elfKey } from "../upload/attach";
+import { Recording } from "../lessons/behaviour";
 import { challengesFor, type Challenge, type Sample } from "./challenges";
+import { challengesOf, sayGoal } from "./ownGoals";
 import type { TaskGoal } from "../share/task";
 import type { Device } from "./snippets";
 
@@ -22,6 +24,10 @@ interface Props {
   onWiring: () => void;
   /** Those of a task: only these, said by the task where the parts for one are not wired yet. */
   only?: TaskGoal[];
+  /** The teacher's own for a task to be: before the others. */
+  own?: TaskGoal[];
+  /** The one open at first. */
+  first?: string;
   /** Reached, but with another circuit or code than now. */
   changed?: string[];
   head?: ReactNode;
@@ -32,16 +38,16 @@ interface Props {
   onTry?: () => void;
 }
 
-export function Challenges({ runner, project, devices, done, onDone, onProps, onCode, onWiring, only, changed, head, foot, onMissed, onTry }: Props) {
+export function Challenges({ runner, project, devices, done, onDone, onProps, onCode, onWiring, only, own, first, changed, head, foot, onMissed, onTry }: Props) {
   const list = useMemo(() => {
-    const all = challengesFor(devices);
-    return only ? only.flatMap((g) => all.find((c) => c.id === g.id) ?? []) : all;
-  }, [devices, only]);
+    if (only) return challengesOf(only, devices, project.parts);
+    return [...challengesOf(own ?? [], devices, project.parts), ...challengesFor(devices)];
+  }, [devices, only, own, project.parts]);
   // The parts of a task are wired: on to its goals.
   const some = list.length > 0;
   useEffect(() => setOpen((o) => o ?? list.find((c) => !done.includes(c.id))?.id ?? null), [some]); // eslint-disable-line react-hooks/exhaustive-deps
   const waiting = only?.filter((g) => !list.some((c) => c.id === g.id)) ?? [];
-  const [open, setOpen] = useState<string | null>(() => list.find((c) => !done.includes(c.id))?.id ?? null);
+  const [open, setOpen] = useState<string | null>(() => first ?? list.find((c) => !done.includes(c.id))?.id ?? null);
   const [trying, setTrying] = useState<{ id: string; at: number } | null>(null);
   const [said, setSaid] = useState<{ id: string; why: string | null } | null>(null);
   const cancel = useRef<(() => void) | null>(null);
@@ -58,6 +64,7 @@ export function Challenges({ runner, project, devices, done, onDone, onProps, on
     setTrying({ id: c.id, at: 0 });
     const samples: Sample[] = [];
     let text = "";
+    const rec = new Recording();
     let start: number | null = null;
     const todo = [...c.acts].sort((a, b) => a.at - b.at);
     const down = new Set<string>();
@@ -82,6 +89,7 @@ export function Challenges({ runner, project, devices, done, onDone, onProps, on
       const at = e.frame.timeMs - start;
       samples.push({ t: at, parts: e.frame.parts });
       text += e.console;
+      rec.add(e.frame, e.console);
       while (todo.length && todo[0].at <= at) {
         const a = todo.shift()!;
         if ("set" in a) onProps(a.set, a.props);
@@ -94,7 +102,7 @@ export function Challenges({ runner, project, devices, done, onDone, onProps, on
       setTrying({ id: c.id, at });
       if (at < c.ms && !e.frame.stopped) return;
       stop();
-      const why = e.frame.stopped ? `${t("펌웨어가 멈췄습니다.")} ${e.frame.stopped}` : c.judge(samples, text);
+      const why = e.frame.stopped ? `${t("펌웨어가 멈췄습니다.")} ${e.frame.stopped}` : c.judge(samples, text, rec);
       setSaid({ id: c.id, why });
       if (why === null) onDone(c.id);
       else onMissed?.(c.id);
@@ -134,11 +142,11 @@ export function Challenges({ runner, project, devices, done, onDone, onProps, on
             </button>
             {on && (
               <div className="goal-body">
-                <p>{c.goal}</p>
-                <details>
+                {c.goal && <p>{c.goal}</p>}
+                {c.hint && <details>
                   <summary>{t("힌트")}</summary>
                   <p>{c.hint}</p>
-                </details>
+                </details>}
                 {!code || !built || isStale(code) ? (
                   <p className="goal-say">
                     {code ? t("코드 탭에서 빌드한 뒤에 확인할 수 있습니다.") : t("먼저 코드 탭에서 시작 코드를 만드세요.")} <button onClick={onCode}>{t("코드 고치러 가기")}</button>
@@ -173,9 +181,9 @@ export function Challenges({ runner, project, devices, done, onDone, onProps, on
       {waiting.map((g) => (
         <section key={g.id} className="goal on" data-goal={g.id} data-done={done.includes(g.id)}>
           <div className="goal-body waiting">
-            <b>{done.includes(g.id) && "✔ "}{g.title}</b>
+            <b>{done.includes(g.id) && "✔ "}{g.check ? sayGoal(g.check) : g.title}</b>
             {changed?.includes(g.id) && <p className="goal-say no">{t("고친 뒤 다시 확인하세요")}</p>}
-            <p>{g.goal}</p>
+            {g.goal && <p>{g.goal}</p>}
             <p className="goal-say">{t("이 목표에 쓰는 부품을 먼저 이으세요. 다 이으면 확인할 수 있습니다.")} <button onClick={onWiring}>{t("배선하러 가기")}</button></p>
           </div>
         </section>

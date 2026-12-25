@@ -4,6 +4,7 @@
 import { t } from "../i18n/index.ts";
 import type { BehaviourCheck, CheckResult, Lesson } from "./types.ts";
 import { isWiring } from "./types.ts";
+import { planGrade, settle, whenSaid, type GradePlan } from "./when.ts";
 
 /** The parts of a `SimFrame` the graders read. */
 export interface FrameLike {
@@ -13,6 +14,8 @@ export interface FrameLike {
   parts: {
     id: string;
     brightness?: number[];
+    /** The share of the frame a buzzer, a relay, a fan was on. */
+    on?: number;
     angle?: number;
     rpm?: number;
     screen?: string;
@@ -35,6 +38,8 @@ interface Sample {
 export class Recording {
   samples: Sample[] = [];
   console = "";
+  /** Where in `console` each sample's text ends. */
+  private heard: number[] = [];
   stopped: string | null = null;
   warnings = new Set<string>();
   /** Edges of probed pins, [time ms, level]. */
@@ -47,6 +52,7 @@ export class Recording {
     this.lastT = frame.timeMs;
     this.samples.push({ t: frame.timeMs - this.t0, frame });
     this.console += consoleText;
+    this.heard.push(this.console.length);
     if (frame.stopped) this.stopped = frame.stopped;
     for (const w of frame.circuitWarnings) this.warnings.add(w);
     for (const p of frame.probes) {
@@ -58,18 +64,43 @@ export class Recording {
     }
   }
 
+  /** The part from `from` to `to` (ms). */
+  part([from, to]: [number, number]): Recording {
+    const out = new Recording();
+    const first = this.samples.findIndex((s) => s.t >= from);
+    const after = this.samples.findIndex((s) => s.t > to);
+    const last = after < 0 ? this.samples.length - 1 : after - 1;
+    if (first < 0 || last < first) return out;
+    out.samples = this.samples.slice(first, last + 1);
+    // (The text of the first frame is of the time before it.)
+    out.console = this.console.slice(this.heard[first], this.heard[last]);
+    out.stopped = this.stopped;
+    out.warnings = this.warnings;
+    [out.t0, out.lastT] = [this.t0! + from, this.t0! + to];
+    for (const [pin, e] of this.edges) {
+      const before = e.edges.filter((x) => x[0] < out.t0!);
+      out.edges.set(pin, { ...e, level0: before.length ? before[before.length - 1][1] : e.level0, edges: e.edges.filter((x) => x[0] >= out.t0! && x[0] <= out.lastT) });
+    }
+    return out;
+  }
+
   /** Simulated time recorded so far, in ms. */
   get elapsed(): number {
     return this.t0 === null ? 0 : this.lastT - this.t0;
   }
 }
 
-/** Part ids of a kind, for checks that name parts by kind. */
-export type PartsOfKind = (kind: string) => string[];
+/** Part ids of a kind (and colour), for checks that name parts by kind. */
+export type PartsOfKind = (kind: string, color?: string) => string[];
 
 /** Simulated time a check needs to be judged. */
 export function windowMs(c: BehaviourCheck): number {
   switch (c.type) {
+    case "blink":
+      // Long enough to measure one that is twice as slow (a delay that was not halved).
+      return Math.max(1500, 3.5 * c.ms + 1.5 * Math.min(c.ms, 1000));
+    case "level":
+      return 1500;
     case "period":
       // Three full periods after a start-up allowance.
       return Math.max(1000, 3.5 * c.ms + 300);
@@ -77,8 +108,10 @@ export function windowMs(c: BehaviourCheck): number {
     case "duty":
     case "motion":
       return 2500;
-    case "display":
     case "console":
+      // (What comes once a second comes that often.)
+      return 1000 + 1000 * Math.max(1, Math.min(c.count ?? 1, 30));
+    case "display":
     case "consoleValues":
       return 2000;
     case "running":
@@ -88,9 +121,12 @@ export function windowMs(c: BehaviourCheck): number {
 
 /** How long to run when grading a lesson: the longest check, or the lesson's own. */
 export function gradeMs(lesson: Lesson): number {
+  return lessonPlan(lesson).ms;
+}
+export function lessonPlan(lesson: Lesson, now?: Parameters<typeof planGrade>[4]): GradePlan {
   const checks = lesson.steps.flatMap((s) => s.checks).filter((c): c is BehaviourCheck => !isWiring(c));
   const stim = Math.max(0, ...(lesson.grade?.stimuli ?? []).map((s) => s.at + ("ms" in s && s.ms ? s.ms : 100) + 500));
-  return lesson.grade?.ms ?? Math.max(stim, ...checks.map(windowMs), 0);
+  return planGrade(checks, lesson.grade?.ms ?? Math.max(stim, ...checks.filter((c) => !c.when).map(windowMs), 0), windowMs, lesson.grade, now);
 }
 
 const fmt = (ms: number) => (ms >= 100 ? ms.toFixed(0) : ms.toFixed(1));
@@ -189,8 +225,8 @@ function consoleCheck(c: Extract<BehaviourCheck, { type: "console" }>, rec: Reco
     detail: t("{n}번 출력", { n }),
     hint: rec.console.trim()
       ? need > 1
-        ? t("콘솔에 기대한 출력(/{pattern}/)이 {need}번 나와야 하는데 {n}번 나왔습니다.", { pattern: c.pattern, need, n })
-        : t("콘솔에 기대한 출력(/{pattern}/)이 없습니다.", { pattern: c.pattern })
+        ? t("콘솔에 {text|이/가} {need}번 나와야 하는데 {s}초 동안 {n}번 나왔습니다.", { text: wanted(c.pattern), need, n, s: Math.round(rec.elapsed / 1000) })
+        : t("콘솔에 {text|이/가} 나오지 않았습니다.", { text: wanted(c.pattern) })
       : t("콘솔(USART2)에 아무것도 출력되지 않았습니다."),
   };
 }
@@ -335,6 +371,97 @@ function motion(c: Extract<BehaviourCheck, { type: "motion" }>, rec: Recording, 
   };
 }
 
+/** Kinds whose being on can be seen, and a servo's angle. */
+export const LAMPS = new Set(["led-5mm", "rgb-led", "neopixel-ring", "neopixel-strip", "neopixel-matrix"]);
+export const LEVELS = new Set([...LAMPS, "buzzer-active", "buzzer-passive", "relay", "fan-5v", "solenoid-lock", "servo"]);
+/** On, rather than off. */
+export const ON = 0.04;
+/** How strongly an output is on, 0–1; a servo: its angle. */
+export const levelOf = (kind: string, p: Omit<FrameLike["parts"][number], "id"> | undefined): number =>
+  !p ? 0 : kind === "servo" ? (p.angle ?? 0) : p.leds?.length ? pixelLevel(p.leds) : p.brightness?.length ? Math.max(...p.brightness) : (p.on ?? 0);
+
+const BLUR_MS = 20;
+function blink(c: Extract<BehaviourCheck, { type: "blink" }>, rec: Recording, ids: string[], name: string): CheckResult {
+  if (!ids.length) return { pass: false, hint: t("{name|이/가} 회로에 없습니다.", { name }) };
+  const tol = c.tolerance ?? 0.1;
+  const s = (ms: number) => +(ms / 1000).toFixed(2);
+  /** (Measured: no more digits than are known.) */
+  const about = (ms: number) => (ms < 995 ? s(ms) : +(ms / 1000).toFixed(1));
+  let worst: CheckResult | null = null;
+  for (const id of ids) {
+    const starts: number[] = [];
+    let on: boolean | null = null;
+    for (const x of rec.samples) {
+      const now = levelOf(c.kind, x.frame.parts.find((p) => p.id === id)) > ON;
+      if (now && on === false) starts.push(x.t);
+      on = now;
+    }
+    // (The first may be of the start-up.)
+    const used = starts.length > 3 ? starts.slice(1) : starts;
+    if (used.length < 2) {
+      worst ??= {
+        pass: false,
+        hint: on === null || (!starts.length && !on)
+          ? t("{name|이/가} 한 번도 켜지지 않았습니다. 배선과 코드의 핀 번호를 확인하세요.", { name })
+          : !starts.length ? t("{name|이/가} 켜진 채로 있었습니다. {s}초마다 한 번 꺼졌다 켜져야 합니다.", { name, s: s(c.ms) }) : t("{name|이/가} 너무 드물게 켜졌습니다. {s}초마다 한 번이어야 합니다.", { name, s: s(c.ms) }),
+      };
+      continue;
+    }
+    const measured = (used[used.length - 1] - used[0]) / (used.length - 1);
+    const steady = used.slice(1).every((x, i) => Math.abs(x - used[i] - measured) <= 0.25 * measured + 2 * BLUR_MS);
+    const detail = t("{s}초마다 한 번", { s: about(measured) });
+    // A frame is about 17 ms: the start of a blink is known that well.
+    if (steady && Math.abs(measured - c.ms) <= tol * c.ms + BLUR_MS / (used.length - 1)) return { pass: true, detail };
+    worst = { pass: false, detail, hint: steady ? t("{name|이/가} {got}초마다 한 번 켜졌습니다. {s}초마다 한 번이어야 합니다.", { name, got: about(measured), s: s(c.ms) }) : t("{name|이/가} 켜지는 간격이 고르지 않았습니다. {s}초마다 한 번이어야 합니다.", { name, s: s(c.ms) }) };
+  }
+  return worst!;
+}
+
+function level(c: Extract<BehaviourCheck, { type: "level" }>, rec: Recording, ids: string[], name: string): CheckResult {
+  if (!ids.length) return { pass: false, hint: t("{name|이/가} 회로에 없습니다.", { name }) };
+  const said = (v: number) => (c.kind === "servo" ? `${v.toFixed(0)}°` : pct(v));
+  let worst: CheckResult | null = null;
+  let good: CheckResult | null = null;
+  const onOff = levelAsks(c);
+  for (const id of ids) {
+    const v = rec.samples.map((s) => levelOf(c.kind, s.frame.parts.find((p) => p.id === id)));
+    const inside = v.filter((x) => (c.min === undefined || x >= c.min) && (c.max === undefined || x <= c.max)).length / v.length;
+    const mean = v.reduce((a, b) => a + b, 0) / v.length;
+    const [lo, hi] = [Math.min(...v), Math.max(...v)];
+    const detail = said(lo) === said(hi) ? said(lo) : `${said(lo)}–${said(hi)}`;
+    if (inside >= 0.9) {
+      good ??= { pass: true, detail };
+      continue;
+    }
+    worst ??= {
+      pass: false,
+      detail,
+      hint:
+        onOff === "on" ? (hi > ON ? t("{name|이/가} 켜졌다 꺼졌다 했습니다. 계속 켜져 있어야 합니다.", { name }) : t("{name|이/가} 켜져 있어야 하는데 꺼져 있었습니다.", { name }))
+        : onOff === "off" ? (lo <= ON ? t("{name|이/가} 켜졌다 꺼졌다 했습니다. 계속 꺼져 있어야 합니다.", { name }) : t("{name|이/가} 꺼져 있어야 하는데 켜져 있었습니다.", { name }))
+        : c.kind === "servo" ? t("{name|이/가} {got}에 있었습니다. {need}여야 합니다.", { name, got: detail, need: between(c) })
+        : t("{name}의 밝기가 {got}였습니다. {need}여야 합니다.", { name, got: hi - lo > 0.1 ? detail : said(mean), need: between(c) }),
+    };
+  }
+  // (One of several lamps that is on is enough; "off" is said of all of them.)
+  return (onOff === "off" ? (worst ?? good) : (good ?? worst))!;
+}
+/** Asked only to be on, or off. */
+export const levelAsks = (c: { kind: string; min?: number; max?: number }) => (c.kind === "servo" ? null : c.min === ON && c.max === undefined ? "on" : c.max === ON && c.min === undefined ? "off" : null);
+const between = (c: { kind: string; min?: number; max?: number }) => {
+  const said = (v: number) => (c.kind === "servo" ? `${v}°` : pct(v));
+  return c.min === undefined ? t("{max} 이하", { max: said(c.max!) }) : c.max === undefined ? t("{min} 이상", { min: said(c.min) }) : `${said(c.min)}–${said(c.max)}`;
+};
+
+/** A text as a pattern that finds just it, and back (null: the pattern finds more). */
+export const literal = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
+export const literalOf = (pattern: string) => {
+  const text = pattern.replace(/\\([\\^$.*+?()[\]{}|/])/g, "$1");
+  return literal(text) === pattern ? text : null;
+};
+/** As it is said: "hello", or /h.+o/. */
+const wanted = (pattern: string) => (literalOf(pattern) === null ? `/${pattern}/` : `"${literalOf(pattern)}"`);
+
 /** Lit pixels of an OLED frame (base64, 1 bit per pixel). */
 export function litPixels(screen: string | undefined): number {
   if (!screen) return 0;
@@ -350,8 +477,10 @@ export function litPixels(screen: string | undefined): number {
   return n;
 }
 
+/** What the character LCD has beyond ASCII (ROM A00). */
+const LCD_CHARS: Record<number, string> = { 0xdf: "°", 0xe4: "µ", 0xf4: "Ω" };
 const lcdText = (lcd: { rows: number[][] } | undefined) =>
-  lcd ? lcd.rows.map((r) => r.map((c) => (c >= 32 && c < 127 ? String.fromCharCode(c) : " ")).join("")).join("\n") : "";
+  lcd ? lcd.rows.map((r) => r.map((c) => (c >= 32 && c < 127 ? String.fromCharCode(c) : (LCD_CHARS[c] ?? " "))).join("")).join("\n") : "";
 
 /** 7-segment patterns (bit 0 = a … bit 6 = g) and what they read as. */
 const SEGMENT_CHARS: Record<number, string> = {
@@ -366,18 +495,34 @@ export function digitsText(d: { segments: number[]; on: boolean } | undefined): 
   return d.segments.map((b, i) => (SEGMENT_CHARS[b & 0x7f] ?? "?") + (i === 1 && b & 0x80 ? ":" : "")).join("");
 }
 
+/** Why a text can never stand on a display; null: it can. */
+export function cannotShow(kind: string, text: string): string | null {
+  const [chars, room] = kind === "lcd-i2c" ? [/[\x20-\x7e°µΩ]/, 16] : kind === "tm1637" ? [/[0-9AbCdEFHLPUonrt\- :]/, 4] : [];
+  if (!chars || !room) return null;
+  const bad = [...text].find((c) => !chars.test(c));
+  if (bad) return kind === "tm1637" ? t("숫자 표시기에는 ‘{bad}’ 글자가 나오지 않습니다. 숫자와 -, : 를 쓰세요.", { bad }) : t("문자 LCD에는 ‘{bad}’ 글자가 나오지 않습니다. 영문, 숫자, 기호를 쓰세요.", { bad });
+  return text.replace(/:/g, kind === "tm1637" ? "" : ":").length > room ? t("한 줄에 {n}자까지 나옵니다.", { n: room }) : null;
+}
+
 function display(c: Extract<BehaviourCheck, { type: "display" }>, rec: Recording, ids: string[], name: string): CheckResult {
   if (!ids.length) return { pass: false, hint: t("{name|이/가} 회로에 없습니다.", { name }) };
   let most = 0;
   let lastText = "";
   const re = c.text ? new RegExp(c.text) : null;
+  const shown = (text: string) => (re ? re.test(text) : text.trim().length > 0);
+  const textOf = (p: FrameLike["parts"][number]) => (p.lcd ? lcdText(p.lcd) : digitsText(p.digits));
+  // What stood there as the input changed is not yet the answer to it.
+  const first = rec.samples[0];
+  const stale = !!c.when && first.frame.parts.some((p) => ids.includes(p.id) && (p.lcd || p.digits ? shown(textOf(p)) : litPixels(p.screen) >= (c.minPixels ?? 20)));
+  const from = first.t + (stale ? settle(c.when!) : 0);
   for (const s of rec.samples) {
+    if (s.t < from) continue;
     for (const p of s.frame.parts) {
       if (!ids.includes(p.id)) continue;
       if (p.lcd || p.digits) {
-        const text = p.lcd ? lcdText(p.lcd) : digitsText(p.digits);
+        const text = textOf(p);
         if (text.trim()) lastText = text;
-        if (re ? re.test(text) : text.trim().length > 0) return { pass: true, detail: `"${text.trim().replace(/\s+/g, " ")}"` };
+        if (shown(text)) return { pass: true, detail: `"${text.trim().replace(/\s+/g, " ")}"` };
       } else {
         most = Math.max(most, litPixels(p.screen));
         if (!re && most >= (c.minPixels ?? 20)) return { pass: true, detail: t("켜진 픽셀 {n}개", { n: most }) };
@@ -400,6 +545,10 @@ function display(c: Extract<BehaviourCheck, { type: "display" }>, rec: Recording
 export function evaluateBehaviour(c: BehaviourCheck, rec: Recording, partsOfKind: PartsOfKind, nameOf: (kind: string) => string): CheckResult {
   if (!rec.samples.length) return { pass: false, hint: t("펌웨어가 실행되지 않았습니다.") };
   switch (c.type) {
+    case "blink":
+      return blink(c, rec, partsOfKind(c.kind, c.color), outName(c, nameOf));
+    case "level":
+      return level(c, rec, partsOfKind(c.kind, c.color), outName(c, nameOf));
     case "period":
       return period(c, rec);
     case "brightness":
@@ -421,9 +570,25 @@ export function evaluateBehaviour(c: BehaviourCheck, rec: Recording, partsOfKind
   }
 }
 
+const COLORS: Record<string, () => string> = { red: () => t("빨간"), green: () => t("초록"), yellow: () => t("노란"), blue: () => t("파란"), white: () => t("하얀") };
+export const outName = (c: { kind: string; color?: string }, nameOf: (kind: string) => string) => `${c.color && COLORS[c.color] ? `${COLORS[c.color]()} ` : ""}${nameOf(c.kind)}`;
+
 /** The default checklist line for a behaviour check. */
 export function behaviourLabel(c: BehaviourCheck, nameOf: (kind: string) => string): string {
+  const says = labelOf(c, nameOf);
+  return c.when ? t("{when} {says}", { when: whenSaid(c.when), says }) : says;
+}
+function labelOf(c: BehaviourCheck, nameOf: (kind: string) => string): string {
   switch (c.type) {
+    case "blink":
+      return LAMPS.has(c.kind)
+        ? t("{name|이/가} {s}초마다 한 번 깜빡임", { name: outName(c, nameOf), s: +(c.ms / 1000).toFixed(2) })
+        : t("{name|이/가} {s}초마다 한 번 켜짐", { name: outName(c, nameOf), s: +(c.ms / 1000).toFixed(2) });
+    case "level": {
+      const [name, asks] = [outName(c, nameOf), levelAsks(c)];
+      if (asks) return asks === "on" ? t("{name|이/가} 켜져 있음", { name }) : t("{name|이/가} 꺼져 있음", { name });
+      return c.kind === "servo" ? t("{name} 각도 {need}", { name, need: between(c) }) : t("{name} 밝기 {need}", { name, need: between(c) });
+    }
     case "period":
       return t("{pin} 주기 {ms} ms ±{tol}%", { pin: c.pin, ms: fmt(c.ms), tol: Math.round((c.tolerance ?? 0.05) * 100) });
     case "brightness":
@@ -435,8 +600,8 @@ export function behaviourLabel(c: BehaviourCheck, nameOf: (kind: string) => stri
         .join(", ")}`;
     case "console":
       return c.count && c.count > 1
-        ? t("콘솔 출력 /{pattern}/ {n}번", { pattern: c.pattern, n: c.count })
-        : t("콘솔 출력 /{pattern}/", { pattern: c.pattern });
+        ? t("콘솔에 {text} {n}번", { text: wanted(c.pattern), n: c.count })
+        : t("콘솔에 {text}", { text: wanted(c.pattern) });
     case "consoleValues":
       return t("콘솔 값 변화 {n} 이상", { n: c.minSpread });
     case "duty":
@@ -449,7 +614,7 @@ export function behaviourLabel(c: BehaviourCheck, nameOf: (kind: string) => stri
         ? t("{name} {n}° 이상 회전", { name: nameOf(c.kind), n: c.minSpread })
         : t("{name} {n} rpm 이상 변화", { name: nameOf(c.kind), n: c.minSpread });
     case "display":
-      return c.text ? t("{name}에 표시 /{text}/", { name: nameOf(c.kind), text: c.text }) : t("{name}에 표시", { name: nameOf(c.kind) });
+      return c.text ? t("{name}에 표시 {text}", { name: nameOf(c.kind), text: wanted(c.text) }) : t("{name}에 표시", { name: nameOf(c.kind) });
     case "running":
       return t("펌웨어가 멈추지 않음");
   }

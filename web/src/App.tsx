@@ -16,7 +16,7 @@ import { RunControls, useExamples, type Example } from "./run/RunControls";
 import { exampleText } from "./run/examples";
 import { circuitKey, useCircuitHistory } from "./editor/history";
 import { ProjectMenu, saveProjectFile } from "./run/ProjectMenu";
-import { fromBase64, idbGet, idbSet, parse, serialize, toBase64, type Loaded } from "./editor/project";
+import { fromBase64, idbGet, idbSet, idbUpdate, parse, serialize, toBase64, type Loaded } from "./editor/project";
 import { createSimulator, type Netlist, type SimHandle } from "./sim/simulator";
 import { useRunner } from "./sim/useRunner";
 import { PwaStatus, UpdateBanner } from "./PwaUi";
@@ -30,8 +30,8 @@ import { LessonPanel } from "./lessons/LessonPanel";
 import { LessonEditor } from "./lessons/LessonEditor";
 import { TeacherView } from "./lessons/TeacherView";
 import type { Involved } from "./lessons/fromWiring";
-import { blankLesson, DRAFT_KEY, MINE_KEY, normalizeLesson, removeLesson, upsertLesson } from "./lessons/mine";
-import { ACTIVE_KEY, BACKUP_KEY } from "./lessons/progress";
+import { blankLesson, DRAFT_KEY, MINE_KEY, normalizeLesson, removeLesson, stamped, upsertLesson, placeLesson } from "./lessons/mine";
+import { ACTIVE_KEY, BACKUP_KEY, begin, lessonFingerprint, PROGRESS_KEY, startsOtherwise, type Progress } from "./lessons/progress";
 import type { LoadedResult } from "./lessons/teacher";
 import type { Lesson } from "./lessons/types";
 import type { WiringContext } from "./lessons/wiring";
@@ -42,6 +42,9 @@ import { useSourceUpload } from "./upload/useSourceUpload";
 import { fromDataTransfer } from "./upload/folder";
 import { switchView } from "./phone/view";
 import { ReceiveDialog } from "./share/ReceiveDialog";
+import { ReceiveLesson, ReceiveReply } from "./share/ReceiveNote";
+import { got } from "./share/replies";
+import { listMine } from "./phone/work";
 import { Splitter } from "./layout/Splitter";
 import { parseSizes, sizeVars, SIZES_KEY, type PanelKey, type PanelSizes } from "./layout/panelSizes";
 import { decodeShare, findFragment, type Received } from "./share/link";
@@ -293,7 +296,7 @@ export function App() {
         setNotice(t("실습의 시작 코드를 받지 못했습니다 ({name}).", { name: lesson.code.example }));
         return false;
       }
-      loaded = { ...loaded, project: { ...loaded.project, code: { template: "hal", base: lesson.code.example, files, active: files[0].path } } };
+      loaded = { ...loaded, project: { ...loaded.project, code: { template: "hal", ...(lesson.code.main === undefined ? { base: lesson.code.example } : {}), files, active: files[0].path } } };
     }
     await applyLoaded(loaded);
     return true;
@@ -360,16 +363,23 @@ export function App() {
     });
   }, [runner.ready, applyLoaded]);
   // ------------------------------------------------ share links (M30)
-  const [share, setShare] = useState<{ mode: "share" | "teacher"; result?: ResultsFile; lesson?: { id: string; title: string } | null } | null>(null);
+  const [share, setShare] = useState<{ mode: "share" | "teacher"; result?: ResultsFile; lesson?: { id: string; title: string } | null; made?: Lesson } | null>(null);
   const [activeLesson, setActiveLesson] = useState<{ id: string; title: string } | null>(null);
   const [lessonKey, setLessonKey] = useState(0);
   // A link opened (#s1=…): asked about once the autosave is back.
-  const [incoming, setIncoming] = useState<{ received?: Received; error?: string } | null>(null);
+  const [incoming, setIncoming] = useState<{ received?: Received; error?: string; /** The work a reply is about: a lesson, or a task of the phone screen. */ about?: "lesson" | "phone"; /** The lessons begun here. */ begun?: string[] } | null>(null);
   useEffect(() => {
     const read = () => {
       if (!findFragment(location.hash)) return;
       decodeShare(location.hash, PART_BY_KIND).then(
-        (received) => setIncoming({ received }),
+        async (received) => {
+          const { reply } = received;
+          if (!reply) return setIncoming({ received, begun: Object.keys((await idbGet<Progress>(PROGRESS_KEY)) ?? {}) });
+          const task = (await listMine()).some((c) => c.task?.id === reply.to && c.task.startedAt === reply.startedAt);
+          const lesson = !task && (await idbGet<Progress>(PROGRESS_KEY))?.[reply.to]?.startedAt === reply.startedAt;
+          if (lesson) await got.add(reply);
+          setIncoming({ received, about: task ? "phone" : lesson ? "lesson" : undefined });
+        },
         (e: Error) => setIncoming({ error: e.message }),
       );
     };
@@ -394,6 +404,17 @@ export function App() {
       setLessonKey((k) => k + 1);
       setLessonOpen(true);
     }
+  };
+  /** The lesson panel, with this one open; "": with the list. */
+  const showLesson = async (id: string) => {
+    await idbSet(ACTIVE_KEY, id);
+    setLessonKey((k) => k + 1);
+    setLessonOpen(true);
+  };
+  /** …begun, with its circuit. */
+  const beginLesson = async (l: Lesson) => {
+    if (await startLesson(l)) await idbUpdate<Progress>(PROGRESS_KEY, (all: Progress = {}) => ({ ...all, [l.id]: begin(l, all[l.id]) }));
+    await showLesson(l.id);
   };
   const cancelIncoming = () => {
     clearHash();
@@ -956,12 +977,14 @@ export function App() {
           examples={examples}
           project={project}
           wiring={wiringCtx}
-          onSaveMine={(l) => saveMine([l])}
+          stamp={(l) => stamped(myLessons, l)}
+          onSaveMine={(l) => saveMine([stamped(myLessons, l)])}
           onPreview={(l) => {
             setPreview((p) => ({ lesson: l, seq: (p?.seq ?? 0) + 1 }));
             setEditorOpen(false);
             setLessonOpen(true);
           }}
+          onShare={(made) => setShare({ mode: "share", made: stamped(myLessons, made) })}
           onNew={() => changeDraft(blankLesson(myLessons.map((m) => m.id)))}
           onClose={() => setEditorOpen(false)}
         />
@@ -975,11 +998,47 @@ export function App() {
           lesson={share.lesson ?? undefined}
           result={share.result}
           mode={share.mode}
-          onSaveFile={() => saveProjectFile(project, projectName, runner, true)}
+          made={share.made}
+          onSaveFile={share.made ? undefined : () => saveProjectFile(project, projectName, runner, true)}
           onClose={() => setShare(null)}
         />
       )}
-      {incoming && restoredDone && (
+      {incoming?.received?.reply && (
+        <ReceiveReply
+          reply={incoming.received.reply}
+          onOpen={incoming.about === "phone" ? () => switchView("phone", true) : incoming.about === "lesson" ? () => {
+            const id = incoming.received!.reply!.to;
+            cancelIncoming();
+            void showLesson(id);
+          } : undefined}
+          onCancel={cancelIncoming}
+        />
+      )}
+      {incoming?.received?.made && mineLoaded && (() => {
+        const { lesson, is } = placeLesson(myLessons, incoming.received.made, (id) => LESSONS.some((e) => e.lesson.id === id));
+        const old = myLessons.find((l) => l.id === lesson.id);
+        const begun = incoming.begun!.includes(lesson.id);
+        return (
+          <ReceiveLesson
+            lesson={lesson}
+            is={is}
+            afresh={!!old && lessonFingerprint(old) !== lessonFingerprint(lesson)}
+            onAgain={is === "changed" && begun && startsOtherwise(old!, lesson) ? () => {
+              saveMine([lesson]);
+              cancelIncoming();
+              void beginLesson(lesson);
+            } : undefined}
+            onOpen={() => {
+              if (is === "new" || is === "changed") saveMine([lesson]);
+              cancelIncoming();
+              // (Not begun: its circuit is not here yet.)
+              void (begun ? showLesson(lesson.id) : beginLesson(lesson));
+            }}
+            onCancel={cancelIncoming}
+          />
+        );
+      })()}
+      {incoming && !incoming.received?.reply && !incoming.received?.made && restoredDone && (
         <ReceiveDialog
           incoming={incoming}
           current={{ name: projectName, parts: project.parts.length, wires: project.wires.length, dirty }}

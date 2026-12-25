@@ -364,10 +364,21 @@ GND에 있는지는 `{ "type": "series", "from": "3V3", "to": "GND", "through": 
 | `period` | `pin`, `ms`, `tolerance`(기본 0.05) | 핀의 주기(상승 에지 사이, 처음 한 주기는 빼고 평균)가 `ms` ± `tolerance`×`ms`. 레벨 변화를 프로브로 정확히 잼 | 3.5 × `ms` + 0.3 s |
 | `brightness` | `kind`, `channel`(RGB LED: 0 R, 1 G, 2 B), `above`, `below` | 그 종류의 LED가 어느 순간 `above`보다 밝았고, 어느 순간 `below`보다 어두웠음(둘 중 하나만 써도 됨, 0–1). 4자리 7세그먼트는 `channel` = 자리 × 8 + 세그먼트(a = 0 … g = 6, dp = 7). NeoPixel(`neopixel-ring` 등)은 가장 밝은 LED의 색 값(`channel`이 없으면 R·G·B 중 큰 것, M32) | 2.5 s |
 | `duty` | `pin`, `min`, `max`, `mode`(`"some"` 기본 / `"always"`) | 핀의 PWM 듀티비(화면 한 프레임 평균, 0–1)가 어느 순간(`some`) 또는 내내(`always`) `min`–`max` 안 | 2.5 s |
+| `blink` | `kind`, `ms`, `color`(LED), `tolerance`(기본 0.1) | 그 종류의 부품(LED, RGB LED, NeoPixel, 부저, 릴레이 …)이 `ms`마다 한 번 켜짐. `period`와 달리 핀을 정하지 않음 | 3.5 × `ms` + 1.5 s |
+| `level` | `kind`, `min`, `max`(하나만 써도 됨), `color`(LED) | 켜진 정도(0–1, 서보는 각도)가 마지막까지 `min`–`max` 안. `"min": 0.04`는 켜져 있음, `"max": 0.04`는 꺼져 있음 | 1.5 s |
 | `console` | `pattern`, `flags`, `count`(기본 1) | 가상 콘솔(USART2) 출력에 정규식 `pattern`이 `count`번 이상 나옴. JSON에서는 `\`를 `\\`로 | 2 s |
 | `consoleValues` | `pattern`, `minSpread` | `pattern`의 첫 번째 괄호가 잡은 숫자들의 최댓값 − 최솟값이 `minSpread` 이상(예: `"pot\\s+(\\d+)"`) | 2 s |
 | `motion` | `kind`, `field`(`"angle"` 서보 / `"rpm"` 모터), `minSpread` | 각도(°) 또는 회전수가 `minSpread` 이상 바뀜 | 2.5 s |
 | `display` | `kind`, `minPixels`(기본 20), `text` | OLED: 켜진 픽셀이 `minPixels`개 이상. 문자 LCD(`lcd-i2c`)와 TM1637(`tm1637`, M32): 글자가 나옴(`text`가 있으면 그 정규식에 맞는 글자). TM1637은 세그먼트를 숫자·글자로 읽고 콜론은 `:`(예: `"12:34"`, 콜론이 꺼지면 `"1234"` — `"\\d\\d:?\\d\\d"`처럼 쓰세요) | 2 s |
+
+동작 검사에 `when`을 붙이면 그 입력이 그럴 때의 동작만 봅니다. 채점기가 입력을 대신 움직이므로 `grade.stimuli`를 적지 않아도
+되고, 끝나면 센서 값을 되돌립니다. 레슨 편집기에서는 **언제**로 고릅니다.
+
+- `{ "kind": "tact-switch", "how": "on" }`: 누르고 있을 때. `"off"`는 놓았을 때, `"tap"`은 한 번 눌렀다 뗀 뒤.
+  `B1`, `tact-switch`, `touch-ttp223`, `pir`, `joystick`, `reed-switch`에 씁니다
+- `{ "kind": "temp-sensor", "prop": "temp", "value": 31 }`: 센서나 손잡이가 이 값일 때. 쓸 수 있는 부품과 값은 `web/src/lessons/when.ts`에 있습니다
+
+`when`마다 채점 시간이 따로 이어집니다: 먼저 `when`이 없는 검사, 그다음 놓았을 때, 값일 때, 누르고 있을 때, 누른 뒤.
 
 채점은 펌웨어를 리셋하고 `grade.ms`(없으면 위 시간 중 가장 긴 것, 조작이 있으면 마지막 조작 + 0.6 s
 이상) 동안 실행합니다. 펌웨어가 중간에 멈추면 그때까지 본 것으로 채점합니다.

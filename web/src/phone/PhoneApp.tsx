@@ -7,7 +7,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import { Canvas } from "../editor/Canvas";
 import { defaultProject, pinKey, toCircuit, type PinRef, type PlacedPart, type Project } from "../editor/model";
 import { projectNets } from "../editor/nets";
-import { fromBase64, idbDelete, idbGet, idbSet, parse, toBase64, type FirmwareRef, type Loaded } from "../editor/project";
+import { fromBase64, idbDelete, idbGet, idbSet, idbUpdate, parse, toBase64, type FirmwareRef, type Loaded } from "../editor/project";
 import { useCircuitHistory } from "../editor/history";
 import { CODE_ELF, isStale, lessonStarter, type CodeProject } from "../code/project";
 import { useCodeSources } from "../code/sources";
@@ -20,8 +20,8 @@ import { ConfirmButton } from "./ConfirmButton";
 import { handOver } from "./handOver";
 import { HistoryBox } from "./HistoryBox";
 import { LessonPanel } from "../lessons/LessonPanel";
-import { MINE_KEY, normalizeLesson, removeLesson, upsertLesson } from "../lessons/mine";
-import { lessonFingerprint, PROGRESS_KEY, type Progress, type ResultsFile } from "../lessons/progress";
+import { MINE_KEY, normalizeLesson, placeLesson, removeLesson, upsertLesson } from "../lessons/mine";
+import { begin, lessonFingerprint, PROGRESS_KEY, startsOtherwise, type Progress, type ResultsFile } from "../lessons/progress";
 import type { Lesson } from "../lessons/types";
 import { parseLesson, validateLesson } from "../lessons/validate";
 import { PART_BY_KIND } from "../parts";
@@ -30,7 +30,7 @@ import { PITCH, type VisualState } from "../parts/types";
 import { PwaStatus, startPwa, UpdateBanner } from "../PwaUi";
 import { ExampleGallery } from "../run/ExampleGallery";
 import { exampleText, type Example } from "../run/examples";
-import { pictureOf, saveProjectFile, slug } from "../run/ProjectMenu";
+import { drawingOf, pictureOf, saveProjectFile, slug } from "../run/ProjectMenu";
 import { useExamples } from "../run/RunControls";
 import { defaultScope, type ScopeSettings } from "../run/scopeSettings";
 import { XmodemSend, type SendFile, type UploadedFile } from "../run/XmodemSend";
@@ -39,7 +39,10 @@ import { buildSchematic } from "../schematic/layout";
 import { SchematicView } from "../schematic/SchematicView";
 import { decodeShare, findFragment, type Received } from "../share/link";
 import { ReceiveDialog } from "../share/ReceiveDialog";
-import { stateOf, type Task, type TaskWork } from "../share/task";
+import { ReceiveLesson, ReceiveReply } from "../share/ReceiveNote";
+import { got } from "../share/replies";
+import type { Reply } from "../share/reply";
+import { stateOf, type Task, type TaskGoal, type TaskWork } from "../share/task";
 import { ShareDialog } from "../share/ShareDialog";
 import { unlockAudio, useBuzzerAudio } from "../sim/audio";
 import { partAction, partVisuals } from "../sim/partState";
@@ -61,7 +64,7 @@ import { devicesOf, type Device } from "./snippets";
 import { pinCheck } from "./pinCheck";
 import { PhoneResults } from "./PhoneResults";
 import { addResults, type Kept } from "./results";
-import { draftKey, TaskMaker } from "./TaskMaker";
+import { draftGoals, draftKey, TaskMaker } from "./TaskMaker";
 import { TaskPanel } from "./TaskPanel";
 import { switchView } from "./view";
 import { useWiring, WiringPanel } from "./WiringPanel";
@@ -69,6 +72,7 @@ import { WirePicker } from "./WirePicker";
 import { withPicks, without, type Ask, type Picks } from "./wires";
 import { addState, changedElsewhere, dropStates, dropWork, listMine, loadWork, mark, MY, newId, saveWork, toWork, type Known, type State, type Work } from "./work";
 
+const LessonMaker = lazy(() => import("./LessonMaker").then((m) => ({ default: m.LessonMaker })));
 const CodePanel = lazy(() => import("../code/CodePanel"));
 const Waveform = lazy(() => import("../run/kept").then((m) => ({ default: m.KeptWaveform })));
 const Inside = lazy(() => import("./Inside"));
@@ -82,6 +86,8 @@ const onlyPin = (p: PinRef) => new Set([pinKey(p)]);
 const EX = /^#(ex|lesson|my)=([A-Za-z0-9_-]+)$/;
 const usable = (e: LessonEntry) => !e.errors.length && !e.lesson.pcOnly;
 const KINDS = new Set(Object.keys(PART_BY_KIND));
+/** The own circuit a lesson was made of. */
+const circuitKey = (lesson: string) => `lesson-circuit:${lesson}`;
 const bundled = (id: string) => LESSONS.some((e) => e.lesson.id === id);
 /** "내 레슨" with what is wrong with each: shown in place of its goal. */
 const checked = (lesson: Lesson): LessonEntry => ({
@@ -163,7 +169,7 @@ export function PhoneApp() {
   const examples = useExamples();
   const [opened, setOpened] = useState<Opened | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [incoming, setIncoming] = useState<{ received?: Received; error?: string; started?: string; revised?: boolean } | null>(null);
+  const [incoming, setIncoming] = useState<{ received?: Received; error?: string; started?: string; revised?: boolean; /** The address of the work a reply is about. */ about?: string; worked?: boolean } | null>(null);
   /** "결과 모아 보기" is open (behind a circuit opened from it). */
   const [results, setResults] = useState(false);
   const { load, halt, unload, run, setWiring, ready, loadGen } = runner;
@@ -356,8 +362,7 @@ export function PhoneApp() {
     const work = await loadWork(MY + started);
     if (work?.task) await saveWork(MY + started, { ...work, task: { ...work.task, task } }, { mark: mark(work) });
     showList("mine");
-    cameFromList.current = true;
-    location.hash = `my=${started}`;
+    void visit(`my=${started}`);
   };
   const [myLessons, setMyLessons] = useState<LessonEntry[] | null>(null);
   const loadMyLessons = async () => {
@@ -369,12 +374,56 @@ export function PhoneApp() {
   const changeMyLessons = async (f: (all: Lesson[]) => Lesson[]) => {
     const all = f(await loadMyLessons());
     await idbSet(MINE_KEY, all);
-    setMyLessons(all.map(checked));
+    mineNow.current = all.map(checked);
+    setMyLessons(mineNow.current);
   };
   // (By reference: the listener of the address stays when a lesson is added.)
   const mineNow = useRef(myLessons);
   mineNow.current = myLessons;
   const lessonById = useCallback((id: string) => [...LESSONS, ...(mineNow.current ?? [])].find((e) => e.lesson.id === id && usable(e))?.lesson, []);
+  // ---- a lesson being made, about an own circuit
+  const [maker, setMaker] = useState<{ lesson: Lesson; circuit: Project | null; from?: string } | null>(null);
+  /** What the maker sends, or a reply. */
+  const [sending, setSending] = useState<{ made?: Lesson; reply?: Reply } | null>(null);
+  /** The lesson being tried by its author. */
+  const [trying, setTrying] = useState<{ lesson: string; circuit?: string } | null>(null);
+  /** The author's finished circuit and code, graded as a student's would be. */
+  const tryAnswer = async () => {
+    const [o, now, answer] = [opened, workNow(), trying?.circuit && (await loadWork(MY + trying.circuit))];
+    if (!o?.lesson || !answer) return;
+    leave();
+    if (now) await addState(o.saveAs!, now, true);
+    const { project, elf, firmware } = answer;
+    await saveWork(o.saveAs!, { project, elf, firmware, picks: {}, def: lessonFingerprint(o.lesson) }, { mark: mark(await loadWork(o.saveAs!)) });
+    await reopen(o);
+  };
+  const makeLesson = async (circuit: string) => {
+    keep();
+    const work = opened?.saveAs === MY + circuit ? workNow() : await loadWork(MY + circuit);
+    if (!work) return;
+    // The one made of it before, if there is one.
+    for (const { lesson } of mineNow.current ?? [])
+      if ((await idbGet<string>(circuitKey(lesson.id))) === circuit) return void editLesson(lesson);
+    const { project } = parse(work.project);
+    const { lessonAbout } = await import("./LessonMaker");
+    setMaker({ lesson: lessonAbout(`lesson-${newId()}`, work.name ?? "", project), circuit: project, from: circuit });
+  };
+  const editLesson = async (lesson: Lesson) => {
+    const from = await idbGet<string>(circuitKey(lesson.id));
+    const work = from && (await loadWork(MY + from));
+    setMaker({ lesson, circuit: work ? parse(work.project).project : null });
+  };
+  const keepLesson = async (l: Lesson) => {
+    if (maker?.from) await idbSet(circuitKey(l.id), maker.from);
+    await changeMyLessons((all) => upsertLesson(all, l));
+  };
+  /** To a lesson of "내 레슨" by its address, or afresh where it is already. */
+  const goToLesson = async (l: Lesson) => {
+    await unguard();
+    if (location.hash === `#lesson=${l.id}`) return void openLesson(l);
+    if (!opened) cameFromList.current = true;
+    location.hash = `lesson=${l.id}`;
+  };
   const openFile = async (file: File) => {
     setError(null);
     try {
@@ -389,6 +438,8 @@ export function PhoneApp() {
         const { lesson, errors } = parseLesson(text, KINDS);
         if (!lesson) throw new Error(errors.join("; "));
         if (bundled(lesson.id)) throw new Error(t("id '{id}'가 기본 실습과 같습니다", { id: lesson.id }));
+        // (An older one than there is goes over it only when that is said.)
+        if (placeLesson(await loadMyLessons(), lesson, bundled).is === "older") return setIncoming({ received: { loaded: { project: NOTHING, notes: [] }, made: lesson, chars: 0 } });
         await changeMyLessons((all) => upsertLesson(all, lesson));
         return;
       }
@@ -417,7 +468,7 @@ export function PhoneApp() {
         if (lesson.code) {
           const files = await lessonStarter(lesson.code, examples);
           if (!files) throw new Error(lesson.code.example);
-          l.project = { ...l.project, code: { template: "hal", base: lesson.code.example, files, active: files[0].path } };
+          l.project = { ...l.project, code: { template: "hal", ...(lesson.code.main === undefined ? { base: lesson.code.example } : {}), files, active: files[0].path } };
         }
         const saveAs = `lesson:${lesson.id}`;
         const work = await loadWork(saveAs);
@@ -447,8 +498,8 @@ export function PhoneApp() {
         }
         const ex = fw && fw !== "upload" ? examples.find((e) => e.file === fw.example) : undefined;
         const opts = { ex: ex && { ...ex, ko: undefined, en: undefined }, lesson, asks, saveAs, work };
-        // Kept for the lesson as it was then: a changed one starts afresh.
-        if (work && work.def === lessonFingerprint(lesson)) {
+        // Where wires are asked for, kept for the lesson as it was then; else the circuit is whole, and stays when the checks change.
+        if (work && (!lesson.finished || work.def === lessonFingerprint(lesson))) {
           const w = parse(work.project);
           void open({ ...l, project: w.project, firmware: l.firmware ?? work.firmware }, lesson.title, { ...opts, ...(work.free ? { asks: [], free: true } : { picks: work.picks }), elf: w.project.code?.built ? work.elf : undefined, restored: true });
         } else void open(l, lesson.title, opts);
@@ -497,6 +548,12 @@ export function PhoneApp() {
 
   // ------------------------------------------------ the address is the page
   const cameFromList = useRef(false);
+  /** To another page of the phone's; "back" comes to where one was. (A stale entry for "back" would undo it.) */
+  const visit = async (hash: string) => {
+    await unguard();
+    cameFromList.current = true;
+    location.hash = hash;
+  };
   const close = useCallback(() => {
     keep();
     ++gen.current;
@@ -524,6 +581,14 @@ export function PhoneApp() {
       if (!findFragment(location.hash)) return;
       decodeShare(location.hash, PART_BY_KIND).then(
         async (received) => {
+          const { reply, made } = received;
+          if (reply) {
+            const circuit = (await listMine()).find((c) => c.task?.id === reply.to && c.task.startedAt === reply.startedAt);
+            const lesson = !circuit && (await idbGet<Progress>(PROGRESS_KEY))?.[reply.to]?.startedAt === reply.startedAt;
+            if (circuit || lesson) await got.add(reply);
+            return setIncoming({ received, about: circuit ? `my=${circuit.id}` : lesson ? `lesson=${reply.to}` : undefined });
+          }
+          if (made) return setIncoming({ received, worked: !!(await loadWork(`lesson:${placeLesson(await loadMyLessons(), made, bundled).lesson.id}`)) });
           const id = received.task?.id;
           const mine = id ? (await listMine()).filter((c) => c.task?.id === id) : [];
           // (Started more than once: the one that was given this.)
@@ -605,8 +670,7 @@ export function PhoneApp() {
               <LessonList
                 seq={opened}
                 onPick={(l) => {
-                  cameFromList.current = true;
-                  location.hash = `lesson=${l.id}`;
+                  void visit(`lesson=${l.id}`);
                 }}
               />
             </div>
@@ -621,14 +685,15 @@ export function PhoneApp() {
                 onFile={(f) => void openFile(f)}
                 onResults={() => setResults(true)}
                 onPick={(id) => {
-                  cameFromList.current = true;
-                  location.hash = `my=${id}`;
+                  void visit(`my=${id}`);
                 }}
                 onLesson={(l) => {
-                  cameFromList.current = true;
-                  location.hash = `lesson=${l.id}`;
+                  void visit(`lesson=${l.id}`);
                 }}
+                onMakeLesson={(id) => void makeLesson(id)}
+                onEditLesson={(l) => void editLesson(l)}
                 onRemoveLesson={(id) => {
+                  void idbDelete(circuitKey(id));
                   void dropWork(`lesson:${id}`);
                   void dropStates(`lesson:${id}`);
                   void changeMyLessons((all) => removeLesson(all, id));
@@ -641,8 +706,7 @@ export function PhoneApp() {
           onPick={(file) => {
             const ex = examples.find((e) => e.file === file);
             if (!ex) return;
-            cameFromList.current = true;
-            location.hash = `ex=${ex.name}`;
+            void visit(`ex=${ex.name}`);
           }}
           onClose={noop}
           page={brand}
@@ -686,6 +750,9 @@ export function PhoneApp() {
           onTry={() => setOpened((o) => (o?.id === opened.id && o.task ? { ...o, task: { ...o.task, attempts: o.task.attempts + 1 }, edited: true } : o))}
           onRename={(title) => setOpened((o) => (o?.id === opened.id ? { ...o, title, edited: true } : o))}
           onCopy={(l) => void addMine(l)}
+          onLesson={() => void (opened.lesson ? editLesson(opened.lesson) : makeLesson(opened.saveAs!.slice(MY.length)))}
+          trying={!!opened.lesson && trying?.lesson === opened.lesson.id}
+          onAnswer={trying?.circuit && !opened.lesson?.finished ? tryAnswer : undefined}
           onDelete={() => {
             const id = opened.saveAs!;
             latest.current = { ...latest.current, opened: null };
@@ -726,6 +793,7 @@ export function PhoneApp() {
       {results && !opened && !incoming && (
         <PhoneResults
           onClose={() => setResults(false)}
+          onReply={(reply) => setSending({ reply })}
           onOpen={(link, student) =>
             void unguard()
               .then(() => decodeShare(link, PART_BY_KIND))
@@ -733,8 +801,83 @@ export function PhoneApp() {
           }
         />
       )}
+      {maker && (
+        <Suspense fallback={null}>
+          <LessonMaker
+            key={maker.lesson.id}
+            lesson={maker.lesson}
+            circuit={maker.circuit}
+            onChange={(l) => void keepLesson(l)}
+            onTry={async (l) => {
+              await keepLesson(l);
+              const circuit = await idbGet<string>(circuitKey(l.id));
+              setTrying({ lesson: l.id, circuit: circuit && (await loadWork(MY + circuit)) ? circuit : undefined });
+              setMaker(null);
+              await goToLesson(l);
+            }}
+            onSend={(made) => setSending({ made })}
+            onFile={(l) => void handOver(`${l.id}.json`, new Blob([JSON.stringify(l, null, 2)], { type: "application/json" }))}
+            onClose={(l) => {
+              setMaker(null);
+              // What is open behind it is as it was before.
+              if (opened?.lesson?.id === l.id && l !== opened.lesson) void keepLesson(l).then(() => openLesson(l));
+            }}
+          />
+        </Suspense>
+      )}
+      {sending && <Back to={() => setSending(null)} />}
+      {sending && <ShareDialog {...sending} project={NOTHING} name={sending.made?.title ?? t("선생님의 답장")} onClose={() => setSending(null)} />}
       <UpdateBanner running={runner.running} />
-      {incoming && (
+      {incoming?.received?.reply && (
+        <ReceiveReply
+          reply={incoming.received.reply}
+          onOpen={incoming.about ? async () => {
+            await clearHash();
+            setIncoming(null);
+            showList("mine");
+            void visit(incoming.about!);
+          } : undefined}
+          onCancel={() => {
+            void clearHash();
+            setIncoming(null);
+          }}
+        />
+      )}
+      {incoming?.received?.made && myLessons && (() => {
+        const { lesson, is } = placeLesson(myLessons.map((e) => e.lesson), incoming.received.made, bundled);
+        const old = myLessons.find((e) => e.lesson.id === lesson.id)?.lesson;
+        return (
+          <ReceiveLesson
+            lesson={lesson}
+            is={is}
+            afresh={!!incoming.worked && !!old && lessonFingerprint(old) !== lessonFingerprint(lesson)}
+            onAgain={is === "changed" && incoming.worked && startsOtherwise(old!, lesson) ? async () => {
+              const kept = await loadWork(`lesson:${lesson.id}`);
+              if (kept) await addState(`lesson:${lesson.id}`, kept, true);
+              await dropWork(`lesson:${lesson.id}`);
+              await idbUpdate<Progress>(PROGRESS_KEY, (all: Progress = {}) => ({ ...all, [lesson.id]: begin(lesson, all[lesson.id]) }));
+              await changeMyLessons((all) => upsertLesson(all, lesson));
+              await clearHash();
+              setIncoming(null);
+              showList("mine");
+              void visit(`lesson=${lesson.id}`);
+            } : undefined}
+            onOpen={async () => {
+              if (is === "new" || is === "changed") await changeMyLessons((all) => upsertLesson(all, lesson));
+              await clearHash();
+              setIncoming(null);
+              showList("mine");
+              if (lesson.pcOnly) return close();
+              void visit(`lesson=${lesson.id}`);
+            }}
+            onCancel={() => {
+              void clearHash();
+              setIncoming(null);
+            }}
+          />
+        );
+      })()}
+      {incoming && !incoming.received?.reply && !incoming.received?.made && (
         <ReceiveDialog
           incoming={incoming}
           current={{ name: "", parts: 0, wires: 0, dirty: false }}
@@ -801,6 +944,7 @@ const clearHash = async () => {
   await unguard();
   history.replaceState(null, "", location.pathname + location.search);
 };
+const NOTHING = defaultProject();
 const LIST_KEY = "phone.list";
 type Tab = "goals" | "lesson" | "wires" | "edit" | "operate" | "console" | "code" | "wave" | "debug" | "inside" | `bt:${string}`;
 
@@ -836,11 +980,17 @@ interface BenchProps {
   /** Keep the circuit as it is now as the user's own. */
   onCopy: (l: Loaded & Start) => void;
   onDelete: () => void;
+  /** Make a lesson of the circuit, or change the one that is open. */
+  onLesson: () => void;
+  /** Its author tries the lesson. */
+  trying: boolean;
+  /** …with the finished circuit and code. */
+  onAnswer?: () => Promise<void>;
   onElf: (f: File) => void;
 }
 
 /** An open circuit: the whole of it on top, what to operate below (beside it when held sideways). */
-function Bench({ runner, opened, project, examples, error, setProject, setPicks, onFree, onAgain, onOwn, onBack, onState, onReload, onKeepThis, onDone, onReached, onTry, onRename, onCopy, onDelete, onElf }: BenchProps) {
+function Bench({ runner, opened, project, examples, error, setProject, setPicks, onFree, onAgain, onOwn, onBack, onState, onReload, onKeepThis, onDone, onReached, onTry, onRename, onCopy, onDelete, onLesson, trying, onAnswer, onElf }: BenchProps) {
   const { tryIt, lesson, asks, picks } = opened;
   const own = !!opened.saveAs?.startsWith(MY);
   const [tab, setTab] = useState<Tab>(lesson ? "lesson" : opened.task ? "goals" : own && project.parts.length <= 2 && !project.wires.length && !project.code && opened.unbuilt ? "edit" : opened.unbuilt && opened.code ? "code" : "operate");
@@ -853,6 +1003,11 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
   const [past, setPast] = useState(false);
   /** "과제로 내기" is open. */
   const [asking, setAsking] = useState(false);
+  /** The goals made for its task, and the one to try. */
+  const [ownGoals, setOwnGoals] = useState<{ list: TaskGoal[]; first?: string }>({ list: [] });
+  useEffect(() => {
+    if (own && !opened.task) void draftGoals(opened.saveAs!).then((list) => setOwnGoals({ list }));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   /** The circuit is shown as its schematic (but wired on the breadboard). */
   const [drawn, setDrawn] = useState(false);
   const schematicOn = drawn && !["wires", "wave", "inside"].includes(tab);
@@ -980,10 +1135,10 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
     setFailed(null);
     void make().then((f) => f && handOver(f.name, f.data)).catch((e: Error) => setFailed(t("파일을 만들지 못했습니다: {error}", { error: e.message })));
   };
-  const savePicture = () =>
+  const savePicture = (as: "png" | "svg") =>
     saving(async () => {
-      const png = await pictureOf(bench.current!);
-      return png && { name: `${slug(opened.title)}.png`, data: png };
+      const data = as === "svg" ? drawingOf(bench.current!) : await pictureOf(bench.current!);
+      return data && { name: `${slug(opened.title)}.${as}`, data };
     });
   const saveIde = () =>
     saving(async () => {
@@ -1167,6 +1322,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
         {lesson && (
           // Kept while another tab is open: a grading run goes on, and the wiring is judged all the time.
           <div className="bench-lesson" hidden={folded || tab !== "lesson"}>
+            {trying && <p className="lesson-phone" data-testid="trying">{t("내가 만든 레슨을 해 보는 중입니다.")} <button onClick={onLesson}>{t("레슨 고치기로 돌아가기")}</button> {onAnswer && <button onClick={() => void onAnswer()}>{t("완성한 내 회로와 코드 넣기")}</button>}</p>}
             <LessonPanel
               runner={runner}
               project={project}
@@ -1225,7 +1381,15 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
         )}
         {seen.has("goals") && (
           <div className="bench-code" hidden={folded || tab !== "goals"}>
-            {opened.task ? <TaskPanel {...goals} work={opened.task} onSend={(result) => setSharing({ result, lesson: null })} /> : <Challenges {...goals} />}
+            {opened.task ? <TaskPanel {...goals} work={opened.task} onSend={(result) => setSharing({ result, lesson: null })} /> : (
+              <Challenges
+                {...goals}
+                key={ownGoals.first}
+                own={ownGoals.list}
+                first={ownGoals.first}
+                foot={ownGoals.first && <button onClick={() => setAsking(true)}>{t("‘과제로 내기’로 돌아가기")}</button>}
+              />
+            )}
           </div>
         )}
         {seen.has("code") && (
@@ -1305,6 +1469,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
           own={own ? { onRename, onDelete } : undefined}
           onShare={() => setSharing({ lesson: lesson && bundled(lesson.id) ? { id: lesson.id, title: lesson.title } : null })}
           onTask={own && !opened.task ? () => setAsking(true) : undefined}
+          onLesson={(own && !opened.task) || myLesson ? { change: !!lesson, go: onLesson } : undefined}
           onSave={saveFile}
           onPicture={savePicture}
           onIde={project.code ? saveIde : undefined}
@@ -1341,7 +1506,15 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
           project={project}
           devices={devices}
           done={opened.done}
-          onSend={(task, given) => setSharing({ lesson: null, task, project: given })}
+          onSend={(task, given) => {
+            setOwnGoals({ list: task.goals.filter((g) => g.check) });
+            setSharing({ lesson: null, task, project: given });
+          }}
+          onTry={(list, first) => {
+            setOwnGoals({ list, first });
+            setAsking(false);
+            show("goals");
+          }}
           onClose={() => setAsking(false)}
         />
       )}

@@ -313,7 +313,7 @@ test("the lesson schema check accepts a good lesson and names each problem", () 
   assert.match(bad((l) => (l.steps[0].checks = [{ type: "motion", kind: "servo", field: "speed" as never, minSpread: 1 }]))[0], /field/);
   assert.match(bad((l) => (l.steps[0].checks = [{ type: "console", pattern: "(" }]))[0], /정규식 오류/);
   assert.match(bad((l) => (l.steps[0].checks = [{ type: "connected", kind: "led-5mm", pin: "", to: "PA5" }]))[0], /'pin'가 없습니다/);
-  assert.match(bad((l) => (l.steps[0].checks = [{ type: "blink" } as never]))[0], /알 수 없는 검사 'blink'/);
+  assert.match(bad((l) => (l.steps[0].checks = [{ type: "wiggle" } as never]))[0], /알 수 없는 검사 'wiggle'/);
   assert.match(bad((l) => (l.steps[0].text = [1] as never))[0], /'text'/);
   assert.match(bad((l) => (l.steps = []))[0], /steps/);
   // A blank lesson from the editor only lacks its goal.

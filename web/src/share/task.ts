@@ -3,17 +3,24 @@
 // the lessons, so the teacher's views read it). Pure; test/task.test.ts.
 import { fnv1a, resultsJson, type LessonProgress, type ResultsFile } from "../lessons/progress.ts";
 import { validateLesson } from "../lessons/validate.ts";
-import { WIRING_TYPES, type WiringCheck } from "../lessons/types.ts";
+import { literalOf } from "../lessons/behaviour.ts";
+import { WIRING_TYPES, type BehaviourCheck, type Check, type WiringCheck } from "../lessons/types.ts";
 import type { Project } from "../editor/model.ts";
 import { t } from "../i18n/index.ts";
 
 export interface TaskGoal {
-  /** Of phone/challenges.ts. */
+  /** Of phone/challenges.ts; `own…`: worded by the teacher. */
   id: string;
   title: string;
   /** As the teacher read it (the student's own circuit words it anew). */
   goal: string;
+  /** What the teacher's own goal looks at (phone/ownGoals.ts). */
+  check?: BehaviourCheck;
 }
+/** The kinds of check a teacher's own goal can be. */
+export const GOAL_TYPES = ["blink", "level", "console", "motion", "display"] as const;
+const PATTERNS = { console: "pattern", display: "text" } as const;
+
 export interface Task {
   id: string;
   title: string;
@@ -47,15 +54,30 @@ export function changedSince(work: TaskWork, done: string[], project: Pick<Proje
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
 
+/** Is it one a goal can be? Texts looked for are plain ones: no pattern of a stranger is run. */
+function goalCheck(raw: unknown, kinds: Set<string>): BehaviourCheck | null {
+  const c = raw as (BehaviourCheck & Record<string, unknown>) | null;
+  if (!c || !(GOAL_TYPES as readonly unknown[]).includes(c.type) || !sound(c, kinds)) return null;
+  const pattern = c.type in PATTERNS ? c[PATTERNS[c.type as keyof typeof PATTERNS]] : undefined;
+  if (typeof pattern === "string" && (pattern.length > 200 || literalOf(pattern) === null)) return null;
+  if (typeof c.count === "number" && !(c.count >= 1 && c.count <= 30)) return null;
+  return c;
+}
+const sound = (c: Check, kinds: Set<string>) => !validateLesson({ id: "x", title: "x", level: "x", goal: "x", order: 0, start: "empty", steps: [{ title: "x", text: "x", checks: [c] }] }, kinds).length;
+
 /** A task from a link, which anyone can have made; undefined: there is none, or it asks nothing. */
 export function readTask(raw: unknown, kinds: Set<string>): Task | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const r = raw as Partial<Record<keyof Task, unknown>>;
   if (typeof r.id !== "string" || !ID.test(r.id)) return undefined;
-  const goals = (Array.isArray(r.goals) ? r.goals : []).slice(0, 30).flatMap((g: Partial<TaskGoal> | null) => (typeof g?.id === "string" && /^[a-z0-9]{1,20}$/.test(g.id) ? [{ id: g.id, title: text(g.title, 80), goal: text(g.goal, 400) }] : []));
+  const goals = (Array.isArray(r.goals) ? r.goals : []).slice(0, 30).flatMap((g: Partial<TaskGoal> | null) => (typeof g?.id === "string" && /^[a-z0-9]{1,20}$/.test(g.id) ? [{ id: g.id, title: text(g.title, 120), goal: text(g.goal, 400), ...(g.check !== undefined ? { check: g.check } : {}) }] : []))
+    .flatMap((g) => {
+      const check = g.check === undefined ? undefined : goalCheck(g.check, kinds);
+      return check === null ? [] : [{ ...g, ...(check ? { check } : {}) }];
+    });
   const wiring = (Array.isArray(r.wiring) ? r.wiring : []).slice(0, 60).filter((c): c is WiringCheck => {
     if (!c || !(WIRING_TYPES as readonly unknown[]).includes(c.type)) return false;
-    return !validateLesson({ id: "x", title: "x", level: "x", goal: "x", order: 0, start: "empty", steps: [{ title: "x", text: "x", checks: [c] }] }, kinds).length;
+    return sound(c, kinds);
   });
   if (!goals.length && !wiring.length) return undefined;
   return { id: r.id, title: text(r.title, 60) || t("과제"), note: text(r.note, 1000), goals: goals.filter((g, i) => goals.findIndex((x) => x.id === g.id) === i), wiring };

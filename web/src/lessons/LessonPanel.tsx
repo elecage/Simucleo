@@ -7,18 +7,20 @@ import { lang, t } from "../i18n";
 import { download, idbGet, idbSet } from "../editor/project";
 import { PART_BY_KIND } from "../parts";
 import { ConfirmButton } from "../phone/ConfirmButton";
+import { onBoard } from "../phone/lessons";
 import { nucleoSignal } from "../parts/nucleo";
 import type { Netlist } from "../sim/simulator";
 import type { Runner } from "../sim/useRunner";
-import { behaviourLabel, evaluateBehaviour, gradeMs, probedPins, Recording } from "./behaviour";
+import { behaviourLabel, evaluateBehaviour, gradeMs, lessonPlan, probedPins, Recording } from "./behaviour";
 import { involved, type Involved } from "./fromWiring";
 import { LESSONS, type LessonEntry } from "./index";
 import { seal } from "./integrity";
 import { Markdown } from "./Markdown";
-import { PREVIEW_ID } from "./mine";
+import { placeLesson, PREVIEW_ID } from "./mine";
 import { parseLesson, validateLesson } from "./validate";
 import {
   ACTIVE_KEY,
+  begin,
   checkKey,
   lessonFingerprint,
   PROGRESS_KEY,
@@ -33,6 +35,7 @@ import {
   type ResultsFile,
 } from "./progress";
 import { isWiring, type BehaviourCheck, type CheckResult, type Lesson, type WiringCheck } from "./types";
+import { ReplyNote } from "../share/ReplyNote";
 import { evaluateWiring, shortName, wiringLabel, type WiringContext } from "./wiring";
 
 const nameOf = (kind: string) => PART_BY_KIND[kind]?.name ?? kind;
@@ -97,7 +100,6 @@ const TRACKS: [string | undefined, LessonEntry[]][] = (() => {
 const items = (list: string[]) => list.map((s) => `- ${s}`);
 
 const now = () => new Date().toISOString();
-const fresh = (l: Lesson): LessonProgress => ({ id: l.id, title: l.title, startedAt: now(), attempts: 0, checks: {}, def: lessonFingerprint(l) });
 const fmtTime = (iso: string) => new Date(iso).toLocaleString(lang() === "ko" ? "ko-KR" : "en-US");
 const KINDS = new Set(Object.keys(PART_BY_KIND));
 
@@ -138,7 +140,7 @@ export function LessonPanel({
       // "내 레슨" may still be loading: an id not found just shows the list.
       if (!solo && a && a !== PREVIEW_ID) setActiveId(a);
       // On the phone opening a lesson starts it, or goes on with it.
-      if (solo) setProgress((all) => (all[solo.lesson.id] && !solo.guest ? all : { ...all, [solo.lesson.id]: fresh(solo.lesson) }));
+      if (solo) setProgress((all) => (all[solo.lesson.id] && !solo.guest ? all : { ...all, [solo.lesson.id]: begin(solo.lesson) }));
       setLoaded(true);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -209,15 +211,18 @@ export function LessonPanel({
     }),
     [project.parts, netlist, warnings],
   );
+  /** (The phone names pins as the board prints them.) */
+  const phone = !!solo;
+  const say = useCallback((text: string) => (phone ? onBoard(text) : text), [phone]);
   const live = useMemo(() => {
     const out: { key: string; step: number; label: string; result: CheckResult }[] = [];
     lesson?.steps.forEach((s, i) =>
       s.checks.forEach((c, j) => {
-        if (isWiring(c)) out.push({ key: checkKey(i, j), step: i, label: c.label ?? wiringLabel(c, { nameOf }), result: evaluateWiring(c, ctx) });
+        if (isWiring(c)) out.push({ key: checkKey(i, j), step: i, label: say(c.label ?? wiringLabel(c, { nameOf })), result: evaluateWiring(c, ctx) });
       }),
     );
     return out;
-  }, [lesson, ctx]);
+  }, [lesson, ctx, say]);
 
   const update = useCallback(
     (id: string, f: (p: LessonProgress) => LessonProgress) =>
@@ -259,7 +264,7 @@ export function LessonPanel({
     if (solo) {
       // Written first: the screen opens the lesson afresh, with a new panel.
       const p = progress[l.id];
-      await idbSet(PROGRESS_KEY, { ...progress, [l.id]: p ? { ...p, checks: {}, gradedAt: undefined } : fresh(l) });
+      await idbSet(PROGRESS_KEY, { ...progress, [l.id]: begin(l, p) });
       cancelGrade.current?.();
       await onStart(l);
       return;
@@ -271,9 +276,7 @@ export function LessonPanel({
     // Starting over clears the last results (attempts and the first completion stay).
     setProgress((all) => ({
       ...all,
-      [l.id]: all[l.id]
-        ? { ...all[l.id], checks: {}, def: lessonFingerprint(l) }
-        : fresh(l),
+      [l.id]: begin(l, all[l.id]),
     }));
   };
 
@@ -316,7 +319,7 @@ export function LessonPanel({
     if (!lesson) return;
     if (!runner.firmware) {
       setMessage(
-        lesson.firmware === "upload"
+        lesson.firmware === "upload" || lesson.code
           ? solo
             ? t("먼저 '코드' 탭에서 코드를 고치고 '빌드'하세요.")
             : lesson.code
@@ -327,8 +330,9 @@ export function LessonPanel({
       return;
     }
     setMessage(null);
-    const total = gradeMs(lesson);
-    const stimuli = (lesson.grade?.stimuli ?? []).map((s) => ({ s, done: false, released: false }));
+    const plan = lessonPlan(lesson, (kind, prop) => project.parts.find((p) => p.kind === kind)?.props[prop]);
+    const total = plan.ms;
+    const stimuli = plan.stimuli.map((s) => ({ s, done: false, released: false }));
     const rec = new Recording();
     const epoch = (Date.now() % 1_000_000_000) + 1;
     const partOf = (kind: string) => project.parts.find((p) => p.kind === kind)?.id;
@@ -357,6 +361,12 @@ export function LessonPanel({
       runner.setSpeedCap(Infinity);
       runner.holdBreaks(false);
       runner.setProbes([], "lesson");
+      // What the run set for a check's "when" goes back to where it was.
+      for (const { s, done } of stimuli)
+        if (done && "set" in s && !lesson.grade?.stimuli?.includes(s)) {
+          const old = project.parts.find((p) => p.kind === s.set.kind)?.props[s.set.prop];
+          if (old !== undefined) onSetProp(s.set.kind, s.set.prop, old);
+        }
       for (const st of stimuli) {
         if ("press" in st.s && st.done && !st.released) {
           st.released = true;
@@ -367,7 +377,11 @@ export function LessonPanel({
     const finish = () => {
       if (finished) return;
       stop();
-      const partsOfKind = (kind: string) => project.parts.filter((p) => p.kind === kind).map((p) => p.id);
+      const partsOfKind = (kind: string, color?: string) => project.parts.filter((p) => p.kind === kind && (!color || p.props.color === color)).map((p) => p.id);
+      const partOfRun = (c: BehaviourCheck) => {
+        const span = plan.span(c);
+        return span ? rec.part(span) : rec;
+      };
       const results: { key: string; step: number; label: string; result: CheckResult }[] = [];
       lesson.steps.forEach((s, i) =>
         s.checks.forEach((c, j) => {
@@ -376,7 +390,7 @@ export function LessonPanel({
             key: checkKey(i, j),
             step: i,
             label: c.label ?? behaviourLabel(c, short),
-            result: evaluateBehaviour(c, rec, partsOfKind, short),
+            result: evaluateBehaviour(c, partOfRun(c), partsOfKind, short),
           });
         }),
       );
@@ -467,6 +481,8 @@ export function LessonPanel({
     for (const f of files) {
       const r = parseLesson(await f.text(), KINDS);
       if (r.lesson && LESSONS.some((e) => e.lesson.id === r.lesson!.id)) errors.push(t("{file}: id '{id}'가 기본 실습과 같습니다", { file: f.name, id: r.lesson.id }));
+      // (A file kept from before does not go over what was changed since.)
+      else if (r.lesson && placeLesson(myLessons, r.lesson, () => false).is === "older") errors.push(t("{file}: ‘내 레슨’에 더 새로운 레슨이 있어 바꾸지 않았습니다. 이 파일을 쓰려면 먼저 ‘내 레슨’에서 지우세요.", { file: f.name }));
       else if (r.lesson) ok.push(r.lesson);
       else errors.push(`${f.name}: ${r.errors.join("; ")}`);
     }
@@ -668,6 +684,7 @@ export function LessonPanel({
               )}
             </details>
           )}
+          {mine && <ReplyNote to={lesson.id} startedAt={mine.startedAt} />}
           {solo?.intro}
           {!solo && <p className="hint" data-testid="lesson-firmware">
             {t("펌웨어: {name}", { name: runner.firmware ?? t("없음") })}
@@ -718,7 +735,7 @@ export function LessonPanel({
                       const key = checkKey(i, j);
                       const wiring = isWiring(c);
                       const r = result(key, wiring);
-                      const label = c.label ?? (wiring ? wiringLabel(c, { nameOf }) : behaviourLabel(c, short));
+                      const label = say(c.label ?? (wiring ? wiringLabel(c, { nameOf }) : behaviourLabel(c, short)));
                       const status = r ? (r.pass ? "pass" : "fail") : "pending";
                       return (
                         <li key={key} className={`lesson-check ${status}`} data-check={key} data-status={status} data-testid="lesson-check">
@@ -727,7 +744,7 @@ export function LessonPanel({
                             {label}
                             {!wiring && <span className="dim">{t(" · 채점")}</span>}
                             {r?.detail && <span className="dim"> · {r.detail}</span>}
-                            {r && !r.pass && <span className="check-hint">{c.hint ?? r.hint}</span>}
+                            {r && !r.pass && <span className="check-hint">{say(c.hint ?? r.hint ?? "")}</span>}
                           </span>
                         </li>
                       );

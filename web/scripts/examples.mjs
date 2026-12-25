@@ -113,6 +113,11 @@ const strict = args.includes("--strict");
  * Its own files become the editable copy.
  */
 function editable(project, file) {
+  // Those that are not: their own start-up, less flash, another clock.
+  if (project === "bare-blinky") return { template: "bare", main: "bare-blinky/main.c", more: ["bare-blinky/startup.c"] };
+  if (project === "hal-bootloader") return { template: "boot", main: "hal-bootloader/main.c", more: ["hal-bootloader/bootmeta.c", "hal-bootloader/bootmeta.h"] };
+  const clock = /^hal-blinky-(hse-\w+)\.elf$/.exec(file)?.[1].toUpperCase().replace("-", "_");
+  if (clock) return { template: "hal", main: "hal-blinky/main.c", more: [clockVariant(file.replace(".elf", ""), clock)] };
   const mk = join(root, project, "Makefile");
   if (file !== `${project}.elf` || !existsSync(mk)) return null;
   const text = readFileSync(mk, "utf8");
@@ -126,6 +131,15 @@ function editable(project, file) {
   // (ffconf.h is FatFs's, which is built already.)
   const more = [...own.filter((s) => s !== "main.c"), ...readdirSync(join(root, project)).filter((f) => f.endsWith(".h") && f !== "ffconf.h")];
   return { template: by[1].startsWith("hal") ? "hal" : "rtos", main: `${project}/main.c`, ...(more.length ? { more: more.map((f) => `${project}/${f}`) } : {}) };
+}
+
+/** hal-common's clock_config.c with the clock the Makefile picks by -D (made with the other sources). */
+const variants = [];
+function clockVariant(name, clock) {
+  const path = `${name}/clock_config.c`;
+  const text = readFileSync(join(root, "hal-common", "Src", "clock_config.c"), "utf8");
+  variants.push([path, text.replace('#include "main.h"', `#define CLOCK_${clock}\n#include "main.h"`)]);
+  return path;
 }
 
 /** Try-its (by index) that need what only the PC screen has: editing code of several files. */
@@ -224,6 +238,10 @@ for (const l of ["vendor/stm32f4xx_hal_driver/LICENSE.md", "vendor/freertos/LICE
   if (!existsSync(join(root, l))) continue;
   mkdirSync(dirname(join(srcOut, l)), { recursive: true });
   copyFileSync(join(root, l), join(srcOut, l));
+}
+for (const [path, text] of variants) {
+  mkdirSync(dirname(join(srcOut, path)), { recursive: true });
+  writeFileSync(join(srcOut, path), text);
 }
 writeFileSync(join(out, "sources.json"), JSON.stringify(sources.sort()) + "\n");
 console.log(`${sources.length} source files → public/examples/src`);

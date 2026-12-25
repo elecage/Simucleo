@@ -2,7 +2,9 @@
 // up as a message instead of a broken panel. Pure (unit tested with Node).
 // M24: field types, enums and grading stimuli too, for the lesson editor.
 import { t } from "../i18n/index.ts";
-import { BEHAVIOUR_TYPES, WIRING_TYPES, type Lesson } from "./types.ts";
+import { BEHAVIOUR_TYPES, isWiring, WIRING_TYPES, type Lesson } from "./types.ts";
+import { LEVELS } from "./behaviour.ts";
+import { whenError } from "./when.ts";
 
 const KNOWN = new Set<string>([...WIRING_TYPES, ...BEHAVIOUR_TYPES]);
 
@@ -12,6 +14,8 @@ export const REQUIRED: Record<string, string[]> = {
   connected: ["kind", "pin", "to"],
   series: ["from", "to", "through"],
   noWarnings: [],
+  blink: ["kind", "ms"],
+  level: ["kind"],
   period: ["pin", "ms"],
   brightness: ["kind"],
   console: ["pattern"],
@@ -26,7 +30,7 @@ export const REQUIRED: Record<string, string[]> = {
 export const THROUGH = ["resistor", "led-5mm", "tact-switch", "potentiometer", "rgb-led:R", "rgb-led:G", "rgb-led:B"];
 
 const NUMBERS = ["count", "ms", "tolerance", "channel", "above", "below", "min", "max", "minSpread", "minPixels"];
-const STRINGS = ["kind", "pin", "to", "from", "pattern", "flags", "text", "label", "hint"];
+const STRINGS = ["color", "kind", "pin", "to", "from", "pattern", "flags", "text", "label", "hint"];
 /** Lesson ids: also keys of saved progress and results files. */
 export const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 
@@ -140,6 +144,13 @@ export function validateLesson(raw: unknown, kinds?: Set<string>): string[] {
             if (!THROUGH.includes(th)) errors.push(t("{where} (series): 'through'에 쓸 수 없는 것 '{value}'", { where, value: String(th) }));
           }
         }
+      }
+      if (c.type === "blink" && !(c.ms >= 100 && c.ms <= 20_000)) errors.push(t("{where} (blink): 'ms'는 100에서 20000 사이여야 합니다", { where }));
+      if (c.type === "level" && c.min === undefined && c.max === undefined) errors.push(t("{where} (level): 'min'이나 'max'가 있어야 합니다", { where }));
+      if ((c.type === "blink" || c.type === "level") && typeof c.kind === "string" && c.kind && !LEVELS.has(c.kind)) errors.push(t("{where} ({type}): '{kind}'의 켜짐은 볼 수 없습니다", { where, type: c.type, kind: c.kind }));
+      if (x.when !== undefined) {
+        const why = isWiring(c) ? t("배선 검사에는 'when'을 쓸 수 없습니다") : whenError(x.when);
+        if (why) errors.push(`${where}: ${why}`);
       }
       if (c.type === "motion" && c.field !== undefined && c.field !== "angle" && c.field !== "rpm") {
         errors.push(t("{where} (motion): 'field'는 \"angle\" 또는 \"rpm\"입니다", { where }));

@@ -1,0 +1,133 @@
+// Phase 9 of the phone screen: its microphone, camera and vibration, and the
+// console's numbers over time.
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import test from "node:test";
+import type { Lesson } from "../src/lessons/types.ts";
+import { canBeFelt, feel, shakeFor } from "../src/phone/feel.ts";
+import { Brightness, Loudness, loudest, lumaOf, luxOf } from "../src/phone/sense.ts";
+import { bounds, PrintedLog, readLine, thin } from "../src/phone/series.ts";
+
+test("the quiet of the room is 40 dB, a clap is well over the sensor's 75", () => {
+  for (const quiet of [0.001, 0.01]) {
+    const l = new Loudness();
+    assert.equal(l.hear(quiet), 40);
+    for (let i = 0; i < 40; i++) assert.equal(l.hear(quiet * (1 + 0.1 * (i % 2))), null, "a room is never quite still");
+    const clap = l.hear(quiet * 150)!;
+    assert.ok(clap >= 80 && clap <= 90, String(clap));
+    // It dies away over some values, down to the quiet again.
+    const after = Array.from({ length: 10 }, () => l.hear(quiet) ?? 0);
+    assert.ok(after[0] >= 75 && after[0] < clap);
+    assert.equal(after.filter(Boolean).at(-1), 40);
+  }
+});
+
+test("a silent microphone, one switched on in the noise", () => {
+  const l = new Loudness();
+  assert.equal(l.hear(0), 40);
+  assert.equal(l.hear(0), null);
+  const noisy = new Loudness();
+  noisy.hear(0.2);
+  for (let i = 0; i < 30; i++) noisy.hear(0.002);
+  assert.ok(noisy.hear(0.2)! > 75);
+});
+
+test("a clap shorter than the samples is found", () => {
+  const s = new Float32Array(2048);
+  for (let i = 1000; i < 1256; i++) s[i] = i % 2 ? 0.5 : -0.5;
+  assert.ok(loudest(s) > 0.3);
+  assert.equal(loudest([]), 0);
+});
+
+test("covered, a room, a lamp", () => {
+  assert.ok(luxOf(0) <= 2 && luxOf(3) < 6);
+  assert.ok(luxOf(110) > 150 && luxOf(110) < 400);
+  assert.ok(Math.abs(luxOf(255) - 2000) < 10);
+  assert.ok(Math.abs(lumaOf([255, 255, 255, 255, 0, 0, 0, 255]) - 127.5) < 0.1);
+  const b = new Brightness();
+  const room = b.see(110)!;
+  assert.equal(b.see(111), null);
+  let last = room;
+  for (let i = 0; i < 8; i++) last = b.see(2) ?? last;
+  assert.ok(last < 6, String(last));
+});
+
+test("what is felt: a relay moving over, a motor by its speed, nothing at rest", () => {
+  const parts = [{ id: "r", kind: "relay" }, { id: "m", kind: "dc-motor" }, { id: "s", kind: "servo" }, { id: "l", kind: "led-5mm" }];
+  assert.equal(canBeFelt(parts), true);
+  assert.equal(canBeFelt([{ kind: "led-5mm" }]), false);
+  const rest = { r: { closed: false }, m: { rpm: 0 }, s: { angle: 90 } };
+  assert.equal(shakeFor(feel(parts, rest, null)), 0);
+  assert.equal(shakeFor(feel(parts, { ...rest, r: { closed: true } }, rest)), 40);
+  assert.equal(feel(parts, { ...rest, r: { closed: true } }, null).knock, false, "not for what it was from the start");
+  const [slow, fast] = [30, 300].map((rpm) => shakeFor(feel(parts, { ...rest, m: { rpm: -rpm } }, rest)));
+  assert.ok(slow > 0 && slow < fast && fast <= 100);
+  assert.ok(shakeFor(feel(parts, { ...rest, s: { angle: 120 } }, rest)) > 0);
+});
+
+const read = (line: string) => Object.fromEntries(readLine(line).map(({ name, value }) => [name, value]));
+
+test("the numbers of a line, with their names", () => {
+  assert.deepEqual(read("room 320 lx, lamp 40 %, desk 415 lx"), { "room (lx)": 320, "lamp (%)": 40, "desk (lx)": 415 });
+  assert.deepEqual(read("pot 2048 servo 1500 us | x"), { pot: 2048, "servo (us)": 1500 });
+  assert.deepEqual(read("x -1.5, y 0.3"), { x: -1.5, y: 0.3 });
+  assert.deepEqual(read("temp=23.5 hum=40"), { temp: 23.5, hum: 40 });
+  assert.deepEqual(read("light 3100 -> LED 100%"), { light: 3100, "LED (%)": 100 });
+  assert.deepEqual(read("D7 (PA8) = 1"), { "D7 (PA8)": 1 });
+  assert.deepEqual(read("dist 50.0 cm  zone GREEN"), { "dist (cm)": 50 });
+  assert.deepEqual(read("23.4 C, flame 12%"), { "°C": 23.4, "flame (%)": 12 });
+  assert.deepEqual(read("1,2.5,-3"), { 값: 1, "값 2": 2.5, "값 3": -3 });
+  assert.deepEqual(read("found 0x3C at 12:30:15 2026-12-25, 3V3"), {});
+  assert.deepEqual(read("Clap twice"), {});
+});
+
+test("a log: lines that come in pieces, rows, a reset, CSV", () => {
+  const log = new PrintedLog();
+  log.add(100, "temp 2");
+  log.add(150, "1.5 C\r\nhum 40 %\r\n");
+  log.add(1150, "temp 22.0 C\r\nhum 41 %\r\ndone\r\n");
+  assert.deepEqual(log.names, ["temp (°C)", "hum (%)"]);
+  assert.deepEqual(log.points("temp (°C)"), [[150, 21.5], [1150, 22]]);
+  assert.deepEqual(log.points("temp (°C)", 1000), [[1150, 22]]);
+  assert.deepEqual(log.liveliest(), ["temp (°C)", "hum (%)"]);
+  const csv = log.csv((v) => String(v ?? ""));
+  assert.equal(csv, "\uFEFF시간 (s),temp (°C),hum (%)\r\n0.15,21.5,40\r\n1.15,22,41\r\n");
+  log.add(20, "temp 5 C\n");
+  assert.deepEqual(log.points("temp (°C)"), [[20, 5]]);
+});
+
+test("a long log keeps its peaks when it is drawn", () => {
+  const all = Array.from({ length: 5000 }, (_, i) => [i, i === 2500 ? 99 : i % 3] as [number, number]);
+  const few = thin(all, 100);
+  assert.ok(few.length <= 200);
+  assert.ok(few.some(([, v]) => v === 99));
+  assert.ok(few.every(([at], i) => !i || at >= few[i - 1][0]));
+  assert.deepEqual(few.at(-1)![0] > 4900, true);
+});
+
+test("axis bounds are round and have a height", () => {
+  assert.deepEqual(bounds([21.3, 24.9]), [21, 25]);
+  assert.deepEqual(bounds([0, 97]), [0, 100]);
+  const [a, b] = bounds([5, 5]);
+  assert.ok(a < 5 && b > 5);
+  assert.deepEqual(bounds([]), [0, 1]);
+});
+
+test("on the phone no lesson speaks of the PC's screen", () => {
+  const dir = new URL("../lessons/", import.meta.url);
+  const words = JSON.parse(readFileSync(new URL("phone/words.json", dir), "utf8")) as Record<string, [string, string]>;
+  const used = new Set<string>();
+  const left: string[] = [];
+  for (const f of readdirSync(dir).filter((f) => f.endsWith(".json"))) {
+    const { steps, goal, prereq, mistakes, challenges } = JSON.parse(readFileSync(new URL(f, dir), "utf8")) as Lesson;
+    for (const line of [goal, prereq, mistakes, challenges, steps.map((s) => [s.text, s.hint, s.theory])].flat(3)) {
+      if (!line) continue;
+      if (words[line]) used.add(line);
+      const said = words[line]?.[0] ?? line;
+      if (/캔버스|부품 목록|속성 창|마우스|클릭|휠|툴바|업로드|오실로스코프 탭|아래 \*\*(?!채점)|Delete/.test(said)) left.push(`${f}: ${said}`);
+    }
+  }
+  assert.deepEqual(left, []);
+  assert.deepEqual(Object.keys(words).filter((k) => !used.has(k)), [], "lines no lesson has (any more)");
+  for (const [ko, en] of Object.values(words)) assert.ok(/[가-힣]/.test(ko) && !/[가-힣]/.test(en), en);
+});

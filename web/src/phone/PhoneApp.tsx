@@ -72,7 +72,11 @@ import { pinCheck } from "./pinCheck";
 import { PhoneResults } from "./PhoneResults";
 import { addResults, type Kept } from "./results";
 import { draftGoals, draftKey, TaskMaker } from "./TaskMaker";
+import { canBeFelt } from "./feel";
+import { Plot, usePrinted } from "./Plot";
+import { SenseBox, SOURCE_OF, stopLabel, useSense } from "./SenseBox";
 import { TiltBox, useTilt } from "./TiltBox";
+import { canShake, useFeel } from "./useFeel";
 import { TaskPanel } from "./TaskPanel";
 import { switchView } from "./view";
 import { useWiring, WiringPanel } from "./WiringPanel";
@@ -1164,11 +1168,30 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
     setProject((p) => ({ ...p, parts: p.parts.map((q) => (q.id === id ? { ...q, props: { ...q.props, ...props } } : q)) }));
 
   const tilt = useTilt(moveByPhone);
+  /** What is worth a try with this phone in the hand. */
+  const has = (follows: (kind: string) => boolean) => project.parts.some((p) => follows(p.kind));
+  const withPhone: Tip[] = [
+    ...(has((k) => k === "mpu6050") ? [t("‘폰을 기울여 움직이기’를 누르고 폰을 기울여 보세요.")] : []),
+    ...(has((k) => SOURCE_OF[k] === "mic") ? [t("‘폰의 마이크로 듣기’를 누르고 손뼉을 쳐 보세요.")] : []),
+    ...(has((k) => SOURCE_OF[k] === "camera") ? [t("‘폰의 카메라로 밝기 재기’를 누르고 카메라를 가려 보세요.")] : []),
+  ].map((text) => ({ text, pc: false, inside: false }));
+  const senses = { mic: useSense("mic", moveByPhone), camera: useSense("camera", moveByPhone) };
+  /** The phone's own sensors that are on: each can be stopped from every tab. */
+  const following = [
+    { ...tilt, label: t("■ 폰 기울이기 멈추기") },
+    { ...senses.mic, label: stopLabel("mic") },
+    { ...senses.camera, label: stopLabel("camera") },
+  ].filter((x) => x.on);
   // (The part was taken out of the circuit.)
-  const tilted = !tilt.on || project.parts.some((p) => p.id === tilt.on);
+  const gone = following.filter((x) => !project.parts.some((p) => p.id === x.on));
   useEffect(() => {
-    if (!tilted) tilt.stop();
-  }, [tilted]); // eslint-disable-line react-hooks/exhaustive-deps
+    for (const x of gone) x.stop();
+  }, [gone.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [shaking, setShaking] = useState(false);
+  const felt = canShake && canBeFelt(project.parts);
+  useFeel(visuals, project.parts, shaking && felt && runner.running);
+  const printed = usePrinted(runner);
+  const [drawing, setDrawing] = useState(false);
 
   const setPartProp = (id: string, key: string, value: string) =>
     setProject((p) => ({ ...p, parts: p.parts.map((q) => (q.id === id ? { ...q, props: { ...q.props, [key]: value } } : q)) }), true);
@@ -1339,7 +1362,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
         <button className="primary run" onClick={() => (running ? pause() : run())} disabled={!loaded}>
           {running ? t("⏸ 일시정지") : t("▶ 실행")}
         </button>
-        {tryIt.length > 0 && <Tips tips={project.parts.some((p) => p.kind === "mpu6050") ? [{ text: t("‘폰을 기울여 움직이기’를 누르고 폰을 기울여 보세요."), pc: false, inside: false }, ...tryIt] : tryIt} onInside={() => show("inside")} />}
+        {tryIt.length > 0 && <Tips tips={[...withPhone, ...tryIt]} onInside={() => show("inside")} />}
       </header>
 
       <div className="bench-circuit">
@@ -1384,7 +1407,9 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
               ? `${(f.timeMs / 1000).toFixed(1)} s${running && ratio !== null ? ` · ${formatRatio(ratio)}` : ""}`
               : ""}
         </span>
-        {tilt.on && !(tab === "operate" && !folded && panel?.id === tilt.on) && <button className="tilt-stop" onClick={tilt.stop}>{t("■ 폰 기울이기 멈추기")}</button>}
+        <div className="tilt-stops">
+          {following.filter((x) => !(tab === "operate" && !folded && panel?.id === x.on)).map((x) => <button key={x.label} onClick={x.stop}>{x.label}</button>)}
+        </div>
         <div className="bench-tools">
           {!["wires", "wave", "inside"].includes(tab) && (
             <button className="view-switch" onClick={() => setDrawn(!drawn)}>{drawn ? t("브레드보드") : t("회로도")}</button>
@@ -1403,6 +1428,18 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
             aria-label={sound ? t("소리 끄기") : t("소리 켜기")}
           >
             {sound ? "🔊" : "🔇"}
+          </button>}
+          {tab !== "edit" && felt && <button
+            className={shaking ? "icon on" : "icon"}
+            onClick={() => {
+              // (At once, to know what it is; a phone set to silence may not.)
+              if (!shaking) navigator.vibrate(60);
+              setShaking(!shaking);
+            }}
+            aria-pressed={shaking}
+            aria-label={shaking ? t("진동 끄기") : t("진동 켜기")}
+          >
+            📳
           </button>}
         </div>
         {alerts.length > 0 && (
@@ -1586,6 +1623,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
                     )}
                     <Hints key={`hint-${panel.id}`} hints={touchHints(PART_BY_KIND[panel.kind])} />
                     {panel.kind === "mpu6050" && <TiltBox part={panel.id} tilt={tilt} />}
+                    {SOURCE_OF[panel.kind] && <SenseBox part={panel.id} sense={senses[SOURCE_OF[panel.kind]!]} />}
                     <Ranges key={`range-${panel.id}`} part={panel} onPropChange={onPropChange} />
                     <Settings key={`set-${panel.id}`} part={panel} onChange={setPartProp} />
                     <Enlarged key={panel.id} part={panel} project={project} visuals={visuals} dark={dark} onPropChange={onPropChange} onAction={onAction} />
@@ -1594,6 +1632,13 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
               </>
             )}
             {tab === "console" && (
+              <div className="chips console-as" role="group" aria-label={t("콘솔 보기")}>
+                <button className={drawing ? "" : "on"} aria-pressed={!drawing} onClick={() => setDrawing(false)}>{t("글자")}</button>
+                <button className={drawing ? "on" : ""} aria-pressed={drawing} onClick={() => setDrawing(true)}>{t("📈 그래프")}</button>
+              </div>
+            )}
+            {tab === "console" && drawing && <Plot log={printed} name={opened.title} now={runner.frame?.timeMs ?? 0} />}
+            {tab === "console" && !drawing && (
               <Console runner={runner}>
                 {opened.files && (
                   <XmodemSend runner={runner} files={opened.files} uploaded={uploaded} onUpload={(f) => setUploaded((u) => [...u.filter((x) => x.name !== f.name), f])} />

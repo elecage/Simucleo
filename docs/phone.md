@@ -272,15 +272,41 @@ PC 화면과 달리 저절로 받지 않는다. 예제까지 모두 받으면 �
 - 폰에 따라 처음에 센서를 써도 되는지 묻는다. **허용**을 고른다. 센서 값은 폰 안에서만 쓴다.
 - 콘솔이나 OLED를 보는 동안에도 계속 따라 움직인다. 멈추면 마지막 기울기가 남는다.
 
+## 폰의 마이크와 카메라를 센서로 쓰기
+
+- 소리 센서가 있는 회로(박수로 켜는 조명, 소음 측정기)에서 센서를 고르고 **🎤 폰의 마이크로 듣기**를 누른다. 손뼉을 치면 센서가 듣는다.
+  켰을 때의 조용한 정도를 40 dB로 보고 그보다 얼마나 큰지 잰다. 폰마다 마이크가 달라서 실제 데시벨과는 다르다. 멈추면 40 dB로 돌아간다.
+- 조도 센서(LDR, BH1750)가 있는 회로(밝기를 맞추는 스탠드, 어두우면 켜지는 조명 등)에서는 **📷 폰의 카메라로 밝기 재기**를 누른다.
+  화면 쪽 카메라를 가리면 어두워지고 불빛에 비추면 밝아진다. 카메라가 노출을 스스로 맞추기 때문에 룩스는 어림한 값이다. 멈추면 마지막 값이 남는다.
+- 누를 때 폰이 써도 되는지 묻는다. 소리의 크기와 화면의 밝기만 재고, 소리와 영상은 저장하거나 보내지 않는다.
+- 다른 탭을 보는 동안에도 따라간다. 회로 왼쪽 위의 **■ 마이크 멈추기**, **■ 카메라 멈추기**로 멈추고, 다른 앱으로 가면 저절로 멈춘다.
+
+## 진동
+
+릴레이, 전자 잠금장치, 모터, 서보, 부저가 있는 회로에는 회로 오른쪽 아래에 **📳**가 나온다. 켜면 릴레이가 붙고 떨어질 때 한 번, 모터가 돌거나 부저가 울리는 동안에는 계속 폰이 떨린다.
+아이폰의 브라우저는 진동을 지원하지 않아서 버튼이 나오지 않는다. 폰이 무음이나 절전 상태면 떨리지 않을 수 있다.
+
+## 값을 그래프로 보고 저장하기
+
+**콘솔** 탭에서 **📈 그래프**를 누르면 프로그램이 찍은 숫자를 시간에 따라 그린다. 따로 준비할 것 없이 `printf("temp %.1f C\r\n", temp);`처럼 찍으면 된다.
+
+- 값마다 그래프가 하나씩 나온다. 위의 버튼으로 그릴 값을 고른다. 이름은 숫자 앞의 말과 뒤의 단위에서 가져온다.
+- **10초**, **1분**, **전체**로 보는 길이를 바꾼다. 그래프를 누르고 있으면 그때의 값이 나온다.
+- **CSV로 저장**하면 엑셀이나 구글 시트에서 열리는 표가 된다. 첫 칸은 시뮬레이션 안의 시간(초)이다.
+- 다른 탭을 봐도 계속 기록한다. 리셋하거나 다시 빌드하면 새로 시작한다.
+
 ## 아직 없는 것
 
-"해 보기"에 **PC 화면에서**라고 붙은 일은 폰에서 할 수 없다. 레슨의 채점 중 조작은 PC의 레슨 편집기에서 쓴다.
+레슨의 채점 중 조작은 PC의 레슨 편집기에서 쓴다.
 
 ## 개발
 
 - `web/src/phone/`: `view.ts`(화면 고르기), `PhoneApp.tsx`, `operable.ts`(회로에서 조작할 부품 고르기), `LessonList.tsx`,
   `WirePicker.tsx`(선 꽂기), `lessons.ts`·`wires.ts`(물어볼 선과 검사), `WiringPanel.tsx`·`pins.ts`(배선 탭), `work.ts`(저장), `NewProject.tsx`(새 프로젝트), `autowire.ts`(자동 배선), `snippets.ts`(시작 코드와 조각), `challenges.ts`·`Challenges.tsx`(도전 과제와 확인), `pinCheck.ts`(코드와 배선의 핀), `HistoryBox.tsx`(이전 상태), `back.ts`(뒤로 가기), `MineList.tsx`·`CircuitMenu.tsx`(내 것), `Inside.tsx`(보드 속), `phone.css`.
 - 폰 기울이기: `tilt.ts`(폰의 자세를 센서 값으로), `TiltBox.tsx`(허락과 버튼). 검사는 `test/tilt.test.ts`, `e2e/phone-tilt.spec.ts`다.
+- 마이크와 카메라: `sense.ts`(소리의 크기를 dB로, 밝기를 룩스로), `SenseBox.tsx`(허락과 버튼). 진동: `feel.ts`·`useFeel.ts`. 그래프: `series.ts`(콘솔 줄에서 숫자 읽기), `Plot.tsx`.
+  검사는 `test/sense.test.ts`, `e2e/phone-sense.spec.ts`다.
+- PC 화면의 조작을 말하는 레슨 문장은 `web/lessons/phone/words.json`에 폰에서 할 말(한국어, 영어)을 적는다. 빠지면 `test/sense.test.ts`가 실패한다. 복사한 레슨에도 폰의 말이 들어간다.
 - 과제: `share/task.ts`(링크에 든 과제를 읽고 결과 파일을 만든다), `TaskMaker.tsx`(내기), `TaskPanel.tsx`(하기), `results.ts`·`PhoneResults.tsx`(모아 보기, IndexedDB의 `phone-results`). 결과는 실습과 같은 형식이라 PC의 표도 읽는다. 검사는 `test/task.test.ts`, `e2e/phone-tasks.spec.ts`다.
 - 선생님이 만든 목표: `ownGoals.ts`(레슨의 동작 검사 하나를 도전 과제로), `GoalForm.tsx`(빈칸), `lessons/when.ts`("언제"와 채점 계획). 링크로 들어온 것은 `task.ts`의 `goalCheck`가 이 폼으로 만들 수 있는 것만 받는다.
 - 레슨과 답장: `LessonMaker.tsx`, `share/reply.ts`·`replies.ts`·`ReplyNote.tsx`, 받는 창은 `share/ReceiveNote.tsx`. 레슨과 그 회로의 짝은 IndexedDB의 `lesson-circuit:<레슨 id>`에 있다. 검사는 `test/own-goals.test.ts`, `test/share-lesson.test.ts`, `e2e/phone-teacher.spec.ts`다.

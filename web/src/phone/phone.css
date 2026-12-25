@@ -64,11 +64,26 @@
 .tilt-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .mobile .tilt-row button { flex: 1 1 auto; min-height: 44px; }
 .mobile .tilt-row button.on { border-color: var(--accent); color: var(--accent); }
-.mobile .tilt-stop { position: absolute; left: 8px; top: 8px; min-height: 40px; border-color: var(--accent); color: var(--accent); background: var(--panel); }
-.bench-circuit:has(.schematic-wrap) .tilt-stop { top: 56px; }
+.tilt-stops { position: absolute; left: 8px; top: 8px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.mobile .tilt-stops button { min-height: 40px; border-color: var(--accent); color: var(--accent); background: var(--panel); }
+.bench-circuit:has(.schematic-wrap) .tilt-stops { top: 56px; }
 .mobile .course-newer { flex-basis: 100%; display: flex; align-items: center; gap: 8px; }
 .mobile .course-newer small { flex: 1; color: var(--muted); }
 .mobile .course-newer button { min-height: 40px; }
+.mobile .bench-tools button.on { border-color: var(--accent); }
+.console-as { margin-top: 2px; }
+.plot figure { margin: 6px 0 0; }
+.plot figcaption { display: flex; align-items: baseline; gap: 8px; font-size: 13px; color: var(--muted); }
+.plot figcaption b { font-size: 16px; color: var(--text); font-variant-numeric: tabular-nums; }
+.plot svg { display: block; touch-action: pan-y; font-size: 11px; }
+.plot svg text { fill: var(--muted); font-variant-numeric: tabular-nums; }
+.plot-grid { stroke: var(--border); stroke-width: 1; }
+.plot-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.plot-aim { stroke: var(--muted); stroke-width: 1; }
+.plot-dot { fill: var(--accent); stroke: var(--panel); stroke-width: 2; }
+.plot-time { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+.plot-do { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.plot-clear { margin-top: 8px; }
 .tilt p { margin: 6px 0 0; font-size: 13px; line-height: 1.4; color: var(--muted); }
 .ranges { font-size: 13px; }
 .ranges summary { min-height: 32px; display: flex; align-items: center; color: var(--muted); }

@@ -65,7 +65,7 @@ export function lacks(l: Lesson): string[] {
     ...(l.title.trim() ? [] : [t("레슨 이름을 쓰세요.")]),
     ...(l.goal.trim() ? [] : [t("무엇을 하는 레슨인지 한 줄로 쓰세요.")]),
     ...l.steps.flatMap((s, i) => (s.title.trim() ? [] : [t("{n}번째 단계의 제목을 쓰세요.", { n: i + 1 })])),
-    ...(l.steps.some((s) => s.checks.length) ? [] : [t("확인할 것을 한 단계에라도 넣으세요. 그래야 끝낼 수 있습니다.")]),
+    ...(l.steps.some((s) => s.checks.length) ? [] : [t("확인할 것을 하나 이상 넣으세요. 하나도 없으면 학생이 레슨을 끝낼 수 없습니다.")]),
   ];
   return out.length ? out : validateLesson(l, KINDS);
 }
@@ -139,7 +139,7 @@ export function LessonMaker({ lesson, circuit, onChange, onTry, onSend, onFile, 
   const wiring = useMemo(() => (circuit ? checksFromWiring(context(circuit)) : []).filter((c) => start === "empty" || c.type !== "part"), [circuit, start]);
   const used = new Set(l.steps.flatMap((s) => s.checks.map((c) => JSON.stringify(c))));
   const unused = start === "whole" ? [] : wiring.filter((c) => !used.has(JSON.stringify(c)));
-  const wrong = busy ? [t("쓰던 확인을 넣거나 취소하세요.")] : lacks(l);
+  const wrong = busy ? [t("작성하던 확인 항목을 넣거나 취소하세요.")] : lacks(l);
   const [tried, setTried] = useState(false);
   const go = (f: (l: Lesson) => void) => () => {
     setTried(true);
@@ -162,7 +162,7 @@ export function LessonMaker({ lesson, circuit, onChange, onTry, onSend, onFile, 
           <textarea value={l.goal} maxLength={300} rows={2} placeholder={t("무엇을 하는 레슨인지 한 줄로")} onChange={(e) => set({ goal: e.target.value })} aria-label={t("레슨 소개")} />
           <details className="maker-start">
             <summary>{t("학생이 받는 회로와 코드")}</summary>
-            {!circuit && <p className="touch-hint">{t("이 레슨을 만든 회로가 이 폰에 없어 바꿀 수 없습니다. 담긴 그대로 둡니다.")}</p>}
+            {!circuit && <p className="touch-hint">{t("이 레슨을 만들 때 쓴 회로가 이 폰에 없어 바꿀 수 없습니다. 레슨에 든 회로를 그대로 씁니다.")}</p>}
             {circuit && (
               <>
                 <fieldset>
@@ -176,7 +176,7 @@ export function LessonMaker({ lesson, circuit, onChange, onTry, onSend, onFile, 
                 <fieldset>
                   <legend>{t("학생이 받는 코드")}</legend>
                   {code === "keep" && choice("lesson-code", true, t("지금 담긴 코드"), t("이 레슨에 이미 들어 있는 코드입니다."), () => {})}
-                  {choice("lesson-code", code === "starter", t("시작 코드"), t("회로의 부품을 읽고 켜는 짧은 코드에서 시작합니다. 이것만으로 이루어지는 목표도 있으니 ‘해 보기’로 확인하세요."), () => setCode(starter))}
+                  {choice("lesson-code", code === "starter", t("시작 코드"), t("회로의 부품을 읽고 켜는 짧은 코드입니다. 이 코드만으로 이미 되는 목표도 있으니 ‘해 보기’로 확인하세요."), () => setCode(starter))}
                   {mine !== null && choice("lesson-code", code === "mine", t("지금 내 코드"), t("목표를 이미 이룬 코드라면 답을 주는 셈입니다."), () => setCode(mine))}
                   {choice("lesson-code", code === "none", t("없음"), t("배선만 하는 레슨입니다. 동작은 확인하지 않습니다."), () => setCode(null))}
                   {circuit.code && mine === null && <p className="touch-hint">{t("내 코드는 파일이 여럿이거나 설정 도구로 만들어 레슨에 담을 수 없습니다.")}</p>}

@@ -67,12 +67,12 @@ export function BackupBox({ file, onBack, onClose }: Props) {
   const restore = async () => {
     try {
       const n = await putBack(found!.entries);
-      setSaid(n ? t("되살렸습니다. 여기 있던 것도 그대로 있습니다.") : t("이미 모두 있는 것입니다."));
+      setSaid(n ? t("되살렸습니다. 원래 있던 것도 그대로 남아 있습니다.") : t("백업에 든 것이 이미 모두 있습니다."));
       setFound(null);
       await look();
       onBack();
     } catch {
-      setWrong(t("저장할 자리가 없거나 이 브라우저가 저장을 막고 있어 되살리지 못했습니다."));
+      setWrong(t("저장 공간이 부족하거나 이 브라우저가 저장을 막고 있어 되살리지 못했습니다."));
     }
   };
   return (
@@ -89,8 +89,8 @@ export function BackupBox({ file, onBack, onClose }: Props) {
             <>
               <p>{t("이 백업에 든 것:")} {found.at && <span className="dim">{when(found.at)}</span>}</p>
               <What e={found.entries} />
-              {found.bad > 0 && <p className="hint warn">{t("읽지 못한 것 {n}개는 뺍니다.", { n: found.bad })}</p>}
-              <p className="hint">{t("여기 있는 것은 지우지 않고 합칩니다. 같은 회로가 서로 다르면 나중에 고친 것이 열리고, 다른 것은 ‘이전 상태’에 남습니다.")}</p>
+              {found.bad > 0 && <p className="hint warn">{t("읽을 수 없는 항목 {n}개는 뺍니다.", { n: found.bad })}</p>}
+              <p className="hint">{t("지금 있는 것은 지우지 않고 백업과 합칩니다. 같은 회로의 내용이 서로 다르면 나중에 고친 쪽이 열리고, 다른 쪽은 ‘이전 상태’에 남습니다.")}</p>
               <div className="share-row">
                 <button className="primary" onClick={() => void restore()}>{t("되살리기")}</button>
                 <button onClick={() => setFound(null)}>{t("취소")}</button>
@@ -98,7 +98,7 @@ export function BackupBox({ file, onBack, onClose }: Props) {
             </>
           ) : (
             <>
-              <p className="hint">{t("만든 것은 이 브라우저에만 있습니다. 브라우저 데이터를 지우거나 폰을 바꾸기 전에 파일로 저장하세요. 다른 폰이나 PC에서 그 파일을 열면 되살아납니다.")}</p>
+              <p className="hint">{t("직접 만든 회로와 레슨은 이 브라우저에만 저장됩니다. 브라우저 데이터를 지우거나 폰을 바꾸기 전에 파일로 저장하세요. 다른 폰이나 PC에서 그 파일을 열면 되살릴 수 있습니다.")}</p>
               {here && <What e={here} />}
               <p className="hint">{last ? t("마지막 백업: {when}", { when: when(last) }) : t("아직 백업한 적이 없습니다.")}{size > 0 && ` (${fmtBytes(size)})`}</p>
               <div className="share-row">

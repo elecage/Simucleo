@@ -39,7 +39,7 @@ export function CourseMaker({ course, bundled, mine, onChange, onSend, onClose }
   const own = mine.filter((l) => !has((x) => "made" in x && x.made.id === l.id));
   const tasks = sent.filter((s) => !has((x) => "task" in x && x.task.id === s.task.id));
   const tracks = [...new Set(bundled.map((l) => l.track ?? t("기타")))];
-  const wrong = !c.title.trim() ? t("묶음 이름을 쓰세요.") : !c.items.length ? t("레슨이나 과제를 하나 넘게 넣으세요.") : null;
+  const wrong = !c.title.trim() ? t("묶음 이름을 쓰세요.") : !c.items.length ? t("레슨이나 과제를 하나 이상 넣으세요.") : null;
   return (
     <div className="overlay new-project task-maker course-maker" role="dialog" aria-label={t("수업 묶음 만들기")}>
       <Back to={onClose} />

@@ -10,10 +10,10 @@ export const CODE: Record<string, string> = {
   "드라이버 묶음을 받지 못했습니다: {error}": "Could not download the driver package: {error}",
   "{file}: SDK에 없습니다": "{file}: not in the SDK",
   "헤더를 받지 못했습니다 (오프라인이면 먼저 '편집기 오프라인으로 받기')": "Could not download the header (offline? Use 'Download editor for offline use' first)",
-  "{file}을(를) 받지 못했습니다.": "Could not download {file}.",
+  "{file|을/를} 받지 못했습니다.": "Could not download {file}.",
   "새 파일 이름 (.c 또는 .h, 예: led.c, led.h, main.h)": "New file name (.c or .h, e.g. led.c, led.h, main.h)",
   "'{name}'은(는) 쓸 수 없는 파일 이름입니다 (영문·숫자·_·-, .c/.h).": "'{name}' is not a valid file name (letters, digits, _, -; .c/.h).",
-  "{path}을(를) 지울까요?": "Delete {path}?",
+  "{path|을/를} 지울까요?": "Delete {path}?",
   "편집한 코드를 지우고 예제의 원래 main.c로 되돌릴까요?": "Discard your edits and go back to the example's original main.c?",
   "zip을 만들지 못했습니다: {error}": "Could not create the zip: {error}",
   "'{name}'을(를) 불러와 지금 코드를 바꿀까요? (회로는 그대로)": "Load '{name}' and replace the current code? (The circuit stays as it is.)",
@@ -129,7 +129,7 @@ export const CODE: Record<string, string> = {
 
   // project.ts
   "코드 파일 이름 '{name}'은(는) 쓸 수 없어 건너뜁니다.": "Skipping code file '{name}': the name is not allowed.",
-  "코드 파일 {name}은(는) 너무 커서(또는 너무 많아서) 건너뜁니다.": "Skipping code file {name}: too large (or too many files).",
+  "코드 파일 {name|은/는} 너무 커서(또는 너무 많아서) 건너뜁니다.": "Skipping code file {name}: too large (or too many files).",
   "알 수 없는 코드 템플릿 '{name}'은(는) 건너뜁니다.": "Skipping unknown code template '{name}'.",
   "설정(.ioc)이 너무 커서 건너뜁니다.": "Skipping the configuration (.ioc): too large.",
 

@@ -598,7 +598,7 @@ export function SourceView({
         <h4>{t("호출 스택")}</h4>
         {paused && skipped && frame > 0 && (
           <p className="hint" data-testid="frame-skipped">
-            {t("{fn}에서 멈췄지만 그 소스가 없어, 그것을 부른 곳을 보여 줍니다.", { fn: skipped })}
+            {t("{fn}에서 멈췄지만 소스가 없어, 이 함수를 부른 곳을 보여 줍니다.", { fn: skipped })}
           </p>
         )}
         {paused && tasks.length > 0 && (

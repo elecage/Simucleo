@@ -125,11 +125,11 @@ test("a goal of the teacher's own: worded, tried, sent, reached; and a word back
   await page.goto("/");
   await page.goto(reply);
   await expect(page.getByTestId("receive-reply")).toHaveText("500을 250으로 바꿔 보세요");
-  await expect(button(page, "하던 것 열기")).toHaveCount(0);
+  await expect(button(page, "하던 작업 열기")).toHaveCount(0);
   await student.waitForTimeout(700);
   await student.goto("/");
   await student.goto(reply);
-  await button(student, "하던 것 열기").tap();
+  await button(student, "하던 작업 열기").tap();
   await expect(student.getByTestId("reply")).toContainText("500을 250으로 바꿔 보세요");
   await fits(student);
   await tab(student, "코드");
@@ -212,7 +212,7 @@ test("a lesson of two steps: made, tried, sent, done", async ({ page, browser })
   await expect(student.locator(".lesson-panel, .bench-lesson").first()).toContainText("켜 봅니다");
   await student.goto("/");
   await student.goto(url);
-  await button(student, "내 레슨에 있는 것 열기").tap();
+  await button(student, "가지고 있는 레슨 열기").tap();
   await expect(student.locator(".lesson-panel, .bench-lesson").first()).toContainText("켜 봅니다");
 
   // On the PC screen: into its list, and open.

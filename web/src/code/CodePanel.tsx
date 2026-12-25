@@ -340,7 +340,7 @@ export default function CodePanel({ runner, code, onCode, examples, codeSeq, aut
     if (!ex?.code) return false;
     const files = await exampleFiles(ex.code);
     if (!files) {
-      setNotice(t("{file}을(를) 받지 못했습니다.", { file: ex.code.main }));
+      setNotice(t("{file|을/를} 받지 못했습니다.", { file: ex.code.main }));
       return false;
     }
     if (still && !still()) return true;
@@ -373,7 +373,7 @@ export default function CodePanel({ runner, code, onCode, examples, codeSeq, aut
     switchTo(path);
   };
   const removeFile = (path: string) => {
-    if (path === MAIN_C || !codeRef.current || !window.confirm(t("{path}을(를) 지울까요?", { path }))) return;
+    if (path === MAIN_C || !codeRef.current || !window.confirm(t("{path|을/를} 지울까요?", { path }))) return;
     const files = filesRef.current.filter((f) => f.path !== path);
     filesRef.current = files;
     states.current.delete(path);

@@ -121,7 +121,7 @@ export default function ConfigPanel({ code, start, onApply, onClose, wired, note
   const loadIoc = async (f: File) => {
     const r = parseIoc(await f.text());
     setCfg({ ...r.config, drivers: r.config.drivers || DEFAULT_PACK.id });
-    setNotes([t("{name}을(를) 불러왔습니다.", { name: f.name }), ...r.warnings]);
+    setNotes([t("{name|을/를} 불러왔습니다.", { name: f.name }), ...r.warnings]);
     setTab("pins");
   };
 
@@ -709,7 +709,7 @@ function ClockTab({ cfg, update, issues }: { cfg: CubeConfig; update: (f: (c: Cu
           )}
         </div>
       </div>
-      <p className="dim">{t("SysTick·Cortex 클럭 = HCLK ({f}). 숫자는 고치는 대로 다시 계산하고, 넘는 값은 빨간 상자와 아래 목록으로 알려 준다.", { f: mhz(ck.hclk) })}</p>
+      <p className="dim">{t("SysTick·Cortex 클럭 = HCLK ({f}). 숫자는 고치는 대로 다시 계산하고, 넘는 값은 빨간 상자와 아래 목록으로 알려 줍니다.", { f: mhz(ck.hclk) })}</p>
     </div>
   );
 }
@@ -1174,7 +1174,7 @@ function PeripheralForm({ p, cfg, setCfg, update }: { p: string; cfg: CubeConfig
           <option value="none">{t("없음")}</option>
         </select>
       </label>
-      <p className="dim">{t("시간 기준: SysTick. PA13/PA14를 다른 용도로 쓰면 ST-LINK 디버깅이 끊긴다.")}</p>
+      <p className="dim">{t("시간 기준: SysTick. PA13/PA14를 다른 용도로 쓰면 ST-LINK 디버깅이 끊깁니다.")}</p>
     </>
   );
 }

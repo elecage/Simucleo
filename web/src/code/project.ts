@@ -53,7 +53,7 @@ function sanitizeFiles(x: unknown, notes: string[]): SourceFile[] {
     if (out.some((o) => o.path === f.path)) continue;
     const n = bytes(f.text);
     if (n > MAX_FILE_BYTES || total + n > MAX_CODE_BYTES || out.length >= MAX_FILES) {
-      notes.push(t("코드 파일 {name}은(는) 너무 커서(또는 너무 많아서) 건너뜁니다.", { name: f.path }));
+      notes.push(t("코드 파일 {name|은/는} 너무 커서(또는 너무 많아서) 건너뜁니다.", { name: f.path }));
       continue;
     }
     total += n;

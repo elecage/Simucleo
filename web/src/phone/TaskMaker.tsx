@@ -131,7 +131,7 @@ export function TaskMaker({ id, title, project, devices, done, onSend, onTry, on
               </div>
             ))}
             {own.length > 0 && !canTry && <p className="touch-hint">{t("코드 탭에서 빌드하면 ‘내 회로로 해 보기’를 쓸 수 있습니다.")}</p>}
-            {own.length > 0 && !(d.code && code) && <p className="touch-hint all">{t("학생은 시작 코드에서 시작합니다. 버튼을 누르면 켜지는 것처럼 시작 코드만으로 이루어지는 목표도 있으니, 다른 목표도 함께 넣으세요.")}</p>}
+            {own.length > 0 && !(d.code && code) && <p className="touch-hint all">{t("학생은 시작 코드부터 고쳐 나갑니다. 버튼을 누르면 켜지는 것처럼 시작 코드만으로 이미 되는 목표도 있으니, 다른 목표도 함께 넣으세요.")}</p>}
             {making !== null ? (
               <GoalForm
                 key={making}

@@ -356,7 +356,7 @@ export function WiringPanel({ wiring, project, setProject, onSetting, history, d
           {part.kind !== BOARD && <div className="wiring-do"><button className="danger" onClick={() => remove(part.id)}>{t("부품 지우기")}</button></div>}
         </div>
       ) : (
-        <p className="touch-hint all">{t("바꿀 선이나 부품을 회로에서 누르세요. 겹쳐 있으면 한 번 더 누르면 바뀝니다.")}</p>
+        <p className="touch-hint all">{t("바꿀 선이나 부품을 회로에서 누르세요. 겹쳐 있으면 한 번 더 눌러 다른 것을 고르세요.")}</p>
       )}
     </div>
   );

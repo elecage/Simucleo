@@ -61,7 +61,7 @@ export function ClassBox({ merged, lesson }: { merged: Merged; lesson?: LessonCo
           {form.id && (
             <ConfirmButton
               label={t("명단 지우기")}
-              question={t("‘{name}’ 명단을 지울까요? 모은 결과는 그대로 있습니다.", { name: form.name })}
+              question={t("‘{name}’ 명단을 지울까요? 모은 결과는 그대로 남습니다.", { name: form.name })}
               yes={t("지우기")}
               onYes={() => {
                 void change((old) => old.filter((x) => x.id !== form.id));
@@ -118,7 +118,7 @@ export function ClassBox({ merged, lesson }: { merged: Merged; lesson?: LessonCo
             <b>{t("안 낸 학생 {n}명", { n: missing.length })}</b> {missing.join(", ")} <button onClick={() => void copy()}>{t("이름 복사")}</button>
             {copied && <span role="status"> {copied}</span>}
           </p>
-        ) : <p data-testid="missing">{t("✔ {name}의 모두가 냈습니다.", { name: r.name })}</p>
+        ) : <p data-testid="missing">{t("✔ {name} 학생이 모두 냈습니다.", { name: r.name })}</p>
       )}
       {now.others.length > 0 && (
         <details open>
@@ -171,7 +171,7 @@ export function ClassBox({ merged, lesson }: { merged: Merged; lesson?: LessonCo
             </tfoot>
           </table>
         </div>
-        <p className="touch-hint">{t("✔ 모두 함, 1/3 셋 가운데 하나 함, – 안 냄")}</p>
+        <p className="touch-hint">{t("✔ 모두 통과, 1/3 셋 중 하나 통과, – 안 냄")}</p>
         <button onClick={() => void handOver(`${slug(r.name)}.csv`, new Blob(["\ufeff", csv()], { type: "text/csv" }))}>{t("이 표를 저장 (CSV)")}</button>
       </details>}
     </section>

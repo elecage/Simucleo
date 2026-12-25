@@ -74,7 +74,7 @@ export function CoursePage({ id, lessonById, onPick, onEdit, onDelete, onClose }
           {kept && (
             <div className="own-do">
               {kept.own && <button onClick={() => onEdit(kept)}>{t("고치기·보내기")}</button>}
-              <ConfirmButton label={t("지우기")} question={t("이 수업 묶음을 목록에서 지울까요? 하던 레슨과 과제는 그대로 있습니다.")} yes={t("지우기")} onYes={onDelete} />
+              <ConfirmButton label={t("지우기")} question={t("이 수업 묶음을 목록에서 지울까요? 하던 레슨과 과제는 그대로 남습니다.")} yes={t("지우기")} onYes={onDelete} />
             </div>
           )}
         </div>

@@ -64,7 +64,7 @@ test("what is here is not lost to a backup", async () => {
 test("a file from a stranger: only what is known and sound", async () => {
   await assert.rejects(readBackup("{", CATALOG), /백업 파일이 아닙니다/);
   await assert.rejects(readBackup("[]", CATALOG), /백업 파일이 아닙니다/);
-  await assert.rejects(readBackup(JSON.stringify({ format: "simucleo-backup", version: 9 }), CATALOG), /더 새 버전/);
+  await assert.rejects(readBackup(JSON.stringify({ format: "simucleo-backup", version: 9 }), CATALOG), /지금보다 높은 버전/);
   const r = (await result("가")).result.file;
   const file = {
     format: "simucleo-backup",

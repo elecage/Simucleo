@@ -47,7 +47,7 @@
         "- 밝음(R_LDR ≈ 1 kΩ): V ≈ 0.3 V → ADC ≈ 370",
         "- 어두움(R_LDR ≈ 30 kΩ 이상): V ≈ 2.5 V 이상 → ADC ≈ 3100 이상"
       ],
-      "hint": "LDR은 방향이 없지만, 검사는 1번 핀이 A1 쪽이기를 기대합니다. 핀에 마우스를 올려 번호를 확인하세요.",
+      "hint": "LDR은 방향이 없지만, 1번 핀이 A1 쪽이어야 검사를 통과합니다. 핀에 마우스를 올려 번호를 확인하세요.",
       "checks": [
         { "type": "series", "from": "3V3", "to": "PA1", "through": ["resistor"], "label": "3V3 → 10 kΩ → A1(PA1)" },
         { "type": "connected", "kind": "ldr", "pin": "1", "to": "PA1", "label": "LDR 1번 핀 → A1" },

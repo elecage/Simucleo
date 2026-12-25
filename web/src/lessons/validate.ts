@@ -147,7 +147,7 @@ export function validateLesson(raw: unknown, kinds?: Set<string>): string[] {
       }
       if (c.type === "blink" && !(c.ms >= 100 && c.ms <= 20_000)) errors.push(t("{where} (blink): 'ms'는 100에서 20000 사이여야 합니다", { where }));
       if (c.type === "level" && c.min === undefined && c.max === undefined) errors.push(t("{where} (level): 'min'이나 'max'가 있어야 합니다", { where }));
-      if ((c.type === "blink" || c.type === "level") && typeof c.kind === "string" && c.kind && !LEVELS.has(c.kind)) errors.push(t("{where} ({type}): '{kind}'의 켜짐은 볼 수 없습니다", { where, type: c.type, kind: c.kind }));
+      if ((c.type === "blink" || c.type === "level") && typeof c.kind === "string" && c.kind && !LEVELS.has(c.kind)) errors.push(t("{where} ({type}): '{kind}'은(는) 켜졌는지 확인할 수 없습니다", { where, type: c.type, kind: c.kind }));
       if (x.when !== undefined) {
         const why = isWiring(c) ? t("배선 검사에는 'when'을 쓸 수 없습니다") : whenError(x.when);
         if (why) errors.push(`${where}: ${why}`);

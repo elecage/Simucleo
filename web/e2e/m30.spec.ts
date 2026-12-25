@@ -205,7 +205,7 @@ test("a broken link says so and changes nothing", async ({ page }) => {
   await receive(page).getByRole("button", { name: "닫기" }).click();
   expect((await autosave(page)).parts).toHaveLength(2);
   await page.goto("/#s9=abc");
-  await expect(receive(page).getByTestId("receive-error")).toContainText("더 새 버전");
+  await expect(receive(page).getByTestId("receive-error")).toContainText("높은 버전");
 });
 
 test("an uploaded ELF travels in the link, stripped of debug info; no QR for it", async ({ page, browser }) => {

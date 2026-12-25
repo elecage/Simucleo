@@ -97,7 +97,7 @@ export function PhoneResults({ onOpen, onReply, onClose }: Props) {
           {lesson && (
             <>
               <p className="results-sum" data-testid="results-sum">
-                <b>{lesson.title}</b> {t("{n}명 중 {k}명이 모두 했습니다.", { n: rows.length, k: finished })}{shaky > 0 && ` ${t("이룬 뒤 고친 학생이 {k}명입니다.", { k: shaky })}`}
+                <b>{lesson.title}</b> {t("{n}명 중 {k}명이 모두 했습니다.", { n: rows.length, k: finished })}{shaky > 0 && ` ${t("통과한 뒤 고친 학생이 {k}명입니다.", { k: shaky })}`}
               </p>
               {rows.map((r) => {
                 const e = merged.entries[entryKey(r.student, lesson.id)];

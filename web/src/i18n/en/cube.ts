@@ -1,7 +1,7 @@
 // English for the cube strings (M34): Korean source text → English. See ../index.ts.
 export const CUBE: Record<string, string> = {
   // ConfigPanel: window, toolbar, tabs
-  "코드를 생성하지 않은 설정 변경이 있습니다. 버리고 닫을까요?": "Some settings changes have not been generated into code. Discard them and close?",
+  "설정을 바꾸고 아직 코드를 생성하지 않았습니다. 바꾼 설정을 버리고 닫을까요?": "Some settings changes have not been generated into code. Discard them and close?",
   "지금 코드 탭의 코드를 설정 도구 프로젝트로 바꿉니다(회로는 그대로). 계속할까요?":
     "This replaces the code in the Code tab with a configuration tool project (the circuit stays as it is). Continue?",
   "코드를 생성했습니다 ({time}). 코드 탭에서 ▶ 빌드하세요.": "Code generated ({time}). Build it in the Code tab with ▶.",
@@ -97,7 +97,7 @@ export const CUBE: Record<string, string> = {
   "플래시 대기": "Flash latency",
   "자동 ({n})": "Auto ({n})",
   "전압 스케일": "Voltage scale",
-  "SysTick·Cortex 클럭 = HCLK ({f}). 숫자는 고치는 대로 다시 계산하고, 넘는 값은 빨간 상자와 아래 목록으로 알려 준다.":
+  "SysTick·Cortex 클럭 = HCLK ({f}). 숫자를 고치면 바로 다시 계산하고, 한도를 넘는 값은 빨간 상자와 아래 목록으로 알려 줍니다.":
     "SysTick·Cortex clock = HCLK ({f}). Frequencies are recalculated as you edit; values out of range show as red boxes and in the list below.",
   // Peripherals
   "category::연결": "Connectivity",
@@ -190,7 +190,7 @@ export const CUBE: Record<string, string> = {
   "SysTick (HAL 시간)": "SysTick (HAL time base)",
   "SysTick 우선순위": "SysTick priority",
   "디버그": "Debug",
-  "시간 기준: SysTick. PA13/PA14를 다른 용도로 쓰면 ST-LINK 디버깅이 끊긴다.": "Time base: SysTick. Using PA13/PA14 for anything else cuts off ST-LINK debugging.",
+  "시간 기준: SysTick. PA13/PA14를 다른 용도로 쓰면 ST-LINK 디버깅이 끊깁니다.": "Time base: SysTick. Using PA13/PA14 for anything else cuts off ST-LINK debugging.",
   // Code generation tab
   "설정대로 다시 생성합니다. USER CODE BEGIN/END 사이의 코드는 그대로 남깁니다.": "Regenerates the code from the settings. Code between USER CODE BEGIN/END is kept as it is.",
   "이 설정으로 새 프로젝트(Core/, Drivers/는 고른 STM32CubeF4 버전)를 만들어 코드 탭에 엽니다.":
@@ -241,7 +241,7 @@ export const CUBE: Record<string, string> = {
   "{pin}: 라벨 '{label}'은(는) C 이름으로 쓸 수 없습니다.": "{pin}: the label '{label}' cannot be used as a C name.",
   "{pin}: 라벨 '{label}'을(를) {other}도 씁니다.": "{pin}: the label '{label}' is also used by {other}.",
   "{signal}을(를) 두 핀({pins})에 두었습니다. 신호 하나는 한 핀에만.": "{signal} is on two pins ({pins}). One signal goes on one pin only.",
-  "EXTI 줄 {line}을(를) {pins}가 함께 쓸 수 없습니다(포트마다 줄 하나).": "{pins} cannot share EXTI line {line} (one line for all ports).",
+  "EXTI 줄 {line}을(를) {pins}가 함께 쓸 수 없습니다(모든 포트가 줄 하나를 같이 씀).": "{pins} cannot share EXTI line {line} (one line for all ports).",
   "{pin}을(를) 다른 용도로 쓰면 SWD 디버깅(ST-LINK)이 끊깁니다.": "Using {pin} for anything else cuts off SWD debugging (ST-LINK).",
   "PA2는 ST-LINK 가상 COM(USART2_TX)에 이어져 있습니다. 콘솔이 나오지 않습니다.": "PA2 is connected to the ST-LINK virtual COM port (USART2_TX). The console will show nothing.",
   "PA3은 ST-LINK 가상 COM(USART2_RX)에 이어져 있습니다.": "PA3 is connected to the ST-LINK virtual COM port (USART2_RX).",
@@ -281,7 +281,7 @@ export const CUBE: Record<string, string> = {
   "가상 핀 {name}({signal})은(는) 지원하지 않아 건너뜁니다.": "Virtual pin {name} ({signal}) is not supported; skipped.",
   "핀 '{name}'은(는) STM32F401RETx(LQFP64)에 없어 건너뜁니다.": "Pin '{name}' does not exist on the STM32F401RETx (LQFP64); skipped.",
   "{pin}: {tim}은(는) 지원하지 않는 타이머입니다.": "{pin}: {tim} is not a supported timer.",
-  "{pin}: {signal}의 모드 '{mode}'은(는) 아직 지원하지 않습니다(PWM 출력만). 핀만 남기지 않습니다.":
+  "{pin}: {signal}의 모드 '{mode}'은(는) 아직 지원하지 않습니다(PWM 출력만). 그래서 이 핀 설정도 가져오지 않습니다.":
     "{pin}: mode '{mode}' of {signal} is not supported yet (PWM output only). The pin is not kept on its own.",
   "{pin}: {signal}: ADC1만 있습니다.": "{pin}: {signal}: only ADC1 exists.",
   "{pin}: 디버그 모드 '{mode}'은(는) SWD로 읽습니다.": "{pin}: debug mode '{mode}' is read as SWD.",
@@ -315,7 +315,7 @@ export const CUBE: Record<string, string> = {
   "{pin}에 {parts}이(가) 이어져 있는데 {pin}은(는) 설정되지 않았습니다(리셋 상태: 아날로그 입력).":
     "{parts} is wired to {pin}, but {pin} is not configured (reset state: analog input).",
   "{pin}의 {part}을(를) 켜려면 GPIO_Output(또는 TIM PWM)이어야 하는데 {signal}입니다.": "To drive {part} on {pin}, it must be GPIO_Output (or TIM PWM), but it is {signal}.",
-  "{pin}의 {part}에는 PWM 펄스가 필요한데 {signal}입니다(TIMx_CHy로).": "{part} on {pin} needs PWM pulses, but the pin is {signal} (use TIMx_CHy).",
+  "{pin}의 {part}에는 PWM 펄스가 필요한데 {signal}입니다(TIMx_CHy로 바꾸세요).": "{part} on {pin} needs PWM pulses, but the pin is {signal} (use TIMx_CHy).",
   "{pin}의 {part}을(를) 읽으려면 GPIO_Input 또는 GPXTI{n}(인터럽트)여야 하는데 {signal}입니다.":
     "To read {part} on {pin}, it must be GPIO_Input or GPXTI{n} (interrupt), but it is {signal}.",
   "{pin}의 {part}은(는) 아날로그 값인데 {pin}에는 ADC 입력이 없습니다. A0–A5 같은 ADC 핀으로 옮기세요.":

@@ -216,7 +216,7 @@ export function challengesFor(devices: Device[]): Challenge[] {
       out.push({
         id: "blink",
         title: lamp.kind === "led-5mm" ? t("깜빡이는 경고등") : t("삐- 삐- 울리기"),
-        goal: t("{yes} {out|이/가} 1초에 두 번쯤 켜졌다 꺼지게 하세요. 그렇지 않으면 꺼져 있어야 합니다.", { yes, out: lamp.name }),
+        goal: t("{yes} {out|이/가} 1초에 두 번쯤 켜졌다 꺼지게 하세요. 그 밖에는 꺼져 있어야 합니다.", { yes, out: lamp.name }),
         hint: t("millis() / 250 % 2는 0.25초마다 0과 1을 오갑니다. on && (millis() / 250 % 2)처럼 함께 쓰세요."),
         ms: from + lag + 3400,
         acts: [...rest, put(input, from, 1), put(input, from + lag + 3300, 0)],
@@ -232,7 +232,7 @@ export function challengesFor(devices: Device[]): Challenge[] {
       id: "hold",
       title: t("2초 더 켜 두기"),
       goal: t("{no}에도 {out|이/가} 바로 꺼지지 않고 2초쯤 더 켜져 있게 하세요.", { no, out: lamp.name }),
-      hint: t("조건이 참일 때마다 static uint32_t last에 millis()를 적어 두고, millis() - last < 2000이면 켜세요. 처음에는 꺼져 있도록 last가 0인지도 보세요.") + byOn,
+      hint: t("조건이 참일 때마다 static uint32_t last에 millis()를 적어 두고, millis() - last < 2000이면 켜세요. 처음에는 꺼져 있도록 last가 0이 아닌지도 함께 확인하세요.") + byOn,
       ms: gone + 3500,
       acts: [...rest, put(input, from, 1), put(input, from + hold, 0)],
       judge: follows(lamp, [
@@ -266,7 +266,7 @@ export function challengesFor(devices: Device[]): Challenge[] {
       out.push({
         id: "mute",
         title: t("버튼으로 끄기"),
-        goal: t("{yes} 켜진 {out|이/가} 버튼을 누르면 꺼지게 하세요. {no} 다시 준비되어, 다음번 {yes} 또 켜져야 합니다.", { no, yes, out: lamp.name }),
+        goal: t("{yes} 켜진 {out|이/가} 버튼을 누르면 꺼지게 하세요. {no} 처음 상태로 돌아가, 다음에 {yes} 또 켜져야 합니다.", { no, yes, out: lamp.name }),
         hint: t("static bool muted를 만드세요. 버튼을 누르면 1로, 조건이 거짓이 되면 0으로 바꾸고, on && !muted일 때만 켭니다.") + byOn,
         ms: 6200,
         acts: [...rest, put(sensor, 800, 1), ...press(button.part, 2000, 2150), put(sensor, 3600, 0), put(sensor, 4600, 1), put(sensor, 6100, 0)],
@@ -376,7 +376,7 @@ export function challengesFor(devices: Device[]): Challenge[] {
     out.push({
       id: "clock",
       title: t("켜진 시간 보여 주기"),
-      goal: shows.kind === "lcd-i2c" ? t("LCD의 둘째 줄에 켜진 뒤 지난 초가 1초마다 올라가게 하세요.") : t("숫자 표시기에 켜진 뒤 지난 초가 1초마다 올라가게 하세요."),
+      goal: shows.kind === "lcd-i2c" ? t("켜진 뒤 몇 초가 지났는지 LCD의 둘째 줄에 나오게 하세요. 숫자는 1초마다 1씩 올라가야 합니다.") : t("켜진 뒤 몇 초가 지났는지 숫자 표시기에 나오게 하세요. 숫자는 1초마다 1씩 올라가야 합니다."),
       hint: shows.kind === "lcd-i2c" ? t("＋ 조각의 LCD에 있는 ‘둘째 줄에 숫자’가 이 일을 합니다. 둘째 줄에 다른 것을 쓰고 있지 않은지 보세요.") : t("＋ 조각의 ‘초 세기’가 이 일을 합니다. 다른 숫자를 쓰는 줄은 끄세요."),
       ms: 6000,
       acts: rest,
@@ -401,7 +401,7 @@ export function challengesFor(devices: Device[]): Challenge[] {
       out.push({
         id: "both",
         title: t("둘 다일 때만 켜기"),
-        goal: t("{a}, 그리고 {b}, 이 둘이 함께일 때만 {out|이/가} 켜지게 하세요. 하나만으로는 켜지면 안 됩니다.", { a: ya, b: yb, out: lamp.name }),
+        goal: t("‘{a}’, ‘{b}’ 두 조건이 모두 맞을 때만 {out|이/가} 켜지게 하세요. 하나만 맞을 때는 켜지면 안 됩니다.", { a: ya, b: yb, out: lamp.name }),
         hint: t("||는 ‘또는’, &&는 ‘그리고’입니다. on의 조건에서 ||를 &&로 바꿔 보세요.") + byOn,
         ms: 4600,
         acts: [...rest, put(a, 800, 1), put(b, 2000, 1), put(a, 3200, 0), put(b, 4500, 0)],
@@ -474,7 +474,7 @@ export function challengesFor(devices: Device[]): Challenge[] {
         id: "escalate",
         title: t("먼저 빛, 그다음 소리"),
         goal: t("{yes} LED는 바로 켜지고, 그대로 2초가 넘으면 부저도 울리게 하세요. {no} 둘 다 바로 꺼집니다.", { no, yes }),
-        hint: t("조건이 거짓일 때마다 static uint32_t since에 millis()를 적어 두면, millis() - since가 참으로 바뀐 뒤 지난 시간입니다. LED에는 on, 부저에는 on && millis() - since > 2000을 쓰세요."),
+        hint: t("조건이 거짓일 때마다 static uint32_t since에 millis()를 적어 두세요. 그러면 millis() - since는 조건이 참이 된 뒤 지난 시간입니다. LED에는 on, 부저에는 on && millis() - since > 2000을 쓰세요."),
         ms: 6000,
         acts: [...rest, put(opener, 1000, 1), put(opener, 4700, 0)],
         judge: (samples) =>
@@ -506,7 +506,7 @@ export function challengesFor(devices: Device[]): Challenge[] {
           const alone = on[0].filter((_, i) => on.filter((l) => l[i]).length === 1).length / n;
           const dull = on.findIndex((l) => l.filter(Boolean).length / n < 0.2);
           if (dull >= 0) return t("{pin}의 LED가 거의 켜지지 않았습니다.", { pin: leds[dull].pins.A });
-          if (alone < 0.85) return t("한 번에 하나만 켜져 있지 않은 때가 있었습니다.");
+          if (alone < 0.85) return t("하나만 켜져 있어야 하는데 그렇지 않은 때가 있었습니다.");
           const which = on[0].map((_, i) => on.findIndex((l) => l[i])).filter((x, i, all) => x >= 0 && x !== all[i - 1]);
           if (which.some((x, i) => i > 0 && x !== (which[i - 1] + 1) % 3)) return t("차례대로 켜지지 않았습니다.");
           return which.length < 6 || which.length > 8 ? t("6초 동안 {n}번 바뀌었습니다. 6번쯤이어야 합니다.", { n: which.length - 1 }) : null;
@@ -541,7 +541,7 @@ export function challengesFor(devices: Device[]): Challenge[] {
       out.push({
         id: "alarm",
         title: t("화면으로 알리기"),
-        goal: t("{yes} OLED 화면의 절반 넘게 환해지고, {no} 글자만 보이게 하세요.", { no, yes }),
+        goal: t("{yes} OLED 화면이 절반 넘게 환해지고, {no} 글자만 보이게 하세요.", { no, yes }),
         hint: t("oled_clear() 다음, oled_show() 앞에서 on이 참이면 oled_rect(0, 0, 128, 64, true)로 화면을 채우세요."),
         ms: from + lag + 1800,
         acts: [...rest, put(input, from, 1), put(input, from + lag + 1750, 0)],

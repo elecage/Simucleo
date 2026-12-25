@@ -106,7 +106,7 @@ test("a goal reached with other code than now is said to be so", () => {
   const goal = taskResults(work, [], done, done, "a", "").lessons[0].checks[0];
   assert.ok(goal.pass && goal.changed);
   const table = mergeResults([{ source: "x", kind: "json", integrity: "verified", file: taskResults(work, [], TASK.goals.map((g) => g.id), done, "a", "") }]);
-  assert.match(tableCsv(table, tableRows(table)), /pass \(이룬 뒤 고침\)/);
+  assert.match(tableCsv(table, tableRows(table)), /pass \(통과한 뒤 고침\)/);
 });
 
 test("two students of one name do not hide each other", () => {

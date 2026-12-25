@@ -138,7 +138,7 @@ export function LessonMaker({ lesson, circuit, onChange, onTry, onSend, onFile, 
   const wiring = useMemo(() => (circuit ? checksFromWiring(context(circuit)) : []).filter((c) => start === "empty" || c.type !== "part"), [circuit, start]);
   const used = new Set(l.steps.flatMap((s) => s.checks.map((c) => JSON.stringify(c))));
   const unused = start === "whole" ? [] : wiring.filter((c) => !used.has(JSON.stringify(c)));
-  const wrong = busy ? [t("쓰던 확인을 넣거나 취소하세요.")] : lacks(l);
+  const wrong = busy ? [t("만들던 확인 항목을 먼저 넣거나 취소하세요.")] : lacks(l);
   const [tried, setTried] = useState(false);
   const go = (f: (l: Lesson) => void) => () => {
     setTried(true);
@@ -175,7 +175,7 @@ export function LessonMaker({ lesson, circuit, onChange, onTry, onSend, onFile, 
                 <fieldset>
                   <legend>{t("학생이 받는 코드")}</legend>
                   {code === "keep" && choice("lesson-code", true, t("지금 담긴 코드"), t("이 레슨에 이미 들어 있는 코드입니다."), () => {})}
-                  {choice("lesson-code", code === "starter", t("시작 코드"), t("회로의 부품을 읽고 켜는 짧은 코드에서 시작합니다. 이것만으로 이루어지는 목표도 있으니 ‘해 보기’로 확인하세요."), () => setCode(starter))}
+                  {choice("lesson-code", code === "starter", t("시작 코드"), t("회로의 부품을 읽고 켜는 짧은 코드에서 시작합니다. 이것만으로 통과하는 목표도 있으니 ‘해 보기’로 확인하세요."), () => setCode(starter))}
                   {mine !== null && choice("lesson-code", code === "mine", t("지금 내 코드"), t("목표를 이미 이룬 코드라면 답을 주는 셈입니다."), () => setCode(mine))}
                   {choice("lesson-code", code === "none", t("없음"), t("배선만 하는 레슨입니다. 동작은 확인하지 않습니다."), () => setCode(null))}
                   {circuit.code && mine === null && <p className="touch-hint">{t("내 코드는 파일이 여럿이거나 설정 도구로 만들어 레슨에 담을 수 없습니다.")}</p>}

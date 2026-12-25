@@ -239,7 +239,7 @@ test("without CompressionStream the link is stored uncompressed and still opens"
 test("links of another version or corrupted links are rejected with a clear message", async () => {
   const enc = await share({ firmware: { name: "hal-blinky", example: "hal-blinky.elf" } });
   const data = enc.fragment.slice(3);
-  await assert.rejects(decodeShare(`${PAGE}#s2=${data}`, CATALOG), /더 새 버전의 Simucleo/);
+  await assert.rejects(decodeShare(`${PAGE}#s2=${data}`, CATALOG), /높은 버전의 Simucleo/);
   await assert.rejects(decodeShare(`#s0=${data}`, CATALOG), /알 수 없는 링크 형식/);
   await assert.rejects(decodeShare(PAGE, CATALOG), /공유 링크가 아닙니다/);
   await assert.rejects(decodeShare(`#s1=${data.slice(0, 5)}*${data.slice(6)}`, CATALOG), /손상/);

@@ -17,7 +17,7 @@
   "- 저항의 다른 끝에서 LED의 **A(긴 다리)** 로,": "- from the resistor's other end to the LED's **A (long leg)**,",
   "- LED의 **K** 에서 보드의 **GND** 로 전선을 연결하세요.": "- and from the LED's **K** to the board's **GND** — connect these with wires.",
   "브레드보드에 꽂아도 되고, 부품 핀끼리 바로 이어도 됩니다.": "You can plug them into the breadboard or connect the part pins to each other directly.",
-  "**옴의 법칙** V = I × R. 3.3 V 핀에서 LED가 2.0 V를 가져가면 저항에는 1.3 V가 걸립니다.": "**Ohm's law** V = I × R. If the LED takes 2.0 V of the 3.3 V pin, 1.3 V is across the resistor.",
+  "**옴의 법칙** V = I × R. 3.3 V 핀에서 LED에 2.0 V가 걸리면 저항에는 1.3 V가 걸립니다.": "**Ohm's law** V = I × R. If the LED takes 2.0 V of the 3.3 V pin, 1.3 V is across the resistor.",
   "220 Ω이면 I = 1.3 / 220 ≈ **6 mA** — LED가 충분히 밝고 핀(최대 약 25 mA)도 안전합니다.": "With 220 Ω, I = 1.3 / 220 ≈ **6 mA** — the LED is bright enough and the pin (max about 25 mA) is safe.",
   "저항이 없으면 전류를 막을 것이 없어 LED와 핀이 모두 상할 수 있습니다.": "Without a resistor nothing limits the current, and both the LED and the pin can be damaged.",
   "저항은 방향이 없지만 LED는 방향이 있습니다. 캔버스에서 LED 핀에 마우스를 올리면 A/K가 보입니다.": "A resistor has no direction, but an LED does. Hover over an LED pin on the canvas to see A/K.",

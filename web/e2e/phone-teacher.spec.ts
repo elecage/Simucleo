@@ -71,7 +71,7 @@ test("a goal of the teacher's own: worded, tried, sent, reached; and a word back
   await goals.getByRole("button", { name: /확인하기/ }).first().tap();
   await expect(goals.locator(".goal-say.ok")).toBeVisible({ timeout: 30_000 });
   await button(page, "‘과제로 내기’로 돌아가기").tap();
-  await expect(maker).toContainText("✔ 이 회로로 이룸");
+  await expect(maker).toContainText("✔ 이 회로로 통과");
   // Changed to one its code does not reach.
   await button(page, "고치기").tap();
   await goal(page, { 어떻게: "몇 초마다 한 번 켜진다 (깜빡인다)", 얼마: "0.5", 언제: "언제나" });

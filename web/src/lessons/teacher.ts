@@ -456,7 +456,7 @@ export function fmtDuration(ms: number | undefined): string {
   return m % 60 ? t("{h}시간 {m}분", { h, m: m % 60 }) : t("{h}시간", { h });
 }
 
-const csvCell = (v: string | number | null | undefined) => {
+export const csvCell = (v: string | number | null | undefined) => {
   const s = v === null || v === undefined ? "" : String(v);
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };

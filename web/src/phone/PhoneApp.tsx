@@ -38,6 +38,8 @@ import { Console, Phone as BtPhone } from "../run/Terminals";
 import { buildSchematic } from "../schematic/layout";
 import { SchematicView } from "../schematic/SchematicView";
 import { decodeShare, findFragment, type Received } from "../share/link";
+import { isBackup } from "../share/backup";
+import { BackupBox } from "../share/BackupBox";
 import { ReceiveDialog } from "../share/ReceiveDialog";
 import { ReceiveLesson, ReceiveReply } from "../share/ReceiveNote";
 import { got } from "../share/replies";
@@ -172,6 +174,8 @@ export function PhoneApp() {
   const [incoming, setIncoming] = useState<{ received?: Received; error?: string; started?: string; revised?: boolean; /** The address of the work a reply is about. */ about?: string; worked?: boolean } | null>(null);
   /** "결과 모아 보기" is open (behind a circuit opened from it). */
   const [results, setResults] = useState(false);
+  /** "백업·옮기기", with the file that was opened. */
+  const [backup, setBackup] = useState<{ file?: File } | null>(null);
   const { load, halt, unload, run, setWiring, ready, loadGen } = runner;
 
   /** Numbers what is opened: a slower load must not land on a newer one. */
@@ -425,6 +429,7 @@ export function PhoneApp() {
       } catch {
         throw new Error(t("프로젝트 파일(.simucleo.json)이나 레슨 파일(.json)이 아닙니다."));
       }
+      if (isBackup(raw)) return setBackup({ file });
       if (raw && typeof raw === "object" && "steps" in raw) {
         const { lesson, errors } = parseLesson(text, KINDS);
         if (!lesson) throw new Error(errors.join("; "));
@@ -668,6 +673,7 @@ export function PhoneApp() {
                 lessons={myLessons ?? []}
                 onFile={(f) => void openFile(f)}
                 onResults={() => setResults(true)}
+                onBackup={() => setBackup({})}
                 onPick={(id) => {
                   cameFromList.current = true;
                   location.hash = `my=${id}`;
@@ -774,6 +780,17 @@ export function PhoneApp() {
             setMaking(null);
             void addMine({ project, name, notes: [] });
           }}
+        />
+      )}
+      {backup && <Back to={() => setBackup(null)} />}
+      {backup && (
+        <BackupBox
+          file={backup.file}
+          onBack={() => {
+            setListSeq((n) => n + 1);
+            void changeMyLessons((all) => all);
+          }}
+          onClose={() => setBackup(null)}
         />
       )}
       {results && !opened && !incoming && (

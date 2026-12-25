@@ -41,6 +41,7 @@ import { ShareDialog, type ShareFirmware } from "./share/ShareDialog";
 import { useSourceUpload } from "./upload/useSourceUpload";
 import { fromDataTransfer } from "./upload/folder";
 import { switchView } from "./phone/view";
+import { BackupBox } from "./share/BackupBox";
 import { ReceiveDialog } from "./share/ReceiveDialog";
 import { ReceiveLesson, ReceiveReply } from "./share/ReceiveNote";
 import { got } from "./share/replies";
@@ -218,6 +219,7 @@ export function App() {
   const [editorOpen, setEditorOpen] = useState(false);
   const [preview, setPreview] = useState<{ lesson: Lesson; seq: number } | null>(null);
   const [teacherOpen, setTeacherOpen] = useState(false);
+  const [backupOpen, setBackupOpen] = useState(false);
   const [teacherFiles, setTeacherFiles] = useState<LoadedResult[]>([]);
   const [gradeMarks, setGradeMarks] = useState<Involved[] | null>(null);
   useEffect(() => {
@@ -959,6 +961,7 @@ export function App() {
           onRemoveMine={removeMine}
           onEdit={openEditor}
           onTeacher={() => setTeacherOpen(true)}
+          onBackup={() => setBackupOpen(true)}
           preview={preview}
           onMarks={setGradeMarks}
           onActive={setActiveLesson}
@@ -981,6 +984,16 @@ export function App() {
           onShare={(made) => setShare({ mode: "share", made })}
           onNew={() => changeDraft(blankLesson(myLessons.map((m) => m.id)))}
           onClose={() => setEditorOpen(false)}
+        />
+      )}
+      {backupOpen && (
+        <BackupBox
+          onBack={() => {
+            void idbGet<unknown>(MINE_KEY).then((l) => setMyLessons(Array.isArray(l) ? l.map(normalizeLesson).filter((x): x is Lesson => x !== null) : []));
+            // (The panel keeps the progress itself.)
+            setLessonKey((k) => k + 1);
+          }}
+          onClose={() => setBackupOpen(false)}
         />
       )}
       {teacherOpen && <TeacherView files={teacherFiles} onFiles={setTeacherFiles} onClose={() => setTeacherOpen(false)} />}

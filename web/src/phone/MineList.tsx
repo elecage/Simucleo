@@ -17,6 +17,7 @@ interface Props {
   onPick: (id: string) => void;
   /** "결과 모아 보기". */
   onResults: () => void;
+  onBackup: () => void;
   onLesson: (l: Lesson) => void;
   onRemoveLesson: (id: string) => void;
   /** Make a lesson of one of the circuits, or change one. */
@@ -24,7 +25,7 @@ interface Props {
   onEditLesson: (l: Lesson) => void;
 }
 
-export function MineList({ seq, lessons, onFile, onPick, onResults, onLesson, onRemoveLesson, onMakeLesson, onEditLesson }: Props) {
+export function MineList({ seq, lessons, onFile, onPick, onResults, onBackup, onLesson, onRemoveLesson, onMakeLesson, onEditLesson }: Props) {
   const [mine, setMine] = useState<MyCircuit[] | null>(null);
   const file = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -38,6 +39,7 @@ export function MineList({ seq, lessons, onFile, onPick, onResults, onLesson, on
     <div className="gallery-list lesson-cards" data-testid="mine">
       <div className="mine-new">
         <button onClick={() => file.current?.click()}>{t("📂 파일 열기")}</button>
+        <button onClick={onBackup}>{t("🧳 백업·옮기기")}</button>
         <button onClick={onResults}>{t("👩‍🏫 결과 모아 보기")}</button>
         <input
           ref={file}

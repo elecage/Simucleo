@@ -1,7 +1,7 @@
 // Work kept on this phone: the wires chosen and the code changed in a lesson
 // or an example, for the next time it is opened, and the user's own circuits
 // ("내 회로"). IndexedDB, next to the lessons' progress.
-import { idbDelete, idbEntries, idbGet, idbSet, serialize, type FirmwareRef } from "../editor/project";
+import { idbDelete, idbEntries, idbGet, idbUpdate, serialize, type FirmwareRef } from "../editor/project";
 import type { Project } from "../editor/model";
 import type { Picks } from "./wires";
 
@@ -20,12 +20,55 @@ export interface Work {
   /** Of a circuit of the user's own: its name, and when it was changed (ms). */
   name?: string;
   at?: number;
+  /** The goals reached with it ("도전"). */
+  done?: string[];
 }
 
 const key = (id: string) => `phone:${id}`;
 export const loadWork = (id: string) => idbGet<Work>(key(id));
 export const dropWork = (id: string) => idbDelete(key(id));
-export const saveWork = (id: string, project: Project, rest: Omit<Work, "project">) => idbSet(key(id), { project: serialize(project), ...rest } satisfies Work);
+export const toWork = (project: Project, rest: Omit<Work, "project">): Work => ({ project: serialize(project), ...rest });
+
+/** What of the kept work another tab may have changed. */
+export const mark = (w: Work | undefined) => w && w.project + JSON.stringify(w.picks);
+/** The kept work as this tab last read or wrote it (`mark`). */
+export interface Known {
+  mark?: string;
+}
+/** Keep it, unless another tab has kept something else meanwhile: false then, and nothing is written. */
+export async function saveWork(id: string, work: Work, known: Known): Promise<boolean> {
+  let mine = true;
+  await idbUpdate<Work>(key(id), (old) => {
+    mine = !old || mark(old) === known.mark;
+    if (!mine) return undefined;
+    known.mark = mark(work);
+    return work;
+  });
+  return mine;
+}
+/** Another tab has kept something else since. */
+export async function changedElsewhere(id: string, known: Known): Promise<boolean> {
+  const old = await loadWork(id);
+  return !!old && mark(old) !== known.mark;
+}
+
+/** The work as it was at a build that succeeded, or when it was left for an earlier one. */
+export interface State {
+  at: number;
+  work: Work;
+  left?: boolean;
+}
+const STATES = 12;
+const statesKey = (id: string) => `phone-states:${id}`;
+/** The last is the newest. */
+export const loadStates = async (id: string): Promise<State[]> => (await idbGet<State[]>(statesKey(id))) ?? [];
+export const dropStates = (id: string) => idbDelete(statesKey(id));
+export const addState = (id: string, work: Work, left?: boolean) =>
+  idbUpdate<State[]>(statesKey(id), (old = []) => {
+    const last = old[old.length - 1];
+    if (last && last.work.project === work.project) return undefined;
+    return [...old, { at: Math.max(Date.now(), (last?.at ?? 0) + 1), work, ...(left ? { left } : {}) }].slice(-STATES);
+  });
 
 /** The user's own circuits are kept as `my:<id>`. */
 export const MY = "my:";

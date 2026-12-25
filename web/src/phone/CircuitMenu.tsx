@@ -10,13 +10,15 @@ interface Props {
   own?: { onRename: (name: string) => void; onDelete: () => void };
   onShare: () => void;
   onSave: () => void;
+  /** The circuit as it was at earlier builds. */
+  onHistory?: () => void;
   /** Not offered for one's own. */
   onCopy?: () => void;
   onElf?: (f: File) => void;
   onClose: () => void;
 }
 
-export function CircuitMenu({ title, own, onShare, onSave, onCopy, onElf, onClose }: Props) {
+export function CircuitMenu({ title, own, onShare, onSave, onHistory, onCopy, onElf, onClose }: Props) {
   const elf = useRef<HTMLInputElement>(null);
   const then = (f: () => void) => () => {
     onClose();
@@ -34,6 +36,7 @@ export function CircuitMenu({ title, own, onShare, onSave, onCopy, onElf, onClos
         ) : <b>{title}</b>}
         <button onClick={then(onShare)}>{t("🔗 링크·QR로 공유")}</button>
         <button onClick={then(onSave)}>{t("💾 파일로 저장")}</button>
+        {onHistory && <button onClick={then(onHistory)}>{t("🕘 이전 상태로 돌아가기")}</button>}
         {onCopy && <button onClick={then(onCopy)}>{t("📋 내 회로로 복사")}</button>}
         {onElf && (
           <>

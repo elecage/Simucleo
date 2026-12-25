@@ -156,6 +156,9 @@ function toolchain() {
   const header = (r) => r.endsWith(".h");
   add(join(fw, "hal-common", "Inc"), "include/hal-common", header);
   add(join(vendor, "stm32f4xx_hal_driver", "Inc"), "include/hal", header);
+  // FatFs, for the examples with a card (its .c is in libhal.a).
+  add(join(vendor, "fatfs"), "include/hal", header);
+  add(join(fw, "hal-spi-sd-logger"), "include/hal", (r) => r === "ffconf.h");
   add(join(vendor, "cmsis_device_f4", "Include"), "include/device", header);
   add(join(vendor, "CMSIS", "Include"), "include/cmsis", header);
   add(join(sdkBuild, "include", "libc"), "include/libc", header);
@@ -164,6 +167,7 @@ function toolchain() {
     [join(vendor, "stm32f4xx_hal_driver", "LICENSE.md"), "licenses/stm32f4xx_hal_driver.md"],
     [join(vendor, "cmsis_device_f4", "LICENSE.md"), "licenses/cmsis_device_f4.md"],
     [join(vendor, "CMSIS", "LICENSE.txt"), "licenses/CMSIS.txt"],
+    [join(vendor, "fatfs", "LICENSE.md"), "licenses/fatfs.md"],
     ["/usr/share/doc/libnewlib-arm-none-eabi/copyright", "licenses/newlib.txt"],
     ["/usr/share/doc/gcc-arm-none-eabi/copyright", "licenses/libgcc.txt"],
   ]) {

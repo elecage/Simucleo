@@ -14,6 +14,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildProject, installSdk, type SourceFile } from "../src/code/build.ts";
 import { prepare, type ClangModule } from "../src/code/toolchain.ts";
+import { exampleFiles, type ExampleCode } from "../src/code/project.ts";
 import type { ToolchainManifest } from "../src/code/sdk.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -102,13 +103,13 @@ test("printf over USART2 and a second user file with a header", { skip, timeout:
 });
 
 test("every example the code tab offers builds with the shipped SDK and runs", { skip: skip || (!existsSync(join(pub, "examples", "index.json")) && "run npm run examples"), timeout: 600_000 }, async () => {
-  const index = JSON.parse(readFileSync(join(pub, "examples", "index.json"), "utf8")) as { file: string; code?: { main: string } }[];
+  const index = JSON.parse(readFileSync(join(pub, "examples", "index.json"), "utf8")) as { file: string; code?: ExampleCode }[];
   const editable = index.filter((e) => e.code);
   assert.ok(editable.length >= 30, `${editable.length} editable examples`);
   const failed: string[] = [];
   for (const ex of editable) {
-    const text = readFileSync(join(pub, "examples", "src", ex.code!.main), "utf8");
-    const r = await build([{ path: "Core/Src/main.c", text }]);
+    const files = await exampleFiles(ex.code!, async (url) => readFileSync(join(pub, url), "utf8"));
+    const r = await build(files!);
     if (!r.ok) {
       failed.push(`${ex.file}: ${r.diagnostics.filter((d) => d.severity === "error").map((d) => `${d.file}:${d.line} ${d.message}`).join("; ")}`);
       continue;

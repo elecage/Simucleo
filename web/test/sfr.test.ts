@@ -160,6 +160,9 @@ test("search by peripheral, register, field, and PERIPH.REG", () => {
   assert.ok(rxne.every((h) => h.open));
   assert.deepEqual(filterSfr(list, "USART2.SR.RXNE").map((h) => [...h.openRegs]), [["SR"]]);
   assert.deepEqual(filterSfr(list, "nothing-like-this"), []);
+  // One bit: only it is listed, however it is written.
+  for (const q of ["GPIOA.ODR5", "gpioa odr5", "GPIOA.ODR.ODR5"]) assert.deepEqual(filterSfr(list, q).map((h) => [h.p.name, [...h.only!]]), [["GPIOA", ["ODR.ODR5"]]], q);
+  assert.ok(filterSfr(list, "ODR 5").every((h) => [...h.only!].join() === "ODR.ODR5"));
 });
 
 test("watched registers are kept in storage, which may fail", () => {

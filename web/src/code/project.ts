@@ -119,15 +119,30 @@ export interface LessonCode {
   main?: string | string[];
 }
 
+export interface ExampleCode {
+  /** Under examples/src/. */
+  main: string;
+  /** Its other files. */
+  more?: string[];
+}
+const getText = (url: string): Promise<string | null> => fetch(url).then((r) => (r.ok ? r.text() : null), () => null);
+
+/** The files of an example to edit, main.c first (null: one could not be had). */
+export async function exampleFiles(c: ExampleCode, get = getText): Promise<SourceFile[] | null> {
+  const urls = [c.main, ...(c.more ?? [])];
+  const texts = await Promise.all(urls.map((u) => get(`./examples/src/${u}`)));
+  if (texts.some((x) => x === null)) return null;
+  return urls.map((u, i) => ({ path: i ? newFilePath(u.slice(u.lastIndexOf("/") + 1))! : MAIN_C, text: texts[i]! }));
+}
+
 /** The files a "write the code" lesson starts with (null: the example's source is not there). */
 export async function lessonStarter(
   c: LessonCode,
-  examples: { file: string; code?: { main: string } }[],
-  get: (url: string) => Promise<string | null> = (u) => fetch(u).then((r) => (r.ok ? r.text() : null), () => null),
+  examples: { file: string; code?: ExampleCode }[],
+  get = getText,
 ): Promise<SourceFile[] | null> {
   if (c.main !== undefined) return [{ path: MAIN_C, text: Array.isArray(c.main) ? c.main.join("\n") + "\n" : c.main }];
   const ex = examples.find((e) => e.file === c.example);
   if (!ex?.code) return null;
-  const text = await get(`./examples/src/${ex.code.main}`);
-  return text === null ? null : [{ path: MAIN_C, text }];
+  return exampleFiles(ex.code, get);
 }

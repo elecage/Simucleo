@@ -127,7 +127,7 @@ export const PHONE: Record<string, string> = {
   "{name} 재기": "Measure {name}",
   "코드를 만들었습니다. ▶ 빌드를 누르면 실행됩니다.": "Code made. Press ▶ Build to run it.",
   "이 회로에는 아직 코드가 없습니다. 하나를 골라 시작하세요.": "This circuit has no code yet. Choose how to start.",
-  "이 예제는 소스 파일이 여럿이라 고칠 수 없습니다. 소스는 디버그 탭에서 볼 수 있습니다.": "This example has several source files and cannot be edited. Its source is in the Debug tab.",
+  "이 예제는 FreeRTOS나 따로 만든 링커 설정이 필요해 여기서 빌드할 수 없습니다. 소스는 디버그 탭에서 볼 수 있습니다.": "This example needs FreeRTOS or a linker script of its own, so it cannot be built here. Its source is in the Debug tab.",
   "⚙ 설정": "⚙ Configure",
   "버리고 닫기": "Discard and close",
   "바꾸기": "Replace",

@@ -393,7 +393,7 @@ export function snippetGroups(text: string, wired: WiredPins): SnippetGroup[] {
 
 /** Timers of the PWM pins (kit.h), and what parts set their frequency to something else. */
 const TIMER: Record<string, number> = { D2: 1, D7: 1, D8: 1, D3: 2, D6: 2, A0: 2, A1: 2, D4: 3, D5: 3, D9: 3, D11: 3, D12: 3, A3: 3, D10: 4, D14: 4, D15: 4 };
-const dims = (pin: string, devices: Device[]) =>
+export const dims = (pin: string, devices: Device[]) =>
   !!TIMER[pin] && !devices.some((d) => ["servo", "buzzer-passive", "neopixel-ring", "neopixel-strip"].includes(d.kind) && Object.values(d.pins).some((p) => TIMER[p] === TIMER[pin]));
 
 export interface Insertion {

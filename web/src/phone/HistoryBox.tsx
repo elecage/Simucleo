@@ -56,7 +56,7 @@ export function HistoryBox({ id, project, onPick, onClose }: Props) {
     );
   };
   return (
-    <div className="overlay" role="dialog" aria-label={t("이전 상태로 돌아가기")} onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="overlay" role="dialog" aria-modal="true" aria-label={t("이전 상태로 돌아가기")} onClick={(e) => e.target === e.currentTarget && onClose()}>
       <Back to={onClose} />
       <div className="overlay-box confirm-box history-box">
         <b>{t("이전 상태로 돌아가기")}</b>

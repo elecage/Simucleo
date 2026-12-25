@@ -218,7 +218,7 @@ export function extensions(h: EditorHooks): Extension[] {
     EditorState.tabSize.of(2),
     keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...completionKeymap, ...lintKeymap, indentWithTab]),
     EditorView.theme({
-      "&": { height: "100%", fontSize: "13px" },
+      "&": { height: "100%", fontSize: "calc(13px * var(--text-size, 1))" },
       ".cm-scroller": { fontFamily: 'ui-monospace, "D2Coding", "Nanum Gothic Coding", "Noto Sans Mono CJK KR", "Malgun Gothic", Consolas, monospace' },
     }),
   ];

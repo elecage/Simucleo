@@ -79,7 +79,7 @@ export function BackupBox({ file, onPhone, onBack, onClose }: Props) {
     }
   };
   return (
-    <div className="overlay" role="dialog" aria-label={t("백업·옮기기")} onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="overlay" role="dialog" aria-modal="true" aria-label={t("백업·옮기기")} onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="overlay-box share-box receive-box backup-box">
         <header>
           <b>{t("🧳 백업·옮기기")}</b>

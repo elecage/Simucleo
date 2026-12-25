@@ -1035,6 +1035,7 @@ export function Canvas({
       <svg
         ref={svgRef}
         className="canvas"
+        {...(operate ? { role: "img", "aria-label": t("회로 그림. 부품의 상태는 ‘조작’ 탭의 ‘부품 상태를 글로 보기’에 있습니다.") } : {})}
         viewBox={`${view.x} ${view.y} ${(svgRef.current?.clientWidth ?? 1200) / view.scale} ${(svgRef.current?.clientHeight ?? 800) / view.scale}`}
         onPointerDown={(e) => {
           if (e.target !== svgRef.current) return;

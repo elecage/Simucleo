@@ -4,7 +4,7 @@
 import { t } from "../i18n/index.ts";
 import type { BehaviourCheck, CheckResult, Lesson } from "./types.ts";
 import { isWiring } from "./types.ts";
-import { planGrade, settle, whenSaid, type GradePlan } from "./when.ts";
+import { planGrade, settle, TIME, whenSaid, type GradePlan } from "./when.ts";
 
 /** The parts of a `SimFrame` the graders read. */
 export interface FrameLike {
@@ -482,7 +482,7 @@ export function litPixels(screen: string | undefined): number {
 
 /** What the character LCD has beyond ASCII (ROM A00). */
 const LCD_CHARS: Record<number, string> = { 0xdf: "°", 0xe4: "µ", 0xf4: "Ω" };
-const lcdText = (lcd: { rows: number[][] } | undefined) =>
+export const lcdText = (lcd: { rows: number[][] } | undefined) =>
   lcd ? lcd.rows.map((r) => r.map((c) => (c >= 32 && c < 127 ? String.fromCharCode(c) : (LCD_CHARS[c] ?? " "))).join("")).join("\n") : "";
 
 /** 7-segment patterns (bit 0 = a … bit 6 = g) and what they read as. */
@@ -516,8 +516,13 @@ function display(c: Extract<BehaviourCheck, { type: "display" }>, rec: Recording
   const textOf = (p: FrameLike["parts"][number]) => (p.lcd ? lcdText(p.lcd) : digitsText(p.digits));
   // What stood there as the input changed is not yet the answer to it.
   const first = rec.samples[0];
-  const stale = !!c.when && first.frame.parts.some((p) => ids.includes(p.id) && (p.lcd || p.digits ? shown(textOf(p)) : litPixels(p.screen) >= (c.minPixels ?? 20)));
+  const stale = !!c.when && c.when.kind !== TIME && first.frame.parts.some((p) => ids.includes(p.id) && (p.lcd || p.digits ? shown(textOf(p)) : litPixels(p.screen) >= (c.minPixels ?? 20)));
   const from = first.t + (stale ? settle(c.when!) : 0);
+  // At a set time: still there as the time ends (a display being written anew is empty for a moment).
+  const end = rec.samples[rec.samples.length - 1].t - 200;
+  const stays = (id: string) =>
+    rec.samples.some((s) => s.t >= end && s.frame.parts.some((p) => p.id === id && (p.lcd || p.digits ? shown(textOf(p)) : litPixels(p.screen) >= (c.minPixels ?? 20))));
+  let gone = false;
   for (const s of rec.samples) {
     if (s.t < from) continue;
     for (const p of s.frame.parts) {
@@ -525,13 +530,17 @@ function display(c: Extract<BehaviourCheck, { type: "display" }>, rec: Recording
       if (p.lcd || p.digits) {
         const text = textOf(p);
         if (text.trim()) lastText = text;
-        if (shown(text)) return { pass: true, detail: `"${text.trim().replace(/\s+/g, " ")}"` };
+        if (shown(text) && c.when?.kind === TIME && !stays(p.id)) gone = true;
+        else if (shown(text)) return { pass: true, detail: `"${text.trim().replace(/\s+/g, " ")}"` };
       } else {
         most = Math.max(most, litPixels(p.screen));
-        if (!re && most >= (c.minPixels ?? 20)) return { pass: true, detail: t("켜진 픽셀 {n}개", { n: most }) };
+        const enough = !re && litPixels(p.screen) >= (c.minPixels ?? 20);
+        if (enough && c.when?.kind === TIME && !stays(p.id)) gone = true;
+        else if (enough) return { pass: true, detail: t("켜진 픽셀 {n}개", { n: most }) };
       }
     }
   }
+  if (gone) return { pass: false, hint: t("{name}에 잠깐 나왔지만 정한 시간이 끝날 때는 없었습니다.{now}", { name, now: re && lastText ? t(" 끝날 때: \"{text}\"", { text: lastText.trim().replace(/\s+/g, " ") }) : "" }) };
   if (lastText) return { pass: false, hint: t("{name}에 기대한 글자가 나오지 않았습니다. 지금: \"{text}\"", { name, text: lastText.trim().replace(/\s+/g, " ") }),
     };
   return {

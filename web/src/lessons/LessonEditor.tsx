@@ -278,7 +278,7 @@ export function CheckForm({ c, onChange, onRemove, onMove }: { c: Check; onChang
         {!isWiring(c) && (
           <label className="wide">
             <span>{t("언제 (채점이 그 입력을 대신 움직입니다)")}</span>
-            <WhenField when={c.when} onChange={(w) => set("when", w)} />
+            <WhenField when={c.when} timed onChange={(w) => set("when", w)} />
           </label>
         )}
         <label>

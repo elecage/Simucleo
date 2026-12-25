@@ -34,7 +34,7 @@ export function CircuitMenu({ title, own, onShare, onTask, onLesson, onCopyLesso
     f();
   };
   return (
-    <div className="overlay" role="dialog" aria-label={t("회로 메뉴")} onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="overlay" role="dialog" aria-modal="true" aria-label={t("회로 메뉴")} onClick={(e) => e.target === e.currentTarget && onClose()}>
       <Back to={onClose} />
       <div className="overlay-box confirm-box circuit-menu">
         {own ? (

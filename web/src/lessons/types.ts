@@ -81,12 +81,16 @@ export interface NoWarningsCheck extends CheckBase {
  * While an input is as said: a switch (`B1`, `tact-switch`, …) let go, held,
  * or pressed once before; or a sensor at a value (`prop`: which, where it has
  * two). The grader works the input. See when.ts for the kinds.
+ * `time`: from `from` to `to` (ms) of the grading run, whose inputs the lesson's
+ * own `stimuli` work.
  */
 export interface When {
   kind: string;
   how?: "off" | "on" | "tap";
   prop?: string;
   value?: number;
+  from?: number;
+  to?: number;
 }
 
 interface BehaviourBase extends CheckBase {

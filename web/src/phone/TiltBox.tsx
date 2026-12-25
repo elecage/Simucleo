@@ -5,6 +5,7 @@ import { AT_REST, TiltFollower } from "./tilt";
 
 type Asks = { requestPermission?: () => Promise<string> };
 
+export const NO_TILT = t("이 기기에서 기울기를 읽지 못했습니다.");
 /** No value by then (ms): the device has no such sensor, or keeps it to itself. */
 const SILENT = 1500;
 
@@ -60,7 +61,7 @@ export function useTilt(onMove: (part: string, props: Record<string, number>) =>
     document.addEventListener("visibilitychange", hidden);
     const timer = setTimeout(() => {
       if (heard) return;
-      setNote(t("이 기기에서 기울기를 읽지 못했습니다. 아래 그림을 끌어서 기울이세요."));
+      setNote(`${NO_TILT} ${t("아래 그림을 끌어서 기울이세요.")}`);
       setOn(null);
     }, SILENT);
     return () => {
@@ -81,7 +82,7 @@ export function useTilt(onMove: (part: string, props: Record<string, number>) =>
   return { on, note, start, stop: () => setOn(null), setLevel: () => follower.current?.setLevel() };
 }
 
-export function TiltBox({ part, tilt, off }: { part: string; tilt: Tilting; off: boolean }) {
+export function TiltBox({ part, tilt, off, plain }: { part: string; tilt: Tilting; off: boolean; plain?: boolean }) {
   const on = tilt.on === part;
   return (
     <div className="tilt" data-testid="tilt">
@@ -89,10 +90,10 @@ export function TiltBox({ part, tilt, off }: { part: string; tilt: Tilting; off:
         <button className={on ? "on" : ""} aria-pressed={on} disabled={off} onClick={() => (on ? tilt.stop() : void tilt.start(part))}>
           {on ? t("■ 폰 기울이기 멈추기") : t("📱 폰을 기울여 움직이기")}
         </button>
-        {on && <button onClick={() => tilt.setLevel()}>{t("지금 자세를 수평으로")}</button>}
+        {on && !plain && <button onClick={() => tilt.setLevel()}>{t("지금 자세를 수평으로")}</button>}
       </div>
-      {on && <p>{t("폰을 기울이거나 흔들어 보세요. 화면이 따라 돌면 폰의 자동 회전을 끄세요.")}</p>}
-      {tilt.note && <p role="status">{tilt.note}</p>}
+      {on && !plain && <p>{t("폰을 기울이거나 흔들어 보세요. 화면이 따라 돌면 폰의 자동 회전을 끄세요.")}</p>}
+      {tilt.note && !plain && <p role="status">{tilt.note}</p>}
     </div>
   );
 }

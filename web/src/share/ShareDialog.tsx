@@ -111,7 +111,7 @@ export function ShareDialog({ project, name, firmware, lesson, result, mode = "s
   const title = course ? t("🎒 수업 묶음 보내기") : made ? t("📖 레슨 보내기") : reply ? t("💬 답장 보내기") : task ? t("📝 과제 보내기") : mode === "teacher" ? t("📤 선생님께 보내기") : t("🔗 링크·QR로 공유");
 
   return (
-    <div className="overlay" role="dialog" aria-label={mode === "teacher" ? t("선생님께 보내기") : t("공유")} onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="overlay" role="dialog" aria-modal="true" aria-label={mode === "teacher" ? t("선생님께 보내기") : t("공유")} onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="overlay-box share-box">
         <header>
           <b>{title}</b>

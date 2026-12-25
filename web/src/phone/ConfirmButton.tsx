@@ -7,7 +7,7 @@ import { Back } from "./back";
 
 export function ConfirmBox({ label, question, yes, onYes, onNo }: { label?: string; question: string; yes: string; onYes: () => void; onNo: () => void }) {
   return (
-    <div className="overlay" role="alertdialog" aria-label={label ?? question}>
+    <div className="overlay" role="alertdialog" aria-modal="true" aria-label={label ?? question}>
       <Back to={onNo} />
       <div className="overlay-box confirm-box">
         <p>{question}</p>

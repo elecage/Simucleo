@@ -58,6 +58,8 @@ const text = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, ma
 function goalCheck(raw: unknown, kinds: Set<string>): BehaviourCheck | null {
   const c = raw as (BehaviourCheck & Record<string, unknown>) | null;
   if (!c || !(GOAL_TYPES as readonly unknown[]).includes(c.type) || !sound(c, kinds)) return null;
+  // (A goal is tried alone: there is no run whose clock it could go by.)
+  if (c.when?.kind === "time") return null;
   const pattern = c.type in PATTERNS ? c[PATTERNS[c.type as keyof typeof PATTERNS]] : undefined;
   if (typeof pattern === "string" && (pattern.length > 200 || literalOf(pattern) === null)) return null;
   if (typeof c.count === "number" && !(c.count >= 1 && c.count <= 30)) return null;

@@ -7,7 +7,7 @@ import type { Reply } from "./reply";
 
 function Box({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="overlay" role="dialog" aria-label={title}>
+    <div className="overlay" role="dialog" aria-modal="true" aria-label={title}>
       <div className="overlay-box share-box receive-box">
         <header><b>{title}</b></header>
         <div className="share-main">{children}</div>

@@ -1,6 +1,6 @@
 /* Classroom features (M24): "내 레슨", grading marks, the teacher view and
    the lesson editor. */
-button.small, .file-btn.small { font-size: 12px; padding: 2px 8px; }
+button.small, .file-btn.small { font-size: calc(12px * var(--text-size, 1)); padding: 2px 8px; }
 .lesson-mine { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 4px; }
 .lesson-mine h3 { margin: 6px 0; }
 .lesson-preview { background: #eff6ff; border: 1px solid #93c5fd; border-radius: 8px; padding: 6px 8px; margin: 6px 0; }
@@ -16,11 +16,11 @@ button.small, .file-btn.small { font-size: 12px; padding: 2px 8px; }
 
 /* Dialogs over the app. */
 .overlay { position: fixed; inset: 0; background: #0006; z-index: 50; display: flex; align-items: stretch; justify-content: center; padding: 24px; }
-.overlay-box { background: var(--panel); color: var(--text); border-radius: 10px; border: 1px solid var(--border); width: min(1300px, 100%); display: flex; flex-direction: column; overflow: hidden; font-size: 13px; }
+.overlay-box { background: var(--panel); color: var(--text); border-radius: 10px; border: 1px solid var(--border); width: min(1300px, 100%); display: flex; flex-direction: column; overflow: hidden; font-size: calc(13px * var(--text-size, 1)); }
 .overlay-box > header { display: flex; gap: 10px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--border); }
 .overlay-box > header .close { margin-left: auto; }
 .overlay-box input:not([type="checkbox"]):not([type="file"]), .overlay-box select, .overlay-box textarea {
-  font: inherit; font-size: 13px; padding: 3px 6px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); color: var(--text);
+  font: inherit; font-size: calc(13px * var(--text-size, 1)); padding: 3px 6px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); color: var(--text);
 }
 .overlay-box textarea { font-family: ui-monospace, Menlo, monospace; resize: vertical; }
 .overlay-box > .hint { padding: 0 14px 10px; }
@@ -30,7 +30,7 @@ button.small, .file-btn.small { font-size: 12px; padding: 2px 8px; }
 .drop-zone.over { border-color: var(--accent); background: #2563eb11; }
 .teacher-files { margin: 0 14px 8px; }
 .teacher-files ul { margin: 4px 0; padding-left: 18px; }
-.badge { display: inline-block; padding: 0 6px; border-radius: 8px; font-size: 11px; border: 1px solid var(--border); white-space: nowrap; }
+.badge { display: inline-block; padding: 0 6px; border-radius: 8px; font-size: calc(11px * var(--text-size, 1)); border: 1px solid var(--border); white-space: nowrap; }
 .badge.verified { background: #dcfce7; color: #166534; border-color: #86efac; }
 .badge.tampered { background: #fee2e2; color: #991b1b; border-color: #fca5a5; font-weight: 700; }
 .badge.unverified { background: var(--bg); color: var(--muted); }
@@ -55,10 +55,10 @@ button.small, .file-btn.small { font-size: 12px; padding: 2px 8px; }
 .editor-main, .editor-side { overflow: auto; min-height: 0; }
 .editor-main fieldset { border: 1px solid var(--border); border-radius: 8px; margin: 0 0 10px; }
 .editor-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px 10px; }
-.editor-fields label, .editor-step > label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); }
+.editor-fields label, .editor-step > label { display: flex; flex-direction: column; gap: 2px; font-size: calc(12px * var(--text-size, 1)); color: var(--muted); }
 .editor-fields label.wide, .editor-step > label.wide { grid-column: 1 / -1; }
 .editor-fields label.req > span::after { content: " *"; color: #dc2626; }
-.lesson-editor .more-fields label, .editor-form .more-fields label { display: flex; flex-direction: column; gap: 2px; margin: 6px 0; font-size: 12px; color: var(--muted); }
+.lesson-editor .more-fields label, .editor-form .more-fields label { display: flex; flex-direction: column; gap: 2px; margin: 6px 0; font-size: calc(12px * var(--text-size, 1)); color: var(--muted); }
 .editor-steps { list-style: none; padding: 0; margin: 0 0 8px; }
 .editor-step { border: 1px solid var(--border); border-radius: 8px; padding: 8px; margin-bottom: 8px; display: grid; gap: 6px; }
 .editor-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -70,7 +70,7 @@ button.small, .file-btn.small { font-size: 12px; padding: 2px 8px; }
 .editor-ok { background: #dcfce7; color: #166534; border: 1px solid #86efac; border-radius: 8px; padding: 6px 10px; }
 .editor-actions { display: grid; gap: 6px; margin: 10px 0; }
 .editor-actions .primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
-.editor-json { font: 11px/1.35 ui-monospace, Menlo, monospace; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 6px; max-height: 360px; overflow: auto; white-space: pre-wrap; }
+.editor-json { font: calc(11px * var(--text-size, 1))/1.35 ui-monospace, Menlo, monospace; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 6px; max-height: 360px; overflow: auto; white-space: pre-wrap; }
 
 @media (prefers-color-scheme: dark) {
   .lesson-preview { background: #1e3a8a55; border-color: #1d4ed8; }

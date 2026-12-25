@@ -48,7 +48,7 @@ export function CoursePage({ id, lessonById, onPick, onEdit, onDelete, onClose }
   /** (A lesson of one's own may go by another name since.) */
   const titleOf = (x: CourseItem) => ("made" in x && lessonById(x.made.id)?.title) || itemTitle(x, (l) => lessonById(l)?.title);
   return (
-    <div className="overlay new-project course-page" role="dialog" aria-label={t("수업 묶음")}>
+    <div className="overlay new-project course-page" role="dialog" aria-modal="true" aria-label={t("수업 묶음")}>
       <div className="overlay-box">
         <header>
           <button className="icon" onClick={onClose} aria-label={t("목록으로")}>‹</button>

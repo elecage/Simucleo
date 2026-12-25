@@ -16,6 +16,8 @@ export { projectNets } from "./src/editor/nets.ts";
 export { askLabels, BOARD_PINS, failingChecks, lessonAsks } from "./src/phone/lessons.ts";
 export { addWired, RECIPES } from "./src/phone/autowire.ts";
 export { canStart, devicesOf, insertSnippet, insertUnder, snippetGroups, starterCode } from "./src/phone/snippets.ts";
+export { challengesFor } from "./src/phone/challenges.ts";
+export { pinCheck, renamePin } from "./src/phone/pinCheck.ts";
 export { wiredPinsOf } from "./src/cube/wiredPins.ts";
 export { defaultProject } from "./src/editor/model.ts";
 export { pinChoices, withPicks, without } from "./src/phone/wires.ts";

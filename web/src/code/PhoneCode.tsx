@@ -9,6 +9,9 @@ import { t } from "../i18n/index.ts";
 import { ConfirmButton } from "../phone/ConfirmButton.tsx";
 import { setTyping } from "./cm.ts";
 import { Snippets } from "./Snippets.tsx";
+import type { Help } from "./errorHelp.ts";
+import { devicesOf } from "../phone/snippets.ts";
+import { pinCheck, renamePin } from "../phone/pinCheck.ts";
 import type { CompilerState } from "./compiler.ts";
 import type { WiredPins } from "../cube/wiring.ts";
 import { insertSnippet, insertUnder, snippetGroups, type Snippet } from "../phone/snippets.ts";
@@ -20,6 +23,9 @@ interface Problem {
   line: number | null;
   severity: string;
   message: string;
+  /** In plain words, with the change that is most likely meant, for the text `of`. */
+  help?: Help;
+  of?: string;
 }
 
 interface Props {
@@ -152,6 +158,15 @@ export function PhoneCode({ host, view, doc, text, files, active, onFile, comp, 
       onBuild();
     } else setAsking(true);
   };
+  /** A change found for the student, put in by a tap. */
+  const fix = (changes: { from: number; to: number; insert: string }[]) => {
+    const v = view.current;
+    if (!v || !changes.length) return;
+    v.dispatch({ changes, userEvent: "input" });
+    chooseLine(v.state.doc.lineAt(changes[0].from).number);
+    setSaid(t("고쳤습니다. ▶ 빌드를 누르세요."));
+  };
+  const pins = useMemo(() => (wired && files.length === 1 ? pinCheck(text, devicesOf(wired)) : []), [text, wired, files.length]);
   const label = number && named.find((n) => n.from === number.from);
   const busy = comp.building || comp.phase === "loading";
 
@@ -212,13 +227,25 @@ export function PhoneCode({ host, view, doc, text, files, active, onFile, comp, 
         <p className={failed ? "phone-code-status error" : "phone-code-status"} data-testid="build-status">{said ?? notice ?? status}</p>
       )}
       {comp.phase === "loading" && !comp.starting && comp.total > 0 && <progress className="code-progress" max={comp.total} value={comp.done} />}
+      {!typing && pins.length > 0 && (
+        <ul className="phone-problems pins" data-testid="pin-check" aria-label={t("핀 확인")}>
+          {pins.map((p) => (
+            <li key={p.key}>
+              <p>📌 {p.say}</p>
+              {p.fix && <button className="fix" onClick={() => fix(renamePin(now(), p.fix!))}>{p.fix.swap ? t("코드의 {a|와/과} {b} 맞바꾸기", { a: p.fix.from, b: p.fix.to }) : t("코드를 {pin|으로/로} 바꾸기", { pin: p.fix.to })}</button>}
+            </li>
+          ))}
+        </ul>
+      )}
       {!typing && problems.length > 0 && (
         <ul className="phone-problems" data-testid="problems">
           {problems.map((p) => (
             <li key={p.key} className={`p-${p.severity}`}>
               <button onClick={() => onGoto(p.file, p.line)}>
-                <b>{p.file ? `${files.length > 1 ? `${baseName(p.file)}:` : ""}${p.line ? t("{n}번째 줄", { n: p.line }) : ""}` : t("링커")}</b> {p.message}
+                <b>{p.file ? `${files.length > 1 ? `${baseName(p.file)}:` : ""}${p.line ? t("{n}번째 줄", { n: p.line }) : ""}` : t("링커")}</b> {p.help?.say ?? p.message}
+                {p.help && <small lang="en">{p.message}</small>}
               </button>
+              {p.help?.fix && p.file === active && p.of === now() && <button className="fix" onClick={() => fix([p.help!.fix!])}>{p.help.fix.label}</button>}
             </li>
           ))}
         </ul>

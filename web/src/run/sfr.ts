@@ -206,7 +206,12 @@ export interface FilterHit {
   open: boolean;
   /** Registers whose fields matched: open them. */
   openRegs: Set<string>;
+  /** `REG.FIELD` of the fields that matched: of these registers only they are listed. */
+  only?: Set<string>;
 }
+
+const named = (regs: SfrRegister[], field: string) =>
+  new Set(regs.flatMap((r) => r.fields.filter((f) => f.name.toLowerCase().includes(field)).map((f) => `${r.name}.${f.name}`)));
 
 /**
  * Peripherals that match `query` (case-insensitive substring): by
@@ -216,6 +221,11 @@ export interface FilterHit {
  */
 export function filterSfr(list: SfrPeripheral[], query: string): FilterHit[] {
   const q = query.trim().toLowerCase();
+  // "ODR 5" as "ODR5", "GPIOA ODR5" as "GPIOA.ODR5".
+  if (/\s/.test(q)) {
+    const joined = filterSfr(list, q.replace(/\s+/g, ""));
+    return joined.length ? joined : filterSfr(list, q.replace(/\s+/g, "."));
+  }
   if (!q) return list.map((p) => ({ p, registers: p.registers, open: false, openRegs: new Set() }));
   const parts = q.split(".");
   if (parts.length > 1 && parts[0]) {
@@ -223,10 +233,15 @@ export function filterSfr(list: SfrPeripheral[], query: string): FilterHit[] {
     const out: FilterHit[] = [];
     for (const p of list) {
       if (!p.name.toLowerCase().includes(pq)) continue;
-      const regs = p.registers.filter(
-        (r) => r.name.toLowerCase().includes(rq) && (!fq || r.fields.some((f) => f.name.toLowerCase().includes(fq))),
-      );
-      if (regs.length) out.push({ p, registers: regs, open: true, openRegs: new Set(fq ? regs.map((r) => r.name) : []) });
+      let regs = p.registers.filter((r) => r.name.toLowerCase().includes(rq));
+      // "GPIOA.ODR5": a field, named without its register.
+      const field = fq || (regs.length ? "" : rq);
+      if (!field) out.push({ p, registers: regs, open: true, openRegs: new Set() });
+      else {
+        const only = named(fq ? regs : p.registers, field);
+        regs = p.registers.filter((r) => r.fields.some((f) => only.has(`${r.name}.${f.name}`)));
+        if (regs.length) out.push({ p, registers: regs, open: true, openRegs: new Set(regs.map((r) => r.name)), only });
+      }
     }
     return out;
   }
@@ -245,7 +260,7 @@ export function filterSfr(list: SfrPeripheral[], query: string): FilterHit[] {
       }
       return false;
     });
-    if (regs.length) out.push({ p, registers: regs, open: true, openRegs });
+    if (regs.length) out.push({ p, registers: regs, open: true, openRegs, only: named(regs.filter((r) => openRegs.has(r.name)), q) });
   }
   return out;
 }

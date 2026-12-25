@@ -233,6 +233,7 @@ export function SfrView({ runner }: { runner: Runner }) {
                         live={live}
                         status={st}
                         open={openRegs.has(regKey(h.p, r))}
+                        only={h.openRegs.has(r.name) ? r.fields.filter((f) => h.only?.has(`${r.name}.${f.name}`)).map((f) => f.name).join(" ") : ""}
                         onToggle={() => toggle(setOpenRegs, regKey(h.p, r))}
                         pinned={pinned.includes(regKey(h.p, r))}
                         onPin={togglePin}
@@ -257,6 +258,8 @@ interface RowProps {
   live: Live;
   status: number | undefined;
   open: boolean;
+  /** The fields to list, by name (a search for them); "": all. */
+  only?: string;
   onToggle: () => void;
   pinned: boolean;
   onPin: (key: string) => void;
@@ -265,7 +268,7 @@ interface RowProps {
 
 /** A register's row, and its fields' rows when open. Redrawn only when its value or state changed. */
 const RegisterRows = memo(
-  function RegisterRows({ p, r, label, live, status, open, onToggle, pinned, onPin, write }: RowProps) {
+  function RegisterRows({ p, r, label, live, status, open, only, onToggle, pinned, onPin, write }: RowProps) {
     const key = regKey(p, r);
     const known = live.values.has(r.addr);
     const value = r.access === "w" ? 0 : (live.values.get(r.addr) ?? 0);
@@ -311,7 +314,7 @@ const RegisterRows = memo(
         </tr>
         {open &&
           r.fields
-            .slice()
+            .filter((f) => !only || only.split(" ").includes(f.name))
             .reverse()
             .map((f) => (
               <FieldRow key={f.name} p={p} r={r} f={f} regValue={value} known={known} modelled={modelled} write={write} />
@@ -324,6 +327,7 @@ const RegisterRows = memo(
     a.label === b.label &&
     a.status === b.status &&
     a.open === b.open &&
+    a.only === b.only &&
     a.pinned === b.pinned &&
     a.onPin === b.onPin &&
     a.write === b.write &&

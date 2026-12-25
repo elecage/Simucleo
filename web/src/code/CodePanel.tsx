@@ -11,12 +11,13 @@ import { localSymbols, makeTable, withLocal, type SymbolTable } from "./complete
 import { compiler, useCompiler, type BuildOutput } from "./compiler.ts";
 import { countText, type Diagnostic } from "./diagnostics.ts";
 import { lint, RULE_TITLE, type LintIssue } from "./lint.ts";
-import { CODE_ELF, isStale, MAIN_C, newFilePath, type CodeProject } from "./project.ts";
+import { CODE_ELF, exampleFiles, isStale, MAIN_C, newFilePath, type CodeProject } from "./project.ts";
 import { unpackIndex, type Sym, type SymbolIndex } from "./symbols.ts";
 import { readTar } from "./tar.ts";
 import { maybeGunzip } from "./toolchain.ts";
 import { useEditorOffline } from "./offline.ts";
 import { elfKey } from "../upload/attach.ts";
+import { helpAll, type Help } from "./errorHelp.ts";
 import type { SourceFile } from "./build.ts";
 import ConfigPanel from "../cube/ConfigPanel.tsx";
 import { emptyConfig, nucleoDefaults, type CubeConfig } from "../cube/config.ts";
@@ -110,7 +111,7 @@ export default function CodePanel({ runner, code, onCode, examples, codeSeq, aut
   const [table, setTable] = useState<SymbolTable | null>(null);
   const tableRef = useRef<SymbolTable | null>(null);
   const [macroBase, setMacroBase] = useState<Map<string, string>>(new Map());
-  const [result, setResult] = useState<(BuildOutput & { at: number }) | null>(null);
+  const [result, setResult] = useState<(BuildOutput & { at: number; files: SourceFile[] }) | null>(null);
   const [issues, setIssues] = useState<LintIssue[]>([]);
   const [why, setWhy] = useState<string | null>(null);
   const [big, setBig] = useState(false);
@@ -297,7 +298,7 @@ export default function CodePanel({ runner, code, onCode, examples, codeSeq, aut
     onCode({ ...c, files });
     setNotice(null);
     const r = await compiler.build(files, c.template);
-    setResult({ ...r, at: Date.now() });
+    setResult({ ...r, at: Date.now(), files });
     pushDiagnostics(r.diagnostics);
     if (r.ok && r.elf) {
       const key = elfKey(r.elf);
@@ -336,14 +337,13 @@ export default function CodePanel({ runner, code, onCode, examples, codeSeq, aut
   const startFrom = async (file: string, still?: () => boolean): Promise<boolean> => {
     const ex = editable.find((e) => e.file === file);
     if (!ex?.code) return false;
-    const r = await fetch(`./examples/src/${ex.code.main}`).catch(() => null);
-    if (!r?.ok) {
+    const files = await exampleFiles(ex.code);
+    if (!files) {
       setNotice(t("{file}을(를) 받지 못했습니다.", { file: ex.code.main }));
       return false;
     }
-    const text = await r.text();
     if (still && !still()) return true;
-    onCode({ template: "hal", base: ex.file, files: [{ path: MAIN_C, text }], active: MAIN_C }, true);
+    onCode({ template: "hal", base: ex.file, files, active: MAIN_C }, true);
     setLocalSeq((k) => k + 1);
     return true;
   };
@@ -476,9 +476,12 @@ export default function CodePanel({ runner, code, onCode, examples, codeSeq, aut
 
   // ------------------------------------------------ problems
   const problems = useMemo(() => {
-    const out: { key: string; file: string | null; line: number | null; severity: keyof typeof SEVERITY_LABEL; source: string; message: string; why?: string }[] = [];
+    const out: { key: string; file: string | null; line: number | null; severity: keyof typeof SEVERITY_LABEL; source: string; message: string; why?: string; help?: Help; of?: string }[] = [];
+    const textOf = (file: string | null) => result?.files.find((f) => f.path === file)?.text;
+    const helps = helpAll(result?.diagnostics ?? [], (f) => textOf(f) ?? "");
     for (const [i, d] of (result?.diagnostics ?? []).entries()) {
-      out.push({ key: `b${i}`, file: d.file, line: d.line, severity: d.severity, source: d.tool === "ld" ? t("링커") : t("컴파일러"), message: d.message + (d.flag ? ` [${d.flag}]` : "") });
+      // (Offered on the phone: `of` is the text the change is for.)
+      out.push({ help: helps[i], of: textOf(d.file), key: `b${i}`, file: d.file, line: d.line, severity: d.severity, source: d.tool === "ld" ? t("링커") : t("컴파일러"), message: d.message + (d.flag ? ` [${d.flag}]` : "") });
     }
     for (const i of issues) out.push({ key: `${i.file}:${i.line}:${i.rule}`, file: i.file, line: i.line, severity: i.severity, source: t("규칙: {rule}", { rule: RULE_TITLE[i.rule] }), message: i.message, why: i.why });
     return out;
@@ -542,7 +545,7 @@ export default function CodePanel({ runner, code, onCode, examples, codeSeq, aut
     const why = runner.firmwareExample && !editable.some((e) => e.file === runner.firmwareExample);
     return (
       <p className="hint" data-testid="code-panel">
-        {notice ?? (why ? t("이 예제는 소스 파일이 여럿이라 고칠 수 없습니다. 소스는 디버그 탭에서 볼 수 있습니다.") : t("불러오는 중…"))}
+        {notice ?? (why ? t("이 예제는 FreeRTOS나 따로 만든 링커 설정이 필요해 여기서 빌드할 수 없습니다. 소스는 디버그 탭에서 볼 수 있습니다.") : t("불러오는 중…"))}
       </p>
     );
   }
@@ -591,7 +594,7 @@ export default function CodePanel({ runner, code, onCode, examples, codeSeq, aut
         </p>
         {runner.firmwareExample && examples.some((e) => e.file === runner.firmwareExample && !e.code) && (
           <p className="hint" data-testid="not-editable">
-            {t("지금 불러온 예제({name})는 파일이 여럿이라 여기서 고칠 수 없습니다. 소스는 디버그 탭에서 볼 수 있습니다.", { name: exampleText(examples.find((e) => e.file === runner.firmwareExample)!).title })}
+            {t("지금 불러온 예제({name})는 FreeRTOS나 따로 만든 링커 설정이 필요해 여기서 빌드할 수 없습니다. 소스는 디버그 탭에서 볼 수 있습니다.", { name: exampleText(examples.find((e) => e.file === runner.firmwareExample)!).title })}
           </p>
         )}
         <label>

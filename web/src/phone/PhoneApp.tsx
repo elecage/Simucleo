@@ -9,13 +9,15 @@ import { defaultProject, pinKey, toCircuit, type PinRef, type PlacedPart, type P
 import { projectNets } from "../editor/nets";
 import { fromBase64, idbGet, idbSet, parse, toBase64, type FirmwareRef, type Loaded } from "../editor/project";
 import { useCircuitHistory } from "../editor/history";
-import { CODE_ELF, lessonStarter, type CodeProject } from "../code/project";
+import { CODE_ELF, isStale, lessonStarter, type CodeProject } from "../code/project";
 import { useCodeSources } from "../code/sources";
 import { t } from "../i18n";
 import { LangSelect } from "../i18n/LangSelect";
 import { LESSONS, type LessonEntry } from "../lessons";
 import { CircuitMenu } from "./CircuitMenu";
+import { Challenges } from "./Challenges";
 import { ConfirmButton } from "./ConfirmButton";
+import { HistoryBox } from "./HistoryBox";
 import { LessonPanel } from "../lessons/LessonPanel";
 import { MINE_KEY, normalizeLesson, removeLesson, upsertLesson } from "../lessons/mine";
 import { lessonFingerprint, PROGRESS_KEY, type Progress, type ResultsFile } from "../lessons/progress";
@@ -43,6 +45,8 @@ import { formatRatio } from "../sim/perf";
 import { usePerf } from "../sim/perfStore";
 import { useRunner, type Runner } from "../sim/useRunner";
 import { wiredPinsOf } from "../cube/wiredPins";
+import type { WiredPins } from "../cube/wiring";
+import { elfKey } from "../upload/attach";
 import { LessonList } from "./LessonList";
 import { BOARD_PINS, lessonAsks, pinName } from "./lessons";
 import { MineList } from "./MineList";
@@ -51,11 +55,13 @@ import { Back, unguard } from "./back";
 import { NewProject } from "./NewProject";
 import { enlargeable, operable, touchHints } from "./operable";
 import { Settings } from "./Settings";
+import { devicesOf, type Device } from "./snippets";
+import { pinCheck } from "./pinCheck";
 import { switchView } from "./view";
 import { useWiring, WiringPanel } from "./WiringPanel";
 import { WirePicker } from "./WirePicker";
 import { withPicks, without, type Ask, type Picks } from "./wires";
-import { dropWork, listMine, loadWork, MY, newId, saveWork, type Work } from "./work";
+import { addState, changedElsewhere, dropStates, dropWork, listMine, loadWork, mark, MY, newId, saveWork, toWork, type Known, type State, type Work } from "./work";
 
 const CodePanel = lazy(() => import("../code/CodePanel"));
 const Waveform = lazy(() => import("../run/kept").then((m) => ({ default: m.KeptWaveform })));
@@ -121,6 +127,12 @@ interface Opened {
   guest: boolean;
   /** Opened with kept work. */
   restored: boolean;
+  /** The kept work as this tab knows it. */
+  known: Known;
+  /** Another tab has kept something else: this one keeps nothing until it is decided. */
+  behind: boolean;
+  /** The goals reached ("도전"). */
+  done: string[];
 }
 
 interface OpenOptions {
@@ -134,6 +146,8 @@ interface OpenOptions {
   saveAs?: string;
   guest?: boolean;
   restored?: boolean;
+  /** What was kept when it was opened, used or not. */
+  work?: Work;
 }
 
 export function PhoneApp() {
@@ -154,29 +168,52 @@ export function PhoneApp() {
   const latest = useRef({ opened, firmware: runner.firmware, bytes: runner.firmwareBytes });
   latest.current = { opened, firmware: runner.firmware, bytes: runner.firmwareBytes };
   const keep = useCallback(() => {
+    const o = latest.current.opened;
+    const work = o?.edited && !o.behind && workNow();
+    if (!work) return;
+    void saveWork(o.saveAs!, work, o.known).then((mine) => {
+      if (!mine) setOpened((x) => (x?.id === o.id ? { ...x, behind: true } : x));
+      else if (o.saveAs!.startsWith(MY)) setListSeq((n) => n + 1);
+    });
+    // Each build that works is one to go back to.
+    const { built } = o.project.code ?? {};
+    if (built && work.elf && built.key !== lastState.current && elfKey(work.elf) === built.key && !isStale(o.project.code!)) {
+      lastState.current = built.key;
+      void addState(o.saveAs!, work);
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const lastState = useRef<string | null>(null);
+  /** What there is to keep of what is open. */
+  const workNow = () => {
     const { opened: o, firmware, bytes } = latest.current;
-    if (!o?.saveAs || !o.edited) return;
-    void saveWork(o.saveAs, o.project, {
+    if (!o?.saveAs) return null;
+    return toWork(o.project, {
       ...(o.saveAs.startsWith(MY) ? { name: o.title, at: Date.now() } : {}),
       ...(o.firmware ? { firmware: o.firmware } : {}),
       picks: o.picks,
       ...(o.free ? { free: true } : {}),
       ...(firmware === CODE_ELF && bytes && o.project.code?.built ? { elf: bytes } : {}),
       ...(o.lesson ? { def: lessonFingerprint(o.lesson) } : {}),
-    }).then(() => o.saveAs!.startsWith(MY) && setListSeq((n) => n + 1));
-  }, []);
+      ...(o.done.length ? { done: o.done } : {}),
+    });
+  };
   useEffect(() => {
     const timer = setTimeout(keep, 200);
     return () => clearTimeout(timer);
   }, [opened, runner.firmwareBytes, keep]);
   useEffect(() => {
-    const hide = () => document.hidden && keep();
+    const hide = () => {
+      if (document.hidden) return keep();
+      // Looked at again: what another tab did meanwhile is told before anything is changed here.
+      const o = latest.current.opened;
+      if (o?.saveAs) void changedElsewhere(o.saveAs, o.known).then((yes) => yes && setOpened((x) => (x?.id === o.id ? { ...x, behind: true } : x)));
+    };
     document.addEventListener("visibilitychange", hide);
     return () => document.removeEventListener("visibilitychange", hide);
   }, [keep]);
 
   const open = useCallback(
-    async (l: Loaded, title: string, { ex, lesson, asks = [], picks = {}, free = false, elf, saveAs, guest = false, restored = false }: OpenOptions = {}) => {
+    async (l: Loaded, title: string, { ex, lesson, asks = [], picks = {}, free = false, elf, saveAs, guest = false, restored = false, work }: OpenOptions = {}) => {
       const mine = ++gen.current;
       keep();
       // The last program goes out now: it must not run on this circuit while its own is on the way.
@@ -204,7 +241,11 @@ export function PhoneApp() {
         edited: false,
         guest,
         restored,
+        known: { mark: mark(work) },
+        behind: false,
+        done: work?.done ?? [],
       });
+      lastState.current = null;
       if (elf) {
         runWhenLoaded.current = true;
         load(CODE_ELF, elf.slice().buffer as ArrayBuffer);
@@ -239,7 +280,7 @@ export function PhoneApp() {
       if (mine !== gen.current) return;
       if (work) {
         const l = parse(work.project);
-        return void open({ ...l, firmware }, title, { ex, saveAs, elf: l.project.code?.built ? work.elf : undefined, restored: true });
+        return void open({ ...l, firmware }, title, { ex, saveAs, elf: l.project.code?.built ? work.elf : undefined, restored: true, work });
       }
       if (!ex.project) return void open({ project: defaultProject(), firmware, notes: [] }, title, { ex, saveAs });
       try {
@@ -259,11 +300,11 @@ export function PhoneApp() {
 
   // ------------------------------------------------ the user's own circuits and lessons
   const openMine = useCallback(
-    async (id: string, given?: Loaded & Start) => {
+    async (id: string, given?: Loaded & Start, kept?: Work) => {
       const mine = ++gen.current;
       keep();
       const saveAs = MY + id;
-      const work = given ? undefined : await loadWork(saveAs);
+      const work = given ? kept : await loadWork(saveAs);
       if (mine !== gen.current) return;
       if (!given && !work) {
         void clearHash();
@@ -273,14 +314,15 @@ export function PhoneApp() {
       }
       const l = given ?? { ...parse(work!.project), firmware: work!.firmware, name: work!.name };
       const elf = l.project.code?.built ? (given?.elf ?? work?.elf) : undefined;
-      void open(l, l.name || t("(이름 없음)"), { saveAs, elf });
+      void open(l, l.name || t("(이름 없음)"), { saveAs, elf, work });
     },
     [open, keep],
   );
   /** A new circuit of the user's own, opened under its own address. */
   const addMine = async (l: Loaded & Start) => {
     const id = newId();
-    await saveWork(MY + id, l.project, { picks: {}, name: l.name, at: Date.now(), elf: l.elf, firmware: l.firmware });
+    const work = toWork(l.project, { picks: {}, name: l.name, at: Date.now(), elf: l.elf, firmware: l.firmware });
+    await saveWork(MY + id, work, {});
     setListSeq((n) => n + 1);
     showList("mine");
     // (Not through the address: where nothing can be kept, there would be nothing to open.)
@@ -290,7 +332,7 @@ export function PhoneApp() {
       cameFromList.current = true;
       history.pushState(null, "", `#my=${id}`);
     }
-    void openMine(id, l);
+    void openMine(id, l, work);
   };
   const [myLessons, setMyLessons] = useState<LessonEntry[] | null>(null);
   const loadMyLessons = async () => {
@@ -375,11 +417,11 @@ export function PhoneApp() {
           return void open(
             { ...l, project: { ...l.project, parts, code: code ?? l.project.code }, firmware: received.firmware ?? (code ? undefined : l.firmware) },
             lesson.title,
-            { lesson, asks, picks: linked, saveAs: guest ? undefined : saveAs, guest },
+            { lesson, asks, picks: linked, saveAs: guest ? undefined : saveAs, guest, work },
           );
         }
         const ex = fw && fw !== "upload" ? examples.find((e) => e.file === fw.example) : undefined;
-        const opts = { ex: ex && { ...ex, ko: undefined, en: undefined }, lesson, asks, saveAs };
+        const opts = { ex: ex && { ...ex, ko: undefined, en: undefined }, lesson, asks, saveAs, work };
         // Kept for the lesson as it was then: a changed one starts afresh.
         if (work && work.def === lessonFingerprint(lesson)) {
           const w = parse(work.project);
@@ -397,11 +439,31 @@ export function PhoneApp() {
   const again = async () => {
     const o = opened;
     if (!o?.saveAs) return;
-    // Nothing of the open one is kept any more.
-    latest.current = { ...latest.current, opened: null };
-    setOpened((x) => (x?.id === o.id ? { ...x, edited: false } : x));
+    leave();
     await dropWork(o.saveAs);
-    if (o.lesson) await openLesson(o.lesson);
+    await reopen(o);
+  };
+  /** Nothing of the open one is kept any more. */
+  const leave = () => {
+    const o = latest.current.opened;
+    latest.current = { ...latest.current, opened: null };
+    setOpened((x) => (x && x.id === o?.id ? { ...x, edited: false } : x));
+  };
+  /** To an earlier state; the one that is left is among them from now on. */
+  const goBackTo = async (s: State) => {
+    const o = opened;
+    const now = workNow();
+    if (!o?.saveAs || !now) return;
+    leave();
+    await addState(o.saveAs, now, true);
+    // (The name is the circuit's, not the state's.)
+    await saveWork(o.saveAs, { ...s.work, name: now.name, at: now.at, done: now.done }, o.known);
+    await reopen(o);
+  };
+  /** What is kept of it, afresh. */
+  const reopen = async (o: Opened) => {
+    if (o.saveAs!.startsWith(MY)) await openMine(o.saveAs!.slice(MY.length));
+    else if (o.lesson) await openLesson(o.lesson);
     else {
       const ex = examples.find((e) => `ex:${e.name}` === o.saveAs);
       if (ex) await openExample(ex);
@@ -536,6 +598,7 @@ export function PhoneApp() {
                 }}
                 onRemoveLesson={(id) => {
                   void dropWork(`lesson:${id}`);
+                  void dropStates(`lesson:${id}`);
                   void changeMyLessons((all) => removeLesson(all, id));
                 }}
               />
@@ -575,11 +638,24 @@ export function PhoneApp() {
             if (opened.lesson) location.hash = `lesson=${opened.lesson.id}`;
           }}
           onBack={back}
+          onState={(s) => void goBackTo(s)}
+          onReload={async () => {
+            leave();
+            await reopen(opened);
+          }}
+          onKeepThis={async () => {
+            // Over what the other tab kept, which stays among the earlier states.
+            const other = await loadWork(opened.saveAs!);
+            if (other) await addState(opened.saveAs!, other, true);
+            setOpened((o) => (o?.id === opened.id ? { ...o, known: { mark: mark(other) }, behind: false, edited: true } : o));
+          }}
+          onDone={(id) => setOpened((o) => (o?.id === opened.id && !o.done.includes(id) ? { ...o, done: [...o.done, id], edited: true } : o))}
           onRename={(title) => setOpened((o) => (o?.id === opened.id ? { ...o, title, edited: true } : o))}
           onCopy={(l) => void addMine(l)}
           onDelete={() => {
             const id = opened.saveAs!;
             latest.current = { ...latest.current, opened: null };
+            void dropStates(id);
             void dropWork(id).then(() => setListSeq((n) => n + 1));
             setOpened(null);
             back();
@@ -669,7 +745,7 @@ const clearHash = async () => {
   history.replaceState(null, "", location.pathname + location.search);
 };
 const LIST_KEY = "phone.list";
-type Tab = "lesson" | "wires" | "edit" | "operate" | "console" | "code" | "wave" | "debug" | "inside" | `bt:${string}`;
+type Tab = "goals" | "lesson" | "wires" | "edit" | "operate" | "console" | "code" | "wave" | "debug" | "inside" | `bt:${string}`;
 
 interface BenchProps {
   runner: Runner;
@@ -688,6 +764,13 @@ interface BenchProps {
   /** From a received circuit of a lesson to the student's own. */
   onOwn: () => void;
   onBack: () => void;
+  /** Back to an earlier state. */
+  onState: (s: State) => void;
+  /** Another tab kept something else: open that, or keep this one. */
+  onReload: () => Promise<void>;
+  onKeepThis: () => Promise<void>;
+  /** A goal is reached. */
+  onDone: (id: string) => void;
   onRename: (title: string) => void;
   /** Keep the circuit as it is now as the user's own. */
   onCopy: (l: Loaded & Start) => void;
@@ -696,7 +779,7 @@ interface BenchProps {
 }
 
 /** An open circuit: the whole of it on top, what to operate below (beside it when held sideways). */
-function Bench({ runner, opened, project, examples, error, setProject, setPicks, onFree, onAgain, onOwn, onBack, onRename, onCopy, onDelete, onElf }: BenchProps) {
+function Bench({ runner, opened, project, examples, error, setProject, setPicks, onFree, onAgain, onOwn, onBack, onState, onReload, onKeepThis, onDone, onRename, onCopy, onDelete, onElf }: BenchProps) {
   const { tryIt, lesson, asks, picks } = opened;
   const own = !!opened.saveAs?.startsWith(MY);
   const [tab, setTab] = useState<Tab>(lesson ? "lesson" : own && project.parts.length <= 2 && !project.wires.length && !project.code && opened.unbuilt ? "edit" : opened.unbuilt && opened.code ? "code" : "operate");
@@ -706,6 +789,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
   const [wire, setWire] = useState<string | null>(() => asks.find((a) => !picks[a.wire.id])?.wire.id ?? null);
   const [said, setSaid] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [past, setPast] = useState(false);
   /** The circuit is shown as its schematic (but wired on the breadboard). */
   const [drawn, setDrawn] = useState(false);
   const schematicOn = drawn && !["wires", "wave", "inside"].includes(tab);
@@ -745,7 +829,10 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
   const scopeStart = useMemo(() => project.scope ?? wiredScope(scopePhone.wired), [seen.has("wave")]); // eslint-disable-line react-hooks/exhaustive-deps
   const scopeParts = useMemo(() => project.parts.map(({ id, kind }) => ({ id, kind })), [project.parts.map((p) => p.id).join()]); // eslint-disable-line react-hooks/exhaustive-deps
   // The lesson's checks, the schematic and the configuration tool look at the nets (only for them: it is work for every turn of a knob).
-  const wantsNets = !!lesson || schematicOn || seen.has("code");
+  // A wire moved in the wiring tab: the code may still name the old pin.
+  const mainText = tab === "edit" && project.code?.files.length === 1 ? project.code.files[0].text : "";
+  const moved = /"kit\.h"/.test(mainText);
+  const wantsNets = !!lesson || schematicOn || seen.has("code") || seen.has("goals") || moved;
   const netlist = useMemo(
     () => ({ nets: wantsNets ? projectNets({ parts: project.parts, wires: project.wires }).map((pins) => ({ pins })) : [] }),
     [wantsNets, project.parts, project.wires],
@@ -759,7 +846,9 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
   }, [schematicOn, project, netlist]);
   const terminal = useCallback((r: PinRef) => schematic?.symbols.find((s) => s.part === r.part)?.pins.find((p) => p.ids.includes(r.pin))?.ids ?? [r.pin], [schematic]);
   const wiring = useWiring(project, editProject, schematicOn ? terminal : undefined);
-  const wiredPins = useMemo(() => (seen.has("code") ? wiredPinsOf(project.parts, netlist.nets) : undefined), [seen, project.parts, netlist]);
+  const wiredPins = useMemo(() => (seen.has("code") || seen.has("goals") || moved ? wiredPinsOf(project.parts, netlist.nets) : undefined), [seen, moved, project.parts, netlist]);
+  const devices = useDevices(wiredPins);
+  const apart = useMemo(() => (mainText && devices.length ? pinCheck(mainText, devices).find((i) => i.fix) : undefined), [mainText, devices]);
   const onSetProp = (kind: string, prop: string, value: number | string) =>
     setProject((p) => {
       const id = p.parts.find((q) => q.kind === kind)?.id;
@@ -832,6 +921,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
     ["console", t("콘솔")],
     ...phones.map((id): [Tab, string] => [`bt:${id}`, phones.length > 1 ? t("블루투스 {id}", { id }) : t("블루투스")]),
     ...(opened.code ? [["code", t("코드")] as [Tab, string]] : []),
+    ...(own ? [["goals", t("도전")] as [Tab, string]] : []),
     ...(lesson ? [] : [["edit", t("배선")] as [Tab, string]]),
     ["wave", t("파형")],
     ["debug", t("디버그")],
@@ -964,6 +1054,13 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
             <button className="icon" onClick={() => setSaid(true)} aria-label={t("닫기")}>×</button>
           </p>
         )}
+        {opened.behind && (
+          <p className="bench-restored behind" data-testid="behind" role="alert">
+            <span>{t("다른 탭에서 이 회로를 고쳤습니다. 여기서 고친 것은 저장하지 않고 있습니다.")}</span>
+            <button onClick={() => void onReload()}>{t("그 내용 열기")}</button>
+            <button onClick={() => void onKeepThis()}>{t("이 화면 것으로")}</button>
+          </p>
+        )}
         {opened.guest && !folded && (
           <p className="bench-restored" data-testid="guest">
             {t("받은 회로입니다. 고치거나 채점해도 내 기록에 남지 않습니다.")} <button onClick={onOwn}>{t("내 실습 열기")}</button>
@@ -1028,6 +1125,20 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
             </Suspense>
           </div>
         )}
+        {seen.has("goals") && (
+          <div className="bench-code" hidden={folded || tab !== "goals"}>
+            <Challenges
+              runner={runner}
+              project={project}
+              devices={devices}
+              done={opened.done}
+              onDone={onDone}
+              onProps={(id, props) => setProject((p) => ({ ...p, parts: p.parts.map((q) => (q.id === id ? { ...q, props: { ...q.props, ...props } } : q)) }))}
+              onCode={() => show("code")}
+              onWiring={() => show("edit")}
+            />
+          </div>
+        )}
         {seen.has("code") && (
           <div className="bench-code" hidden={folded || tab !== "code"}>
             <Suspense fallback={<p className="hint">{t("불러오는 중…")}</p>}>
@@ -1035,8 +1146,13 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
             </Suspense>
           </div>
         )}
-        {!folded && !["lesson", "code", "wave", "debug", "inside"].includes(tab) && (
+        {!folded && !["lesson", "code", "goals", "wave", "debug", "inside"].includes(tab) && (
           <div className="bench-body">
+            {tab === "edit" && apart && (
+              <p className="pins-apart" data-testid="pins-apart">
+                📌 {apart.say} <button onClick={() => show("code")}>{t("코드에서 고치기")}</button>
+              </p>
+            )}
             {tab === "edit" && <WiringPanel wiring={wiring} project={project} setProject={editProject} onSetting={setPartProp} history={history} drawn={schematicOn} auto={!lesson} />}
             {tab === "wires" && lesson && (
               <WirePicker
@@ -1100,6 +1216,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
           own={own ? { onRename, onDelete } : undefined}
           onShare={() => setSharing({ lesson: lesson && bundled(lesson.id) ? { id: lesson.id, title: lesson.title } : null })}
           onSave={saveFile}
+          onHistory={opened.saveAs && opened.code ? () => setPast(true) : undefined}
           onCopy={own ? undefined : () => {
             const built = project.code?.built && firmware === CODE_ELF && firmwareBytes;
             onCopy({
@@ -1112,6 +1229,17 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
           }}
           onElf={own || opened.wantsElf ? onElf : undefined}
           onClose={() => setMenu(false)}
+        />
+      )}
+      {past && (
+        <HistoryBox
+          id={opened.saveAs!}
+          project={opened.project}
+          onPick={(s) => {
+            setPast(false);
+            onState(s);
+          }}
+          onClose={() => setPast(false)}
         />
       )}
       {sharing && <Back to={() => setSharing(null)} />}
@@ -1129,6 +1257,13 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
       )}
     </div>
   );
+}
+
+/** The parts that are wired; the same ones as long as they are (a turn of a knob makes the pins anew). */
+function useDevices(wired: WiredPins | undefined): Device[] {
+  const now = wired ? devicesOf(wired) : [];
+  const key = JSON.stringify(now);
+  return useMemo(() => now, [key]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 /**

@@ -76,6 +76,26 @@ export async function idbSet(key: string, value: unknown): Promise<void> {
   }
 }
 
+/** Read and write as one step: `f` gets what is there, and nothing is written if it returns undefined. */
+export async function idbUpdate<T>(key: string, f: (old: T | undefined) => T | undefined): Promise<void> {
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE, "readwrite");
+      const store = tx.objectStore(STORE);
+      const req = store.get(key);
+      req.onsuccess = () => {
+        const next = f(req.result as T | undefined);
+        if (next !== undefined) store.put(next, key);
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // As above.
+  }
+}
+
 export async function idbDelete(key: string): Promise<void> {
   try {
     const db = await openDb();

@@ -108,18 +108,23 @@ const strict = args.includes("--strict");
 
 /**
  * M33: an example the code editor can start from — a HAL project of the
- * shared template (hal-common, no sources of its own but main.c and the
- * font, which the prebuilt library has) built with its default settings.
- * Its main.c becomes the editable copy.
+ * shared template (hal-common; what it takes from elsewhere, the font and
+ * FatFs, is in the prebuilt library) built with its default settings.
+ * Its own files become the editable copy.
  */
 function editable(project, file) {
   const mk = join(root, project, "Makefile");
   if (file !== `${project}.elf` || !existsSync(mk)) return null;
   const text = readFileSync(mk, "utf8");
   if (!/^include \.\.\/hal-common\/hal\.mk$/m.test(text)) return null;
+  if (/^LDSCRIPT\b/m.test(text)) return null; // linked its own way
   const srcs = /^SRCS\s*:=\s*(.*)$/m.exec(text)?.[1].trim().split(/\s+/) ?? [];
-  if (!srcs.every((s) => s === "main.c" || s === "../hal-common/Src/font5x7.c")) return null;
-  return { template: "hal", main: `${project}/main.c` };
+  const own = srcs.filter((s) => /^\w+\.c$/.test(s));
+  const prebuilt = ["../hal-common/Src/font5x7.c", "$(FATFS)/ff.c"];
+  if (!own.includes("main.c") || !srcs.every((s) => own.includes(s) || prebuilt.includes(s))) return null;
+  // (ffconf.h is FatFs's, which is built already.)
+  const more = [...own.filter((s) => s !== "main.c"), ...readdirSync(join(root, project)).filter((f) => f.endsWith(".h") && f !== "ffconf.h")];
+  return { template: "hal", main: `${project}/main.c`, ...(more.length ? { more: more.map((f) => `${project}/${f}`) } : {}) };
 }
 
 /** Try-its (by index) that need what only the PC screen has: editing code of several files. */

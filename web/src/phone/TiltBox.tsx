@@ -81,12 +81,12 @@ export function useTilt(onMove: (part: string, props: Record<string, number>) =>
   return { on, note, start, stop: () => setOn(null), setLevel: () => follower.current?.setLevel() };
 }
 
-export function TiltBox({ part, tilt }: { part: string; tilt: Tilting }) {
+export function TiltBox({ part, tilt, off }: { part: string; tilt: Tilting; off: boolean }) {
   const on = tilt.on === part;
   return (
     <div className="tilt" data-testid="tilt">
       <div className="tilt-row">
-        <button className={on ? "on" : ""} aria-pressed={on} onClick={() => (on ? tilt.stop() : void tilt.start(part))}>
+        <button className={on ? "on" : ""} aria-pressed={on} disabled={off} onClick={() => (on ? tilt.stop() : void tilt.start(part))}>
           {on ? t("■ 폰 기울이기 멈추기") : t("📱 폰을 기울여 움직이기")}
         </button>
         {on && <button onClick={() => tilt.setLevel()}>{t("지금 자세를 수평으로")}</button>}

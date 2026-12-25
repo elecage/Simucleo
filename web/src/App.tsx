@@ -35,7 +35,7 @@ import { ACTIVE_KEY, BACKUP_KEY, begin, lessonFingerprint, PROGRESS_KEY, startsO
 import type { LoadedResult } from "./lessons/teacher";
 import type { Lesson } from "./lessons/types";
 import type { WiringContext } from "./lessons/wiring";
-import { LESSONS } from "./lessons/index";
+import { inWordsHere, LESSONS } from "./lessons/index";
 import type { ResultsFile } from "./lessons/progress";
 import { ShareDialog, type ShareFirmware } from "./share/ShareDialog";
 import { useSourceUpload } from "./upload/useSourceUpload";
@@ -251,7 +251,7 @@ export function App() {
     void idbSet(DRAFT_KEY, l);
   };
   const openEditor = (l: Lesson | null) => {
-    if (l) changeDraft(normalizeLesson(structuredClone(l)) ?? blankLesson(myLessons.map((m) => m.id)));
+    if (l) changeDraft(normalizeLesson(structuredClone(inWordsHere(l))) ?? blankLesson(myLessons.map((m) => m.id)));
     else if (!draft) changeDraft(blankLesson(myLessons.map((m) => m.id)));
     setEditorOpen(true);
   };

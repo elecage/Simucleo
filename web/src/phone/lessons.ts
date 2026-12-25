@@ -23,6 +23,8 @@ export const BOARD_PINS: PinChoice[] = (() => {
 })();
 
 const HEADER = new Map(BOARD_PINS.filter((p) => /^[AD]\d+$/.test(p.id)).map((p) => [p.signal, p.id]));
+/** A part as it tells circuits apart: the board and the breadboard are in all of them. */
+export const taskPart = (kind: string) => (PART_BY_KIND[kind] && PART_BY_KIND[kind].category !== "board" && !kind.startsWith("breadboard") ? PART_BY_KIND[kind].name : undefined);
 export const nameOf = (kind: string) => PART_BY_KIND[kind]?.name ?? kind;
 
 /** A chosen signal as the board prints it: `D7`, `GND`, `PB13`. */

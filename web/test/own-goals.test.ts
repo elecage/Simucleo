@@ -42,6 +42,15 @@ const sw = lamp.parts.find((p) => p.kind === "tact-switch")!.id;
 const lit = (brightness: number) => ({ parts: [{ id: led, brightness: [brightness] }] });
 const every = (ms: number) => (at: number) => lit(at % ms < ms / 2 ? 0.8 : 0);
 
+test("a wrong pace is said as it is, whenever the run begins", () => {
+  for (const [ms, said] of [[1000, "1"], [300, "0.3"], [750, "0.75"]] as const) {
+    for (let from = 0; from < ms; from += 7) {
+      const hint = tried(lamp, { type: "blink", kind: "led-5mm", ms: 500 }, (at) => every(ms)(at + from))!;
+      assert.ok(hint.startsWith(`LED가 ${said}초마다 한 번`), `${from}: ${hint}`);
+    }
+  }
+});
+
 test("once a second, and nothing else", () => {
   const goal: BehaviourCheck = { type: "blink", kind: "led-5mm", ms: 1000 };
   assert.equal(tried(lamp, goal, every(1000)), null);

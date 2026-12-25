@@ -1,6 +1,7 @@
 // "수업 묶음": lessons and tasks in an order, sent as one link or one file.
 // What comes in is read like the lessons and tasks it holds: anyone can have
 // made it. Pure; test/course.test.ts.
+import { t } from "../i18n/index.ts";
 import { parseWith, type CatalogEntry, type ProjectFile } from "../editor/projectFormat.ts";
 import { forShare } from "../code/project.ts";
 import { normalizeLesson, placeLesson } from "../lessons/mine.ts";
@@ -86,6 +87,26 @@ export function settleCourse(c: Course, mine: Lesson[], taken: (id: string) => b
 }
 
 export const itemTitle = (x: CourseItem, titleOf: (id: string) => string | undefined) => ("task" in x ? x.task.title : "made" in x ? x.made.title : (titleOf(x.lesson) ?? x.lesson));
+
+/**
+ * What tells tasks of one name apart, for each item (null: its name does):
+ * the first thing that differs of what is said to the students, the goals
+ * and the parts; else which one of them it is.
+ */
+export function tellApart(items: CourseItem[], partName: (kind: string) => string | undefined): (string | null)[] {
+  const says = [
+    (x: CourseItem) => ("task" in x ? x.task.note.trim().split("\n")[0].slice(0, 40) : ""),
+    (x: CourseItem) => ("task" in x ? x.task.goals.map((g) => g.title).join(", ").slice(0, 60) : ""),
+    (x: CourseItem) => ("task" in x ? [...new Set(x.project.parts.flatMap((p) => partName(p.kind) ?? []))].join(", ").slice(0, 60) : ""),
+  ];
+  return items.map((x) => {
+    if (!("task" in x)) return null;
+    const same = items.filter((y) => "task" in y && y.task.title === x.task.title);
+    if (same.length < 2) return null;
+    const say = says.find((f) => new Set(same.map(f)).size === same.length && same.every(f));
+    return say ? say(x) : t("{n}번째", { n: same.indexOf(x) + 1 });
+  });
+}
 
 /** A task that was started, as far as a table of contents asks. */
 export interface Started {

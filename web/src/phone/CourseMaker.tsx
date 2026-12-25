@@ -1,9 +1,10 @@
 // "수업 묶음 만들기" (선생님): lessons and tasks put in an order. Kept as it is
 // typed, like a lesson.
 import { useEffect, useState } from "react";
+import { taskPart } from "./lessons";
 import { lang, t } from "../i18n";
 import type { Lesson } from "../lessons/types";
-import { itemTitle, MAX_ITEMS, type Course, type CourseItem } from "../share/course";
+import { itemTitle, tellApart, MAX_ITEMS, type Course, type CourseItem } from "../share/course";
 import { Back } from "./back";
 import { loadSent, newerOf, type SentTask } from "./sentTasks";
 
@@ -16,6 +17,9 @@ interface Props {
   onSend: (c: Course) => void;
   onClose: () => void;
 }
+
+/** Tells tasks of one name apart. */
+const sentAt = (at: number) => t("{time}에 보냄", { time: new Date(at).toLocaleString(lang() === "ko" ? "ko-KR" : "en-US", { dateStyle: "short", timeStyle: "short" }) });
 
 export function CourseMaker({ course, bundled, mine, onChange, onSend, onClose }: Props) {
   const [c, setC] = useState(course);
@@ -45,6 +49,7 @@ export function CourseMaker({ course, bundled, mine, onChange, onSend, onClose }
   };
   const tracks = [...new Set(bundled.map((l) => l.track ?? t("기타")))];
   const wrong = !c.title.trim() ? t("묶음 이름을 쓰세요.") : !c.items.length ? t("레슨이나 과제를 하나 이상 넣으세요.") : null;
+  const apart = tellApart(c.items, taskPart);
   return (
     <div className="overlay new-project task-maker course-maker" role="dialog" aria-label={t("수업 묶음 만들기")}>
       <Back to={onClose} />
@@ -60,9 +65,11 @@ export function CourseMaker({ course, bundled, mine, onChange, onSend, onClose }
           <b>{t("하는 순서")}</b>
           {!c.items.length && <p className="touch-hint">{t("아래에서 골라 넣으세요.")}</p>}
           <ol className="course-items" data-testid="course-items">
-            {c.items.map((x, i) => (
+            {c.items.map((x, i) => {
+              const when = "task" in x && c.items.some((y, j) => j !== i && "task" in y && y.task.title === x.task.title) && sent.find((s) => s.task.id === x.task.id)?.at;
+              return (
               <li key={i} className="own-goal">
-                <b>{i + 1}. {itemTitle(x, titleOf)}</b> <small>{"task" in x ? t("과제") : t("레슨")}</small>
+                <b>{i + 1}. {itemTitle(x, titleOf)}</b> <small>{"task" in x ? t("과제") : t("레슨")}{when && ` · ${sentAt(when)}`}</small>{apart[i] && <small> {apart[i]}</small>}
                 <span className="own-do">
                   <button disabled={i === 0} onClick={() => move(i, -1)} aria-label={t("{title|을/를} 위로", { title: itemTitle(x, titleOf) })}>↑</button>
                   <button disabled={i === c.items.length - 1} onClick={() => move(i, 1)} aria-label={t("{title|을/를} 아래로", { title: itemTitle(x, titleOf) })}>↓</button>
@@ -75,14 +82,15 @@ export function CourseMaker({ course, bundled, mine, onChange, onSend, onClose }
                   </span>
                 )}
               </li>
-            ))}
+              );
+            })}
           </ol>
           <fieldset disabled={full} className="course-add">
             <legend>{t("넣을 것")}</legend>
             <b>{t("보낸 과제")}</b>
             {!sent.length && <p className="touch-hint">{t("‘과제로 내기’에서 링크를 한 번 만든 과제가 여기에 나옵니다.")}</p>}
             {sent.length > 0 && !tasks.length && <p className="touch-hint">{t("모두 넣었습니다.")}</p>}
-            {tasks.map((s) => <button key={s.task.id} onClick={() => add({ task: s.task, project: JSON.parse(s.project) })}>＋ {s.task.title}{sent.some((x) => x !== s && x.task.title === s.task.title) && <small> {new Date(s.at).toLocaleString(lang() === "ko" ? "ko-KR" : "en-US", { dateStyle: "short", timeStyle: "short" })}</small>}</button>)}
+            {tasks.map((s) => <button key={s.task.id} onClick={() => add({ task: s.task, project: JSON.parse(s.project) })}>＋ {s.task.title}{sent.some((x) => x !== s && x.task.title === s.task.title) && <small> {[sentAt(s.at), s.task.note.trim().split("\n")[0].slice(0, 40)].filter(Boolean).join(" · ")}</small>}</button>)}
             <b>{t("내 레슨")}</b>
             {!mine.length && <p className="touch-hint">{t("‘내 것’에서 만든 레슨이 여기에 나옵니다.")}</p>}
             {mine.length > 0 && !own.length && <p className="touch-hint">{t("모두 넣었습니다.")}</p>}

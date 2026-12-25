@@ -13,7 +13,7 @@ import type { Netlist } from "../sim/simulator";
 import type { Runner } from "../sim/useRunner";
 import { behaviourLabel, evaluateBehaviour, gradeMs, lessonPlan, probedPins, Recording } from "./behaviour";
 import { involved, type Involved } from "./fromWiring";
-import { LESSONS, type LessonEntry } from "./index";
+import { inWordsHere, LESSONS, type LessonEntry } from "./index";
 import { seal } from "./integrity";
 import { Markdown } from "./Markdown";
 import { placeLesson, PREVIEW_ID } from "./mine";
@@ -56,6 +56,8 @@ interface Props {
   onStart(lesson: Lesson): Promise<boolean>;
   /** Change a property of the first part of `kind` (grading stimuli). */
   onSetProp(kind: string, prop: string, value: number | string): void;
+  /** A grading run is going on, or no more. */
+  onGrading?(on: boolean): void;
   /** A project saved before the last lesson replaced it, if any. */
   onRestoreBackup?: () => void;
   hasBackup: boolean;
@@ -111,6 +113,7 @@ export function LessonPanel({
   netlist,
   onStart,
   onSetProp,
+  onGrading,
   onRestoreBackup,
   hasBackup,
   onClose,
@@ -154,6 +157,12 @@ export function LessonPanel({
   useEffect(() => {
     if (loaded && !solo) void idbSet(ACTIVE_KEY, activeId && activeId !== PREVIEW_ID ? activeId : "");
   }, [activeId, loaded, solo]);
+  const busy = !!grading;
+  useEffect(() => {
+    if (!busy) return;
+    onGrading?.(true);
+    return () => onGrading?.(false);
+  }, [busy]); // eslint-disable-line react-hooks/exhaustive-deps
   // Stop a grading run when the panel goes away.
   useEffect(() => () => cancelGrade.current?.(), []);
 
@@ -161,7 +170,7 @@ export function LessonPanel({
   const mineEntries: LessonEntry[] = useMemo(
     () =>
       myLessons.map((l) => ({
-        lesson: l,
+        lesson: inWordsHere(l),
         errors: [
           ...validateLesson(l, KINDS),
           ...(LESSONS.some((e) => e.lesson.id === l.id) ? [t("id '{id}'가 기본 실습과 같습니다", { id: l.id })] : []),

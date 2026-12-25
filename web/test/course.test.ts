@@ -1,7 +1,7 @@
 // "수업 묶음": out and back, from strangers, and into what is here already.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { courseFile, givenFor, isCourse, MAX_ITEMS, readCourse, settleCourse, stateOfItem, type Course } from "../src/share/course.ts";
+import { courseFile, givenFor, isCourse, MAX_ITEMS, readCourse, settleCourse, stateOfItem, type Course, tellApart } from "../src/share/course.ts";
 import { decodeShare, encodeShare } from "../src/share/link.ts";
 import { merge, readBackup, writeBackup, type Entries } from "../src/share/backup.ts";
 import type { Lesson } from "../src/lessons/types.ts";
@@ -48,6 +48,15 @@ test("its lessons go among those that are here", () => {
   const moved = settleCourse({ ...course, items: [{ made: lesson("led-on") }] }, [], free);
   assert.notEqual(moved.lessons[0].id, "led-on");
   assert.equal((moved.course.items[0] as { made: Lesson }).made.id, moved.lessons[0].id, "it is found under its id here");
+});
+
+test("tasks of one name are told apart by what differs", () => {
+  const as = (note: string, kinds: string[]) => ({ task: { ...task, note }, project: { ...project, parts: kinds.map((kind, i) => ({ id: `p${i}`, kind, x: 0, y: 0, props: {} })) } });
+  const name = (k: string) => (k === "led" ? "LED" : k === "relay" ? "릴레이" : undefined);
+  assert.deepEqual(tellApart([as("첫째", []), { lesson: "led-on" }], name), [null, null]);
+  assert.deepEqual(tellApart([as("버튼으로\n켜기", []), as("빛으로", [])], name), ["버튼으로", "빛으로"]);
+  assert.deepEqual(tellApart([as("", ["led"]), as("", ["led", "relay"])], name), ["LED", "LED, 릴레이"]);
+  assert.deepEqual(tellApart([as("", ["led"]), as("", ["led"])], name), ["1번째", "2번째"]);
 });
 
 test("how far each is", () => {

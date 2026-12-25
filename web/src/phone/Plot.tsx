@@ -76,7 +76,7 @@ export function Plot({ log, name, now }: { log: PrintedLog; name: string; now: n
   return (
     <div className="plot" data-testid="plot">
       <div className="chips" role="group" aria-label={t("그릴 값")}>
-        {log.names.map((n) => (
+        {[...log.useful(), ...shown.filter((n) => !log.useful().includes(n))].map((n) => (
           <button key={n} className={shown.includes(n) ? "on" : ""} aria-pressed={shown.includes(n)} onClick={() => setPicked(shown.includes(n) ? shown.filter((x) => x !== n) : log.names.filter((x) => x === n || shown.includes(x)))}>
             {n}
           </button>
@@ -125,6 +125,7 @@ export function Plot({ log, name, now }: { log: PrintedLog; name: string; now: n
         ))}
         {shown.length > 0 && <div className="plot-time" style={{ marginLeft: LEFT, marginRight: RIGHT }}><span>{seconds(from)}</span><span>{seconds(to)}</span></div>}
       </div>
+      {log.cut !== null && <p className="touch-hint" data-testid="plot-cut">{t("오래 기록해서 앞부분은 지워졌습니다. {n}초부터 남아 있습니다.", { n: (log.cut / 1000).toFixed(0) })}</p>}
       <button className="plot-clear" onClick={() => { log.clear(); setPicked(null); }}>{t("기록 지우기")}</button>
       <p className="touch-hint">{t("시간은 시뮬레이션 안의 시간입니다. 그래프를 누르면 그때의 값이 나옵니다.")}</p>
     </div>

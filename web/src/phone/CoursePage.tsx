@@ -4,8 +4,9 @@ import { idbGet } from "../editor/project";
 import { t } from "../i18n";
 import { PROGRESS_KEY, type Progress } from "../lessons/progress";
 import type { Lesson } from "../lessons/types";
-import { itemTitle, stateOfItem, type CourseItem, type Started } from "../share/course";
+import { itemTitle, stateOfItem, tellApart, type CourseItem, type Started } from "../share/course";
 import { ConfirmButton } from "./ConfirmButton";
+import { taskPart } from "./lessons";
 import { loadCourses, loadStarted, type KeptCourse } from "./courses";
 
 interface Props {
@@ -36,6 +37,7 @@ export function CoursePage({ id, lessonById, onPick, onEdit, onDelete, onClose }
   if (kept === undefined) return null;
   const items = kept?.course.items ?? [];
   const states = items.map((x) => stateOfItem(x, progress, started));
+  const apart = tellApart(items, taskPart);
   const next = states.findIndex((s) => s !== "done");
   /** On this phone there is such a lesson, and it is one for the phone. */
   const missing = (x: CourseItem) => {
@@ -65,6 +67,7 @@ export function CoursePage({ id, lessonById, onPick, onEdit, onDelete, onClose }
                     <span className="goal-mark" data-done={states[i] === "done"}>{states[i] === "done" ? "✔" : i + 1}</span>
                     <span>
                       <b>{titleOf(x)}</b>
+                      {apart[i] && <span>{apart[i]}</span>}
                       <span className="dim">{["task" in x ? t("과제") : t("레슨"), no ?? (states[i] === "started" && t("하던 중"))].filter(Boolean).join(" · ")}</span>
                     </span>
                   </button>
@@ -81,7 +84,7 @@ export function CoursePage({ id, lessonById, onPick, onEdit, onDelete, onClose }
         </div>
         {next >= 0 && !missing(items[next]) && (
           <footer>
-            <button className="primary" onClick={() => onPick(items[next])}>{states.some((s) => s !== "new") ? t("이어서: {title}", { title: titleOf(items[next]) }) : t("시작하기")}</button>
+            <button className="primary" onClick={() => onPick(items[next])}>{states.some((s) => s !== "new") ? t("이어서: {title}", { title: [titleOf(items[next]), apart[next]].filter(Boolean).join(" · ") }) : t("시작하기")}</button>
           </footer>
         )}
       </div>

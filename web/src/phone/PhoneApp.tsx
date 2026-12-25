@@ -13,7 +13,7 @@ import { CODE_ELF, isStale, lessonStarter, type CodeProject } from "../code/proj
 import { useCodeSources } from "../code/sources";
 import { t } from "../i18n";
 import { LangSelect } from "../i18n/LangSelect";
-import { LESSONS, type LessonEntry } from "../lessons";
+import { inWordsHere, LESSONS, type LessonEntry } from "../lessons";
 import { CircuitMenu } from "./CircuitMenu";
 import { Challenges } from "./Challenges";
 import { ConfirmButton } from "./ConfirmButton";
@@ -435,7 +435,7 @@ export function PhoneApp() {
   const editLesson = async (lesson: Lesson) => {
     const from = await idbGet<string>(circuitKey(lesson.id));
     const work = from && (await loadWork(MY + from));
-    setMaker({ lesson, circuit: work ? parse(work.project).project : null });
+    setMaker({ lesson: inWordsHere(lesson), circuit: work ? parse(work.project).project : null });
   };
   /** One of its own from a lesson, whoever made that. */
   const copyLesson = async (l: Lesson) => {
@@ -1168,13 +1168,6 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
     setProject((p) => ({ ...p, parts: p.parts.map((q) => (q.id === id ? { ...q, props: { ...q.props, ...props } } : q)) }));
 
   const tilt = useTilt(moveByPhone);
-  /** What is worth a try with this phone in the hand. */
-  const has = (follows: (kind: string) => boolean) => project.parts.some((p) => follows(p.kind));
-  const withPhone: Tip[] = [
-    ...(has((k) => k === "mpu6050") ? [t("‘폰을 기울여 움직이기’를 누르고 폰을 기울여 보세요.")] : []),
-    ...(has((k) => SOURCE_OF[k] === "mic") ? [t("‘폰의 마이크로 듣기’를 누르고 손뼉을 쳐 보세요.")] : []),
-    ...(has((k) => SOURCE_OF[k] === "camera") ? [t("‘폰의 카메라로 밝기 재기’를 누르고 카메라를 가려 보세요.")] : []),
-  ].map((text) => ({ text, pc: false, inside: false }));
   const senses = { mic: useSense("mic", moveByPhone), camera: useSense("camera", moveByPhone) };
   /** The phone's own sensors that are on: each can be stopped from every tab. */
   const following = [
@@ -1189,7 +1182,12 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
   }, [gone.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const [shaking, setShaking] = useState(false);
   const felt = canShake && canBeFelt(project.parts);
-  useFeel(visuals, project.parts, shaking && felt && runner.running);
+  // (Not while it listens: the microphone would hear the phone shake.)
+  useFeel(visuals, project.parts, shaking && felt && runner.running && !senses.mic.on);
+  /** Being graded: what the checks set must stay as set. */
+  const letGo = () => {
+    for (const x of following) x.stop();
+  };
   const printed = usePrinted(runner);
   const [drawing, setDrawing] = useState(false);
 
@@ -1270,6 +1268,19 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
   const tapped = project.parts.find((p) => p.id === chosen);
   if (tapped && !panels.includes(tapped)) panels.push(tapped);
   const panel = tapped ?? panels[0];
+  /** What is worth a try with this phone in the hand, and on which part. */
+  const withPhone: Tip[] = (
+    [
+      [(k: string) => k === "mpu6050", t("‘폰을 기울여 움직이기’를 누르고 폰을 기울여 보세요.")],
+      [(k: string) => SOURCE_OF[k] === "mic", t("‘폰의 마이크로 듣기’를 누르고 손뼉을 쳐 보세요.")],
+      [(k: string) => SOURCE_OF[k] === "camera", t("‘폰의 카메라로 밝기 재기’를 누르고 카메라를 가려 보세요.")],
+    ] as const
+  ).flatMap(([follows, say]) => {
+    const part = project.parts.find((p) => follows(p.kind));
+    if (!part) return [];
+    const there = tab === "operate" && panel && follows(panel.kind);
+    return [{ text: there ? say : t("‘조작’ 탭에서 {part|을/를} 고르세요. {then}", { part: PART_BY_KIND[part.kind].name, then: say }), pc: false, inside: false }];
+  });
   const f = runner.frame;
   const loaded = runner.firmware !== null;
   /** What went wrong with a file asked for in the menu. */
@@ -1343,7 +1354,10 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
       onReached(id, true);
     },
     onMissed: (id: string) => onReached(id, false),
-    onTry,
+    onTry: () => {
+      letGo();
+      onTry();
+    },
     onProps: (id: string, props: Record<string, string | number>) => setProject((p) => ({ ...p, parts: p.parts.map((q) => (q.id === id ? { ...q, props: { ...q.props, ...props } } : q)) })),
     onCode: () => show("code"),
     onWiring: () => show("edit"),
@@ -1509,6 +1523,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
                 return true;
               }}
               onSetProp={onSetProp}
+              onGrade={letGo}
               hasBackup={false}
               onClose={noop}
               onSendToTeacher={(result, l) => setSharing({ result, lesson: l })}
@@ -1518,7 +1533,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
                 guest: opened.guest,
                 intro: opened.wantsElf ? (
                   <p className="lesson-phone">
-                    {t("이 실습은 직접 만든 펌웨어로 합니다. 위쪽 ⋯ 메뉴의 ‘펌웨어(ELF) 넣기’에서 ELF 파일을 고르세요.")}
+                    {lesson.code ? t("이 실습은 코드를 고쳐서 합니다. ‘코드’ 탭에서 고치고 ▶ 빌드를 누르세요. 따로 빌드한 ELF 파일이 있으면 위쪽 ⋯ 메뉴의 ‘펌웨어(ELF) 넣기’로 넣어도 됩니다.") : t("이 실습은 직접 만든 펌웨어로 합니다. 위쪽 ⋯ 메뉴의 ‘펌웨어(ELF) 넣기’에서 ELF 파일을 고르세요.")}
                   </p>
                 ) : asks.length > 0 && (
                   <p className="lesson-phone" data-testid="lesson-phone">

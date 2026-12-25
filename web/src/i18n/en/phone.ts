@@ -30,6 +30,10 @@ export const PHONE: Record<string, string> = {
   "기록 지우기": "Clear the record",
   "시간은 시뮬레이션 안의 시간입니다. 그래프를 누르면 그때의 값이 나옵니다.": "Times are simulated time. Touch a graph to see the value at that moment.",
   "시간 (s)": "Time (s)",
+  "오래 기록해서 앞부분은 지워졌습니다. {n}초부터 남아 있습니다.": "This is a long record, so its beginning was dropped. It now starts at {n} s.",
+  "‘조작’ 탭에서 {part|을/를} 고르세요. {then}": "Pick {part} in the “Operate” tab. {then}",
+  "이 실습은 코드를 고쳐서 합니다. ‘코드’ 탭에서 고치고 ▶ 빌드를 누르세요. 따로 빌드한 ELF 파일이 있으면 위쪽 ⋯ 메뉴의 ‘펌웨어(ELF) 넣기’로 넣어도 됩니다.": "In this lesson you change the code: edit it in the “Code” tab and press ▶ Build. If you built an ELF file elsewhere, you can load it with “Load firmware (ELF)” in the ⋯ menu at the top.",
+  "{n}번째": "no. {n}",
   "{time}에 보냄": "sent {time}",
   // ---------------------------------------------------------------- tilting the phone
   "‘폰을 기울여 움직이기’를 누르고 폰을 기울여 보세요.": "Tap “Move it by tilting the phone” and tilt your phone.",

@@ -132,8 +132,92 @@
     "Connect the **DHT22** module: VCC → **3V3**, DATA → **D3** (PB3), GND → **GND**."
   ],
   "전선을 지우려면 전선을 클릭하고 Delete 키를 누르세요.": [
-    "**배선** 탭에서 전선을 고르고 **선 지우기**를 누르면 지워집니다.",
-    "To delete a wire, pick it in the **Wiring** tab and press **Delete the wire**."
+    "**선 꽂기** 탭에서 선을 고르고 꽂을 핀을 누르세요. 고른 핀을 다시 누르면 선이 빠집니다.",
+    "In the **Wires** tab, pick a wire and tap the pin it goes to. Tap the chosen pin again to pull the wire out."
+  ],
+  "- **IN**은 펌웨어가 쓰는 **D7** (PA8)이어야 합니다. 지금은 D8에 꽂혀 있습니다.": [
+    "- **IN**은 펌웨어가 쓰는 **D7** (PA8)이어야 합니다. PC 화면의 회로에는 D8에 잘못 꽂혀 있습니다.",
+    "- **IN** must be **D7** (PA8), the pin the firmware uses. In the circuit of the PC screen it is wrongly plugged into D8."
+  ],
+  "- 모듈 **VCC**를 3V3이 아니라 **5V**(위쪽 레일)에 연결하세요.": [
+    "- 모듈 **VCC**는 3V3이 아니라 **5V**(위쪽 레일)에 연결하세요. **선 꽂기** 탭에서 고릅니다.",
+    "- Connect the module's **VCC** to **5V** (the upper rail), not to 3V3. Pick it in the **Wires** tab."
+  ],
+  "브레드보드의 같은 세로줄(a–e 또는 f–j)에 꽂힌 다리끼리는 서로 연결됩니다. 오른쪽 '넷리스트'에서 연결을 확인할 수 있습니다.": [
+    "브레드보드의 같은 세로줄(a–e 또는 f–j)에 꽂힌 다리끼리는 서로 연결됩니다. **회로도**를 누르면 무엇이 이어졌는지 볼 수 있습니다.",
+    "Legs plugged into the same column of the breadboard (a–e or f–j) are connected to each other. Press **Schematic** to see what is connected."
+  ],
+  "(선택) STM32CubeIDE로 만든 ELF를 ELF 업로드로 올린다": [
+    "(선택) STM32CubeIDE로 만든 ELF를 ⋯ 메뉴의 **펌웨어(ELF) 넣기**로 넣는다",
+    "(Optional) Load an ELF built with STM32CubeIDE with **Load firmware (ELF)** in the ⋯ menu"
+  ],
+  "LED와 보드의 초록 LED(LD2)가 켜지고, 가상 콘솔에 `D7 (PA8) = 1` 이 나옵니다.": [
+    "LED와 보드의 초록 LED(LD2)가 켜지고, **콘솔** 탭에 `D7 (PA8) = 1` 이 나옵니다.",
+    "The LED and the board's green LED (LD2) light up, and the **Console** tab shows `D7 (PA8) = 1`."
+  ],
+  "오실로스코프로 PB12를 재 보세요. Low인 시간과 주기는? (1 ms / 4 ms)": [
+    "**파형** 탭에서 PB12를 재 보세요. Low인 시간과 주기는? (1 ms / 4 ms)",
+    "Measure PB12 in the **Waveform** tab. What are its Low time and period? (1 ms / 4 ms)"
+  ],
+  "스코프로 잰 D6의 주기에서 `printf` 한 줄에 걸린 시간을 계산하세요 (115200 baud, 1문자 = 10비트).": [
+    "**파형** 탭에서 잰 D6의 주기에서 `printf` 한 줄에 걸린 시간을 계산하세요 (115200 baud, 1문자 = 10비트).",
+    "From D6's period measured in the **Waveform** tab, calculate the time taken by one line of `printf` (115200 baud, 1 character = 10 bits)."
+  ],
+  "D3(PB3, TIM2_CH2)의 PWM으로 LED 밝기를 바꾸고, LD2의 숨쉬기 패턴을 오실로스코프로 측정합니다.": [
+    "D3(PB3, TIM2_CH2)의 PWM으로 LED 밝기를 바꾸고, LD2의 숨쉬기 패턴을 파형 탭에서 측정합니다.",
+    "Change the LED brightness with PWM on D3 (PB3, TIM2_CH2), and measure LD2's breathing pattern in the Waveform tab."
+  ],
+  "오실로스코프로 PC7을 보고 주기 20 ms와 펄스 폭이 바뀌는 것을 확인하세요.": [
+    "**파형** 탭에서 PC7을 보고 주기 20 ms와 펄스 폭이 바뀌는 것을 확인하세요.",
+    "Look at PC7 in the **Waveform** tab and confirm the 20 ms period and the changing pulse width."
+  ],
+  "가상 콘솔(USART2)에 명령을 입력해 LD2를 켜고 끄고 깜빡이게 하는 명령 줄 인터페이스를 써 보고, 파서 코드를 읽습니다.": [
+    "콘솔(USART2)에 명령을 입력해 LD2를 켜고 끄고 깜빡이게 하는 명령 줄 인터페이스를 써 보고, 파서 코드를 읽습니다.",
+    "Use a command-line interface that turns LD2 on, off and blinking by typing commands into the console (USART2), and read the parser code."
+  ],
+  "Nucleo의 USART2(PA2/PA3)는 ST-LINK를 거쳐 PC의 가상 COM 포트가 됩니다 — Simucleo에서는 아래 콘솔입니다.": [
+    "Nucleo의 USART2(PA2/PA3)는 ST-LINK를 거쳐 PC의 가상 COM 포트가 됩니다 — Simucleo에서는 **콘솔** 탭입니다.",
+    "The Nucleo's USART2 (PA2/PA3) becomes a virtual COM port on the PC through the ST-LINK — in Simucleo, it is the **Console** tab."
+  ],
+  "오실로스코프의 **SPI 디코더**로 PA5/PA7을 보면 보낸 바이트가 그대로 읽힙니다.": [
+    "**파형** 탭의 **디코더**를 SPI로 하고 PA5/PA7을 보면 보낸 바이트가 그대로 읽힙니다.",
+    "Set the **Decoder** of the **Waveform** tab to SPI and look at PA5/PA7: you can read the bytes exactly as sent."
+  ],
+  "오실로스코프로 PA10/PB3을 찍어 START(CLK가 High일 때 DIO ↓)와 바이트를 찾아보세요.": [
+    "**파형** 탭에서 PA10/PB3을 보며 START(CLK가 High일 때 DIO ↓)와 바이트를 찾아보세요.",
+    "Watch PA10/PB3 in the **Waveform** tab and look for START (DIO ↓ while CLK is High) and the bytes."
+  ],
+  "가상 콘솔(USART2)에는 `[BT] rx: on`, `[BT] tx: LED ON` 같은 기록이 남습니다.": [
+    "**콘솔** 탭(USART2)에는 `[BT] rx: on`, `[BT] tx: LED ON` 같은 기록이 남습니다.",
+    "The **Console** tab (USART2) logs lines like `[BT] rx: on` and `[BT] tx: LED ON`."
+  ],
+  "오실로스코프로 PB4를 아주 짧은 시간 폭(µs)으로 보면 0.4 / 0.8 µs 펄스가 보입니다.": [
+    "**파형** 탭에서 PB4를 아주 짧은 시간 폭(µs)으로 보면 0.4 / 0.8 µs 펄스가 보입니다.",
+    "Look at PB4 in the **Waveform** tab with a very short time span (µs) and you'll see the 0.4 / 0.8 µs pulses."
+  ],
+  "FreeRTOS에서 태스크 셋이 큐로 데이터를 주고받는 구조를 콘솔과 RTOS 탭으로 관찰하고, 입력한 줄이 ISR → 큐 → 태스크로 가는 길을 따라갑니다.": [
+    "FreeRTOS에서 태스크 셋이 큐로 데이터를 주고받는 구조를 콘솔과 보드 속 탭의 RTOS로 관찰하고, 입력한 줄이 ISR → 큐 → 태스크로 가는 길을 따라갑니다.",
+    "Watch, in the console and under RTOS in the Inside tab, how three FreeRTOS tasks exchange data through queues, and follow the path a typed line takes: ISR → queue → task."
+  ],
+  "이름 모를 신호 네 개의 주파수·듀티를 스코프로 재고, D8의 UART 신호를 디코더로 해독해, 정답 핀 두 곳에 LED를 연결합니다.": [
+    "이름 모를 신호 네 개의 주파수·듀티를 파형 탭에서 재고, D8의 UART 신호를 디코더로 해독해, 정답 핀 두 곳에 LED를 연결합니다.",
+    "Measure the frequency and duty of four unknown signals in the Waveform tab, decode the UART signal on D8 with the decoder, and connect LEDs to the two correct pins."
+  ],
+  "스코프의 프로브, 시간 축, 트리거, 커서·측정값을 쓴다": [
+    "파형 탭의 핀, 시간 축, 트리거, 커서·측정값을 쓴다",
+    "Use the Waveform tab's pins, time base, trigger, cursors and measurements"
+  ],
+  "스코프 캡처를 CSV로 내보내 스프레드시트로 듀티를 계산해 보세요.": [
+    "파형 탭의 **저장**으로 CSV를 내보내 스프레드시트로 듀티를 계산해 보세요.",
+    "Export a CSV with **Save** in the Waveform tab and calculate the duty in a spreadsheet."
+  ],
+  "**스코프 사용법**": [
+    "**파형 탭 사용법**",
+    "**Using the Waveform tab**"
+  ],
+  "D8 (PA9)에는 250 ms마다 무언가 보내는 **UART** 신호가 있습니다. 스코프에서 PA9를 찍고 **디코더**를 UART로, 보율을 맞춰 보세요.": [
+    "D8 (PA9)에는 250 ms마다 무언가 보내는 **UART** 신호가 있습니다. **파형** 탭에서 PA9를 보고 **디코더**를 UART로, 보율을 맞춰 보세요.",
+    "D8 (PA9) carries a **UART** signal that sends something every 250 ms. Look at PA9 in the **Waveform** tab, set the **Decoder** to UART and match the baud rate."
   ],
   "**NeoPixel 링**(12개)을 놓고 VCC → **5V**, GND → **GND**, DIN → **D5** (PB4, TIM3_CH1)로 연결하세요.": [
     "**NeoPixel 링**(12개)의 VCC → **5V**, GND → **GND**, DIN → **D5** (PB4, TIM3_CH1)로 연결하세요.",

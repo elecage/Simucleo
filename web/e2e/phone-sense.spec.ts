@@ -98,6 +98,20 @@ test("the camera is the light sensor; off when the page is left", async ({ page 
   expect(await live(page)).toBe(0);
 });
 
+test("grading lets go of the camera, whose light would move what is checked", async ({ page }) => {
+  await devicesOfTest(page);
+  await page.goto("/#lesson=ldr-nightlight");
+  await expect(page.locator(".lesson-steps")).toBeVisible({ timeout: 20_000 });
+  await button(page, "조작").tap();
+  await button(page, "📷 폰의 카메라로 밝기 재기").tap();
+  await expect(button(page, "■ 카메라 멈추기")).toBeVisible();
+  await button(page, "실습").tap();
+  await page.getByRole("button", { name: /채점/ }).first().tap();
+  await expect(page.getByTestId("grade-progress")).toBeVisible();
+  await expect(button(page, "■ 카메라 멈추기")).toHaveCount(0);
+  expect(await live(page)).toBe(0);
+});
+
 test("the phone shakes with the motor once it is switched on", async ({ page }) => {
   await devicesOfTest(page);
   await open(page, "app-robot-square");

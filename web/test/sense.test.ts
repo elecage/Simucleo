@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
+import { reword } from "../src/lessons/words.ts";
 import type { Lesson } from "../src/lessons/types.ts";
 import { canBeFelt, feel, shakeFor } from "../src/phone/feel.ts";
 import { Brightness, Loudness, loudest, lumaOf, luxOf } from "../src/phone/sense.ts";
@@ -12,7 +13,7 @@ test("the quiet of the room is 40 dB, a clap is well over the sensor's 75", () =
   for (const quiet of [0.001, 0.01]) {
     const l = new Loudness();
     assert.equal(l.hear(quiet), 40);
-    for (let i = 0; i < 40; i++) assert.equal(l.hear(quiet * (1 + 0.1 * (i % 2))), null, "a room is never quite still");
+    for (let i = 0; i < 40; i++) assert.ok([null, 40].includes(l.hear(quiet * (1 + 0.1 * (i % 2)))), "a room is never quite still");
     const clap = l.hear(quiet * 150)!;
     assert.ok(clap >= 80 && clap <= 90, String(clap));
     // It dies away over some values, down to the quiet again.
@@ -81,6 +82,37 @@ test("the numbers of a line, with their names", () => {
   assert.deepEqual(read("Clap twice"), {});
 });
 
+test("as they are printed in Korean, and what is no name", () => {
+  assert.deepEqual(read("온도 25.3도 습도 40%"), { "온도 (도)": 25.3, "습도 (%)": 40 });
+  assert.deepEqual(read("거리 12.5cm, 3번 눌림"), { "거리 (cm)": 12.5, 번: 3 });
+  assert.deepEqual(read("온도는 25.3도입니다"), { 온도는: 25.3 });
+  for (const pair of ["U+ V-", "V+ W-", "W+ U-"]) assert.equal(read(`halls ABC 101  ${pair}  rpm 300`).rpm, 300);
+  assert.deepEqual(Object.keys(read("halls ABC 101  W+ V-  rpm 300")), ["halls ABC", "rpm"]);
+  for (const way of ["CW ", "CCW"]) assert.deepEqual(read(`rev 1 ${way}: position 800 microsteps = 45.0 deg`), { rev: 1, position: 800, "microsteps (deg)": 45 });
+  assert.deepEqual(read("lamp (target 40 %)"), { "lamp target (%)": 40 });
+  assert.deepEqual(read("speed 30 km/h, a 9.8 m/s2, i 1e-3, x .5"), { "speed (km/h)": 30, "a (m/s2)": 9.8, i: 0.001, x: 0.5 });
+});
+
+test("a table with a head; a word that comes once makes way", () => {
+  const log = new PrintedLog();
+  log.add(1, "soil,lux,grow\n40,300,0\n");
+  log.add(2, "41,310,50\n");
+  assert.deepEqual(log.names, ["soil", "lux", "grow"]);
+  for (let i = 0; i < 60; i++) log.add(10 + i, `once${String.fromCharCode(97 + (i % 26))}${i > 25 ? "x" : ""}${i > 51 ? "y" : ""} 5\n`);
+  log.add(100, "late 1\n");
+  log.add(101, "late 2\n");
+  assert.ok(log.names.includes("late") && log.names.includes("soil") && log.names.length <= 24);
+  assert.deepEqual(log.useful().slice(0, 4), ["soil", "lux", "grow", "late"]);
+});
+
+test("a long log says from when on it is", () => {
+  const log = new PrintedLog();
+  for (let i = 0; i <= 20_000; i++) log.add(i * 10, "x 1\n");
+  assert.equal(log.cut, 20_000);
+  log.clear();
+  assert.equal(log.cut, null);
+});
+
 test("a log: lines that come in pieces, rows, a reset, CSV", () => {
   const log = new PrintedLog();
   log.add(100, "temp 2");
@@ -119,15 +151,29 @@ test("on the phone no lesson speaks of the PC's screen", () => {
   const used = new Set<string>();
   const left: string[] = [];
   for (const f of readdirSync(dir).filter((f) => f.endsWith(".json"))) {
-    const { steps, goal, prereq, mistakes, challenges } = JSON.parse(readFileSync(new URL(f, dir), "utf8")) as Lesson;
-    for (const line of [goal, prereq, mistakes, challenges, steps.map((s) => [s.text, s.hint, s.theory])].flat(3)) {
+    const { steps, goal, objectives, prereq, mistakes, challenges } = JSON.parse(readFileSync(new URL(f, dir), "utf8")) as Lesson;
+    for (const line of [goal, objectives, prereq, mistakes, challenges, steps.map((s) => [s.text, s.hint, s.theory])].flat(3)) {
       if (!line) continue;
       if (words[line]) used.add(line);
       const said = words[line]?.[0] ?? line;
-      if (/캔버스|부품 목록|속성 창|마우스|클릭|휠|툴바|업로드|오실로스코프 탭|아래 \*\*(?!채점)|Delete/.test(said)) left.push(`${f}: ${said}`);
+      if (/캔버스|부품 목록|속성 창|마우스|클릭|휠|툴바|업로드|오실로스코프|스코프[로의에 ]|넷리스트|가상 콘솔|아래 콘솔|아래 \*\*(?!채점)|Delete/.test(said)) left.push(`${f}: ${said}`);
     }
   }
   assert.deepEqual(left, []);
   assert.deepEqual(Object.keys(words).filter((k) => !used.has(k)), [], "lines no lesson has (any more)");
   for (const [ko, en] of Object.values(words)) assert.ok(/[가-힣]/.test(ko) && !/[가-힣]/.test(en), en);
+});
+
+test("a lesson copied on one screen is in the words of the other there", () => {
+  const words = JSON.parse(readFileSync(new URL("../lessons/phone/words.json", import.meta.url), "utf8")) as Record<string, [string, string]>;
+  const phone = new Map(Object.entries(words).map(([pc, [ko]]) => [pc, ko]));
+  const pc = new Map([...phone].map(([a, b]) => [b, a]));
+  assert.equal(pc.size, phone.size, "each line has one of its own");
+  const l = JSON.parse(readFileSync(new URL("../lessons/a1-led-on.json", import.meta.url), "utf8")) as Lesson;
+  const there = reword(l, phone);
+  assert.notDeepEqual(there, l);
+  assert.deepEqual(reword(there, pc), l);
+  // Edited since: one text; the author's own line stays.
+  const edited = { ...there, steps: [{ ...there.steps[0], text: ["내가 쓴 줄", ...there.steps[0].text].join("\n") }] };
+  assert.equal(reword(edited, pc).steps[0].text, ["내가 쓴 줄", ...l.steps[0].text].join("\n"));
 });

@@ -66,6 +66,7 @@ export function MineList({ seq, lessons, onFile, onPick, onResults, onBackup, on
           {mine?.map((c) => (
             <button key={c.id} className="gallery-card" data-mine={c.id} onClick={() => onPick(c.id)}>
               <b>{c.name || t("(이름 없음)")}</b>
+              {c.task?.note && <span>{c.task.note.slice(0, 60)}</span>}
               <span className="dim">{c.task && `📝 ${t("과제")} · `}{when(c.at)}</span>
             </button>
           ))}

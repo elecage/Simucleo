@@ -122,7 +122,7 @@ export function TaskMaker({ id, title, project, devices, done, onSend, onTry, on
             {own.map((g) => making === g.id ? null : (
               <div key={g.id} className="own-goal" data-goal={g.id}>
                 <b>{sayGoal(g.check!)}</b>
-                {done.includes(g.id) && <em>{t("✔ 이 회로로 성공")}</em>}
+                {done.includes(g.id) && <em>{t("✔ 이 회로로 통과")}</em>}
                 <span className="own-do">
                   <button disabled={!canTry} onClick={() => onTry(own, g.id)}>{t("내 회로로 해 보기")}</button>
                   <button onClick={() => setMaking(g.id)}>{t("고치기")}</button>
@@ -131,7 +131,7 @@ export function TaskMaker({ id, title, project, devices, done, onSend, onTry, on
               </div>
             ))}
             {own.length > 0 && !canTry && <p className="touch-hint">{t("코드 탭에서 빌드하면 ‘내 회로로 해 보기’를 쓸 수 있습니다.")}</p>}
-            {own.length > 0 && !(d.code && code) && <p className="touch-hint all">{t("학생은 시작 코드부터 고쳐 나갑니다. 버튼을 누르면 켜지는 것처럼 시작 코드만으로 이미 되는 목표도 있으니, 다른 목표도 함께 넣으세요.")}</p>}
+            {own.length > 0 && !(d.code && code) && <p className="touch-hint all">{t("학생은 시작 코드를 받아 시작합니다. ‘버튼을 누르면 켜진다’처럼 시작 코드만으로 통과하는 목표도 있으니, 다른 목표도 함께 넣으세요.")}</p>}
             {making !== null ? (
               <GoalForm
                 key={making}
@@ -152,7 +152,7 @@ export function TaskMaker({ id, title, project, devices, done, onSend, onTry, on
             {all.map((c) => (
               <label key={c.id} className="task-choice" data-goal={c.id}>
                 <input type="checkbox" checked={d.goals.includes(c.id)} onChange={(e) => set({ goals: e.target.checked ? [...d.goals, c.id] : d.goals.filter((g) => g !== c.id) })} />
-                <span>{c.title}{done.includes(c.id) && <em> {t("✔ 이 회로로 성공")}</em>}<small>{c.goal}</small></span>
+                <span>{c.title}{done.includes(c.id) && <em> {t("✔ 이 회로로 통과")}</em>}<small>{c.goal}</small></span>
               </label>
             ))}
           </fieldset>

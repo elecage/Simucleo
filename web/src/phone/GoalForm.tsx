@@ -140,7 +140,7 @@ export function GoalForm({ check, parts, onDone, onCancel }: Props) {
   const same = LEVELS.has(kind) && kind !== "servo" ? parts.filter((p) => p.kind === kind && (!color || p.props.color === color)).length : 1;
   const notes = [
     watched(made),
-    same > 1 ? (way === "off" ? t("같은 부품이 {n}개라 모두 꺼져 있어야 합니다.", { n: same }) : t("같은 부품 {n}개 가운데 하나만 맞아도 통과합니다.", { n: same })) : "",
+    same > 1 ? (way === "off" ? t("같은 부품이 {n}개라 모두 꺼져 있어야 합니다.", { n: same }) : t("같은 부품이 {n}개라 그중 하나만 맞아도 통과입니다.", { n: same })) : "",
     way === "text" ? lcdInCode(target, value) : "",
   ].filter(Boolean);
   const unit = way === "blink" ? t("초마다 한 번") : way === "bright" ? t("%쯤 (±10)") : way === "angle" ? t("°쯤 (±10)") : "°";

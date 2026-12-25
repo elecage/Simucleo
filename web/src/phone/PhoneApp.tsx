@@ -1464,7 +1464,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
                   </p>
                 ) : asks.length > 0 && (
                   <p className="lesson-phone" data-testid="lesson-phone">
-                    {t("폰에서는 부품이 모두 꽂혀 있습니다. 부품을 놓고 잇는 설명은 읽고 넘어가고, 보드로 가는 선만 꽂으세요.")}{" "}
+                    {t("폰에서는 부품이 모두 꽂혀 있습니다. 설명에서 부품을 놓고 잇는 부분은 읽기만 하고, 보드로 가는 선만 꽂으세요.")}{" "}
                     <button onClick={() => show("wires")}>{left ? t("선 꽂기 ({n}개 남음)", { n: left }) : t("꽂은 선 보기")}</button>
                   </p>
                 ),

@@ -186,7 +186,7 @@ type Drag = { kind: "trigger" | "a" | "b" | "pan"; x0: number; view0: View } | n
 
 const STATE_TEXT: Record<ScopeState, string> = {
   off: "",
-  nosource: t("트리거 소스 핀이 파형에 없습니다. 핀을 추가하세요"),
+  nosource: t("트리거 소스 핀을 프로브하지 않았습니다. 핀을 추가하세요"),
   armed: t("트리거 대기 중…"),
   collecting: t("트리거됨 — 수집 중…"),
   stopped: t("정지 (단일 캡처 완료)"),

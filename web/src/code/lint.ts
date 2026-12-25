@@ -50,7 +50,7 @@ export const RULE_TITLE: Record<LintRule, string> = {
 
 const WHY: Record<LintRule, string> = {
   "delay-in-isr":
-    t("HAL_Delay는 SysTick 인터럽트가 1 ms마다 올리는 uwTick을 보며 기다립니다. 인터럽트 처리 함수(…_IRQHandler, …Callback) 안에서는 SysTick의 우선순위가 같거나 낮아 끼어들지 못합니다. 그러면 uwTick이 멈추고 함수가 영원히 끝나지 않을 수 있습니다. 그렇지 않더라도 인터럽트 안에서 기다리면 그동안 다른 인터럽트와 main이 멈춥니다. 인터럽트에서는 플래그만 세우고, 기다리는 일은 main의 while(1)에서 하세요."),
+    t("HAL_Delay는 SysTick 인터럽트가 1 ms마다 올리는 uwTick을 보며 기다립니다. 인터럽트 처리 함수(…_IRQHandler, …Callback) 안에서는 SysTick의 우선순위가 같거나 낮아 끼어들지 못합니다. 그러면 uwTick이 멈추고, 함수가 영원히 끝나지 않을 수 있습니다. 그렇지 않더라도 인터럽트 안에서 기다리면 그동안 다른 인터럽트와 main이 멈춥니다. 인터럽트에서는 플래그만 세우고, 기다리는 일은 main의 while(1)에서 하세요."),
   "loop-in-isr":
     t("인터럽트 처리 함수는 짧게 끝나야 합니다. 그 안의 while(1)이나 for(;;)은 빠져나오지 못해 main과 우선순위가 같거나 낮은 인터럽트가 모두 멈춥니다(펌웨어가 \"멈춘\" 것처럼 보임). 반복할 일은 main의 루프에서 하고, 인터럽트에서는 변수나 플래그만 바꾸세요."),
   "clock-missing":

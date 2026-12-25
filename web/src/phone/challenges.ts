@@ -376,7 +376,7 @@ export function challengesFor(devices: Device[]): Challenge[] {
     out.push({
       id: "clock",
       title: t("켜진 시간 보여 주기"),
-      goal: shows.kind === "lcd-i2c" ? t("켜진 뒤 몇 초가 지났는지 LCD의 둘째 줄에 나오게 하세요. 숫자는 1초마다 1씩 올라가야 합니다.") : t("숫자 표시기에 켜진 뒤 지난 초가 1초마다 올라가게 하세요."),
+      goal: shows.kind === "lcd-i2c" ? t("켜진 뒤 몇 초가 지났는지 LCD의 둘째 줄에 나오게 하세요. 숫자는 1초마다 1씩 올라가야 합니다.") : t("켜진 뒤 몇 초가 지났는지 숫자 표시기에 나오게 하세요. 숫자는 1초마다 1씩 올라가야 합니다."),
       hint: shows.kind === "lcd-i2c" ? t("＋ 조각의 LCD에 있는 ‘둘째 줄에 숫자’가 이 일을 합니다. 둘째 줄에 다른 것을 쓰고 있지 않은지 보세요.") : t("＋ 조각의 ‘초 세기’가 이 일을 합니다. 다른 숫자를 쓰는 줄은 끄세요."),
       ms: 6000,
       acts: rest,

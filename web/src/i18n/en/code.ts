@@ -102,7 +102,7 @@ export const CODE: Record<string, string> = {
   "printf가 나갈 UART가 초기화되지 않음": "The UART for printf is not initialized",
   "줄바꿈 없는 printf": "printf without a newline",
   "인터럽트와 함께 쓰는 변수에 volatile 없음": "Variable shared with an interrupt is not volatile",
-  "HAL_Delay는 SysTick 인터럽트가 1 ms마다 올리는 uwTick을 보며 기다립니다. 인터럽트 처리 함수(…_IRQHandler, …Callback) 안에서는 SysTick의 우선순위가 같거나 낮아 끼어들지 못합니다. 그러면 uwTick이 멈추고 함수가 영원히 끝나지 않을 수 있습니다. 그렇지 않더라도 인터럽트 안에서 기다리면 그동안 다른 인터럽트와 main이 멈춥니다. 인터럽트에서는 플래그만 세우고, 기다리는 일은 main의 while(1)에서 하세요.":
+  "HAL_Delay는 SysTick 인터럽트가 1 ms마다 올리는 uwTick을 보며 기다립니다. 인터럽트 처리 함수(…_IRQHandler, …Callback) 안에서는 SysTick의 우선순위가 같거나 낮아 끼어들지 못합니다. 그러면 uwTick이 멈추고, 함수가 영원히 끝나지 않을 수 있습니다. 그렇지 않더라도 인터럽트 안에서 기다리면 그동안 다른 인터럽트와 main이 멈춥니다. 인터럽트에서는 플래그만 세우고, 기다리는 일은 main의 while(1)에서 하세요.":
     "HAL_Delay waits by watching uwTick, which the SysTick interrupt increments every 1 ms. Inside an interrupt handler (…_IRQHandler, …Callback), SysTick cannot preempt when its priority is the same or lower, so uwTick stops and the function may never return. Even when it can, waiting inside an interrupt stalls main and the other interrupts meanwhile. In the interrupt only set a flag, and do the waiting in main's while(1).",
   "인터럽트 처리 함수는 짧게 끝나야 합니다. 그 안의 while(1)이나 for(;;)은 빠져나오지 못해 main과 우선순위가 같거나 낮은 인터럽트가 모두 멈춥니다(펌웨어가 \"멈춘\" 것처럼 보임). 반복할 일은 main의 루프에서 하고, 인터럽트에서는 변수나 플래그만 바꾸세요.":
     "An interrupt handler must finish quickly. A while(1) or for(;;) inside it never exits, so main and every interrupt of the same or lower priority stop (the firmware looks \"frozen\"). Do repeated work in main's loop, and only change a variable or flag in the interrupt.",

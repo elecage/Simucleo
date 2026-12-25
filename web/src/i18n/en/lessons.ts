@@ -423,7 +423,7 @@ export const LESSONS: Record<string, string> = {
   "{name|이/가} {value} {unit}일 때": "while the {name} is {value} {unit}",
   "{where} (blink): 'ms'는 100에서 20000 사이여야 합니다": "{where} (blink): 'ms' must be from 100 to 20000",
   "{where} (level): 'min'이나 'max'가 있어야 합니다": "{where} (level): 'min' or 'max' is needed",
-  "{where} ({type}): '{kind|은/는}' 켜졌는지 확인할 수 없습니다": "{where} ({type}): '{kind}' has no light to look at",
+  "{where} ({type}): '{kind}'은(는) 켜졌는지 확인할 수 없습니다": "{where} ({type}): '{kind}' has no light to look at",
   "배선 검사에는 'when'을 쓸 수 없습니다": "A wiring check cannot have a 'when'",
   "콘솔에 {text|이/가} {need}번 나와야 하는데 {s}초 동안 {n}번 나왔습니다.": "{text} should appear on the console {need} times, but it appeared {n} times in {s} s.",
   "숫자 표시기에는 ‘{bad}’ 글자가 나오지 않습니다. 숫자와 -, : 를 쓰세요.": "The digit display cannot show “{bad}”. Use digits, - and :.",

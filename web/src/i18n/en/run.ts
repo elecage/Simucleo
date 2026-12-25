@@ -287,7 +287,7 @@ export const RUN: Record<string, string> = {
   "픽셀": "Pixel",
   "바이트": "Byte",
   "텍스트": "Text",
-  "트리거 소스 핀이 파형에 없습니다. 핀을 추가하세요": "The trigger source pin is not probed — add the pin",
+  "트리거 소스 핀을 프로브하지 않았습니다. 핀을 추가하세요": "The trigger source pin is not probed — add the pin",
   "트리거 대기 중…": "Waiting for trigger…",
   "트리거됨 — 수집 중…": "Triggered — collecting…",
   "정지 (단일 캡처 완료)": "Stopped (single capture done)",
@@ -420,7 +420,7 @@ export const RUN: Record<string, string> = {
   // SWV (SwvView.tsx)
   "(잠자기: WFI/WFE)": "(asleep: WFI/WFE)",
   "CPU 점유": "CPU share",
-  "DWT가 정한 사이클마다 PC를 한 번씩 샘플링합니다 (통계 프로파일)": "The DWT samples the PC once every this many cycles (statistical profile)",
+  "DWT가 이 사이클 수마다 PC를 한 번씩 샘플링합니다 (통계 프로파일)": "The DWT samples the PC once every this many cycles (statistical profile)",
   "ITM 자극 포트: 펌웨어가 이 포트에 쓴 값만 지나갑니다 (ITM_TER)": "ITM stimulus ports: only what the firmware writes to these ports gets through (ITM_TER)",
   "ITM 콘솔": "ITM console",
   "ITM 포트": "ITM ports",

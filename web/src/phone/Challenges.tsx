@@ -92,7 +92,7 @@ export function Challenges({ runner, project, devices, done, onDone, onProps, on
   if (!list.length)
     return (
       <div className="goals" data-testid="goals">
-        <p>{t("입력 부품(버튼, 센서)과 출력 부품(LED, 부저)을 이으면, 그 부품으로 해 볼 과제가 여기에 나옵니다.")}</p>
+        <p>{t("이 부품으로 할 과제가 아직 없습니다. 버튼이나 센서, LED를 더하면 여기에 과제가 나옵니다.")}</p>
         <button onClick={onWiring}>{t("배선에서 부품 더하기")}</button>
       </div>
     );

@@ -20,6 +20,9 @@ function batchim(word: string): "" | "c" | "l" {
     const jong = (code - 0xac00) % 28;
     return jong === 0 ? "" : jong === 8 ? "l" : "c";
   }
+  // Units are read out (mm: 밀리미터), and words as words (static: 스태틱, timer: 타이머).
+  if (/(^|[\d\s])[mck]m$/.test(w)) return "";
+  if (/[a-z]{3}$/.test(w)) return ch === "l" ? "l" : /([cmnkp]|ng)$/.test(w) ? "c" : "";
   return LETTER_BATCHIM[ch.toLowerCase()] ?? "";
 }
 

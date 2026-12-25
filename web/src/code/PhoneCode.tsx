@@ -232,7 +232,7 @@ export function PhoneCode({ host, view, doc, text, files, active, onFile, comp, 
           {pins.map((p) => (
             <li key={p.key}>
               <p>📌 {p.say}</p>
-              {p.fix && <button className="fix" onClick={() => fix(renamePin(now(), p.fix!))}>{t("코드를 {pin|으로/로} 바꾸기", { pin: p.fix.to })}</button>}
+              {p.fix && <button className="fix" onClick={() => fix(renamePin(now(), p.fix!))}>{p.fix.swap ? t("코드의 {a|와/과} {b} 맞바꾸기", { a: p.fix.from, b: p.fix.to }) : t("코드를 {pin|으로/로} 바꾸기", { pin: p.fix.to })}</button>}
             </li>
           ))}
         </ul>

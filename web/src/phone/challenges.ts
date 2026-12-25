@@ -40,7 +40,12 @@ const DRIVE: Record<string, [off: Props, on: Props] | "press"> = {
   "soil-moisture": [{ moisture: 90 }, { moisture: 0 }],
   "ir-obstacle": [{ distance: 30 }, { distance: 5 }],
   "hc-sr04": [{ distance: 100 }, { distance: 10 }],
+  pir: [{ motion: 0, warmup: 3, delay: 3 }, { motion: 1 }],
 };
+/** Inputs with values for the console, but nothing to turn on and off by. */
+const TELLS = ["dht", "joystick"];
+/** When (ms) an input can first say "yes", how long it is held for a short one, and how much later it says "no". */
+const pace = (kind: string) => (kind === "pir" ? { from: 3500, hold: 500, after: 3000 } : { from: 1000, hold: 700, after: 0 });
 /** The names of "no" and "yes". */
 const SAID: Record<string, () => [off: string, on: string]> = {
   "tact-switch": () => [t("스위치를 놓았을 때"), t("스위치를 누르고 있을 때")],
@@ -51,6 +56,7 @@ const SAID: Record<string, () => [off: string, on: string]> = {
   "soil-moisture": () => [t("흙이 젖었을 때"), t("흙이 말랐을 때")],
   "ir-obstacle": () => [t("앞에 아무것도 없을 때"), t("앞에 물체가 있을 때")],
   "hc-sr04": () => [t("물체가 100 cm에 있을 때"), t("물체가 10 cm에 있을 때")],
+  pir: () => [t("움직임이 없을 때"), t("움직임이 있을 때")],
 };
 
 /** How strongly an output is on, 0–1. */
@@ -124,11 +130,11 @@ export function challengesFor(devices: Device[]): Challenge[] {
   const button = inputs.find((d) => DRIVE[d.kind] === "press");
   const sensor = inputs.find((d) => d !== button);
   const input = sensor ?? button;
-  const order = ["led-5mm", "neopixel-ring", "buzzer-passive"];
+  const order = ["led-5mm", "neopixel-ring", "buzzer-passive", "relay"];
   const lamps: Out[] = devices
-    .filter((d) => ["led-5mm", "buzzer-passive", "neopixel-ring"].includes(d.kind) || d.kind === "relay")
+    .filter((d) => order.includes(d.kind))
     .map((d) => ({ id: d.part, kind: d.kind, name: d.kind === "led-5mm" ? "LED" : d.name }));
-  const lamp = lamps.filter((o) => order.includes(o.kind)).sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))[0];
+  const lamp = lamps.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))[0];
   /** Put an input at "no" (0) or "yes" (1). */
   const put = (d: Device, at: number, yes: 0 | 1): Act => {
     const how = DRIVE[d.kind];
@@ -137,7 +143,10 @@ export function challengesFor(devices: Device[]): Challenge[] {
   const said = (d: Device) => SAID[d.kind]();
   const rest = inputs.map((d) => put(d, 0, 0)).filter((a) => "set" in a);
 
-  if (inputs.length)
+  // The starter code paints the ring by a value, not by `on`.
+  const byOn = lamp?.kind === "neopixel-ring" ? ` ${t("링을 level로 칠하고 있으면 pixels_fill(on ? 0x402000 : 0)으로 바꿔야 on을 따릅니다.")}` : "";
+
+  if (inputs.length || devices.some((d) => TELLS.includes(d.kind)))
     out.push({
       id: "calm",
       title: t("천천히 보여 주기"),
@@ -152,49 +161,54 @@ export function challengesFor(devices: Device[]): Challenge[] {
       },
     });
   if (lamp) {
+    // (The input it had must go on working.)
+    const again = input ? Math.max(2600, pace(input.kind).from) : 0;
     out.push({
       id: "b1",
       title: input ? t("파란 버튼으로도 켜기") : t("파란 버튼으로 켜기"),
       goal: input
         ? t("보드의 파란 버튼(B1)을 누르는 동안에도 {out|이/가} 켜지게 하세요.", { out: lamp.name })
         : t("보드의 파란 버튼(B1)을 누르는 동안에만 {out|이/가} 켜지게 하세요.", { out: lamp.name }),
-      hint: input ? t("B1은 누르면 0입니다. on의 조건에 || !pin_read(BUTTON)을 더해 보세요.") : t("B1은 누르면 0입니다. on을 !pin_read(BUTTON)으로 정해 보세요."),
-      ms: 2800,
-      acts: [...rest, ...press("B1", 1000, 1900)],
+      hint: (input ? t("B1은 누르면 0입니다. on의 조건에 || !pin_read(BUTTON)을 더해 보세요.") : t("B1은 누르면 0입니다. on을 !pin_read(BUTTON)으로 정해 보세요.")) + byOn,
+      ms: input ? again + 1500 : 2800,
+      acts: [...rest, ...press("B1", 1000, 1900), ...(input ? [put(input, again + 200, 1), put(input, again + 1450, 0)] : [])],
       judge: follows(lamp, [
         [600, 950, false, t("아무것도 누르지 않았을 때")],
         [1200, 1850, true, t("B1을 누르고 있을 때")],
         [2200, 2700, false, t("B1을 놓은 뒤")],
+        ...(input ? [[again + 700, again + 1400, true, said(input)[1]] as Expect] : []),
       ]),
     });
   }
   if (lamp && input) {
     const [no, yes] = said(input);
+    const { from, hold, after } = pace(input.kind);
+    const gone = from + hold + after;
     out.push({
       id: "invert",
       title: t("거꾸로 켜기"),
       goal: t("{no} 켜지고, {yes} 꺼지게 하세요.", { no, yes }),
-      hint: t("조건 전체를 괄호로 묶고 앞에 !를 붙이면 반대가 됩니다."),
-      ms: 2800,
-      acts: [...rest, put(input, 1200, 1), put(input, 2700, 0)],
+      hint: t("조건 전체를 괄호로 묶고 앞에 !를 붙이면 반대가 됩니다.") + byOn,
+      ms: from + 1800,
+      acts: [...rest, put(input, from + 200, 1), put(input, from + 1700, 0)],
       judge: follows(lamp, [
-        [600, 1150, true, no],
-        [1700, 2600, false, yes],
+        [600, from + 150, true, no],
+        [from + 700, from + 1600, false, yes],
       ]),
     });
-    if (lamp.kind !== "neopixel-ring")
+    if (["led-5mm", "buzzer-passive"].includes(lamp.kind))
       out.push({
         id: "blink",
         title: lamp.kind === "led-5mm" ? t("깜빡이는 경고등") : t("삐- 삐- 울리기"),
         goal: t("{yes} {out|이/가} 1초에 두 번쯤 켜졌다 꺼지게 하세요. 그렇지 않으면 꺼져 있어야 합니다.", { yes, out: lamp.name }),
         hint: t("millis() / 250 % 2는 0.25초마다 0과 1을 오갑니다. on && (millis() / 250 % 2)처럼 함께 쓰세요."),
-        ms: 4400,
-        acts: [...rest, put(input, 1000, 1), put(input, 4300, 0)],
+        ms: from + 3400,
+        acts: [...rest, put(input, from, 1), put(input, from + 3300, 0)],
         judge: (samples) => {
           const seen = new Seen(samples);
-          const early = follows(lamp, [[500, 950, false, no]])(samples);
+          const early = follows(lamp, [[500, from - 50, false, no]])(samples);
           if (early) return early;
-          const n = seen.times(lamp, 1300, 4200);
+          const n = seen.times(lamp, from + 300, from + 3200);
           return n < 4 || n > 9 ? t("{yes} 3초 동안 {n}번 켜졌습니다. 6번쯤이어야 합니다.", { yes, n }) : null;
         },
       });
@@ -202,14 +216,14 @@ export function challengesFor(devices: Device[]): Challenge[] {
       id: "hold",
       title: t("2초 더 켜 두기"),
       goal: t("{no}에도 {out|이/가} 바로 꺼지지 않고 2초쯤 더 켜져 있게 하세요.", { no, out: lamp.name }),
-      hint: t("조건이 참일 때마다 static uint32_t last에 millis()를 적어 두고, millis() - last < 2000이면 켜세요. 처음에는 꺼져 있도록 last가 0인지도 보세요."),
-      ms: 5200,
-      acts: [...rest, put(input, 1000, 1), put(input, 1700, 0)],
+      hint: t("조건이 참일 때마다 static uint32_t last에 millis()를 적어 두고, millis() - last < 2000이면 켜세요. 처음에는 꺼져 있도록 last가 0인지도 보세요.") + byOn,
+      ms: gone + 3500,
+      acts: [...rest, put(input, from, 1), put(input, from + hold, 0)],
       judge: follows(lamp, [
-        [500, 950, false, t("시작한 뒤 아무 일이 없을 때")],
-        [1400, 1650, true, yes],
-        [2000, 3200, true, t("{no}부터 1초가 지났을 때", { no })],
-        [4500, 5100, false, t("{no}부터 3초가 지났을 때", { no })],
+        [500, from - 50, false, t("시작한 뒤 아무 일이 없을 때")],
+        [from + 400, gone - 50, true, yes],
+        [gone + 300, gone + 1500, true, t("{no}부터 1초가 지났을 때", { no })],
+        [gone + 2800, gone + 3400, false, t("{no}부터 3초가 지났을 때", { no })],
       ]),
     });
   }
@@ -220,9 +234,9 @@ export function challengesFor(devices: Device[]): Challenge[] {
         title: t("한 번 누르면 켜고, 또 누르면 끄기"),
         goal: t("누를 때마다 {out|이/가} 켜졌다 꺼졌다 바뀌게 하세요.", { out: lamp.name }),
         hint:
-          button.kind === "tact-switch"
+          (button.kind === "tact-switch"
             ? t("static bool lamp를 만들고, button_pressed()가 참이면 lamp = !lamp로 뒤집으세요.")
-            : t("static bool lamp와 지난번 값을 기억할 변수를 만들고, 0에서 1로 바뀐 순간에만 lamp = !lamp로 뒤집으세요."),
+            : t("static bool lamp와 지난번 값을 기억할 변수를 만들고, 0에서 1로 바뀐 순간에만 lamp = !lamp로 뒤집으세요.")) + byOn,
         ms: 4000,
         acts: [...rest, ...press(button.part, 1000, 1150), ...press(button.part, 2400, 2550)],
         judge: follows(lamp, [
@@ -231,13 +245,13 @@ export function challengesFor(devices: Device[]): Challenge[] {
           [2900, 3900, false, t("두 번째로 눌렀다 놓은 뒤")],
         ]),
       });
-    else {
+    else if (sensor.kind !== "pir") {
       const [no, yes] = said(sensor);
       out.push({
         id: "mute",
         title: t("버튼으로 끄기"),
         goal: t("{yes} 켜진 {out|이/가} 버튼을 누르면 꺼지게 하세요. {no} 다시 준비되어, 다음번 {yes} 또 켜져야 합니다.", { no, yes, out: lamp.name }),
-        hint: t("static bool muted를 만드세요. 버튼을 누르면 1로, 조건이 거짓이 되면 0으로 바꾸고, on && !muted일 때만 켭니다."),
+        hint: t("static bool muted를 만드세요. 버튼을 누르면 1로, 조건이 거짓이 되면 0으로 바꾸고, on && !muted일 때만 켭니다.") + byOn,
         ms: 6200,
         acts: [...rest, put(sensor, 800, 1), ...press(button.part, 2000, 2150), put(sensor, 3600, 0), put(sensor, 4600, 1), put(sensor, 6100, 0)],
         judge: follows(lamp, [
@@ -308,12 +322,12 @@ export function challengesFor(devices: Device[]): Challenge[] {
       });
   }
   const sonar = devices.find((d) => d.kind === "hc-sr04");
-  if (sonar && lamp && lamp.kind !== "neopixel-ring")
+  if (sonar && lamp && ["led-5mm", "buzzer-passive"].includes(lamp.kind))
     out.push({
       id: "faster",
       title: t("가까울수록 빠르게"),
       goal: t("물체가 가까울수록 {out|이/가} 더 빨리 깜빡이게(울리게) 하세요. 18 cm보다 5 cm에서 훨씬 빨라야 합니다.", { out: lamp.name }),
-      hint: t("millis() / 250의 250 대신 cm * 20처럼 거리로 만든 값을 쓰세요. 0으로 나누지 않게 가장 작은 값을 정해 두세요."),
+      hint: t("먼저 int step = cm * 20; if (step < 40) step = 40;으로 정수를 만들고, on && (millis() / step % 2)처럼 쓰세요. step이 작을수록 빨리 깜빡입니다."),
       ms: 7000,
       acts: [...rest, { at: 0, set: sonar.part, props: { distance: 18 } }, { at: 3500, set: sonar.part, props: { distance: 5 } }],
       judge: (samples) => {
@@ -363,5 +377,16 @@ export function challengesFor(devices: Device[]): Challenge[] {
       },
     });
   const level_ = ["calm", "b1", "invert", "blink", "reverse", "dim", "colour", "hold", "toggle", "clock", "turns", "faster", "mute"];
-  return out.sort((a, b) => level_.indexOf(a.id) - level_.indexOf(b.id));
+  // (In English a sentence may begin with "when it is dark".)
+  const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+  return out
+    .sort((a, b) => level_.indexOf(a.id) - level_.indexOf(b.id))
+    .map((c) => ({
+      ...c,
+      goal: cap(c.goal),
+      judge: (samples, text) => {
+        const why = c.judge(samples, text);
+        return why && cap(why);
+      },
+    }));
 }

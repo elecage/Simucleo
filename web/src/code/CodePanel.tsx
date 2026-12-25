@@ -17,7 +17,7 @@ import { readTar } from "./tar.ts";
 import { maybeGunzip } from "./toolchain.ts";
 import { useEditorOffline } from "./offline.ts";
 import { elfKey } from "../upload/attach.ts";
-import { errorHelp, type Help } from "./errorHelp.ts";
+import { helpAll, type Help } from "./errorHelp.ts";
 import type { SourceFile } from "./build.ts";
 import ConfigPanel from "../cube/ConfigPanel.tsx";
 import { emptyConfig, nucleoDefaults, type CubeConfig } from "../cube/config.ts";
@@ -477,11 +477,11 @@ export default function CodePanel({ runner, code, onCode, examples, codeSeq, aut
   // ------------------------------------------------ problems
   const problems = useMemo(() => {
     const out: { key: string; file: string | null; line: number | null; severity: keyof typeof SEVERITY_LABEL; source: string; message: string; why?: string; help?: Help; of?: string }[] = [];
+    const textOf = (file: string | null) => result?.files.find((f) => f.path === file)?.text;
+    const helps = helpAll(result?.diagnostics ?? [], (f) => textOf(f) ?? "");
     for (const [i, d] of (result?.diagnostics ?? []).entries()) {
       // (Offered on the phone: `of` is the text the change is for.)
-      const of = result!.files.find((f) => f.path === d.file)?.text;
-      const help = errorHelp(d, of ?? "") ?? undefined;
-      out.push({ help, of, key: `b${i}`, file: d.file, line: d.line, severity: d.severity, source: d.tool === "ld" ? t("링커") : t("컴파일러"), message: d.message + (d.flag ? ` [${d.flag}]` : "") });
+      out.push({ help: helps[i], of: textOf(d.file), key: `b${i}`, file: d.file, line: d.line, severity: d.severity, source: d.tool === "ld" ? t("링커") : t("컴파일러"), message: d.message + (d.flag ? ` [${d.flag}]` : "") });
     }
     for (const i of issues) out.push({ key: `${i.file}:${i.line}:${i.rule}`, file: i.file, line: i.line, severity: i.severity, source: t("규칙: {rule}", { rule: RULE_TITLE[i.rule] }), message: i.message, why: i.why });
     return out;

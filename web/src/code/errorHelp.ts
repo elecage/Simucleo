@@ -18,6 +18,21 @@ const CALLS = (
   "HAL_Delay HAL_GetTick HAL_GPIO_WritePin HAL_GPIO_ReadPin HAL_GPIO_TogglePin HAL_GPIO_Init HAL_Init"
 ).split(" ");
 
+const KEYWORDS = new Set("auto bool break case char const continue default do double else enum extern false float for goto if inline int long register return short signed sizeof static struct switch true typedef union unsigned void volatile while".split(" "));
+/** Names of the Arduino world, for programs with kit.h. */
+const ARDUINO: Record<string, string> = {
+  delay: "wait_ms",
+  delayMicroseconds: "wait_us",
+  digitalWrite: "pin_write",
+  digitalRead: "pin_read",
+  analogRead: "adc_read",
+  HIGH: "1",
+  LOW: "0",
+};
+/** What a phone's keyboard may write for the signs of C. */
+const WIDE: Record<string, string> = { "；": ";", "，": ",", "（": "(", "）": ")", "｛": "{", "｝": "}", "“": '"', "”": '"', "‘": "'", "’": "'", "＝": "=", "＋": "+", "－": "-", "＜": "<", "＞": ">" };
+const wide = new RegExp(`[${Object.keys(WIDE).join("")}]`, "g");
+
 /** Edits from one word to the other (a swap of neighbours is one). */
 export function distance(a: string, b: string): number {
   const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array<number>(b.length).fill(0)]);
@@ -30,12 +45,15 @@ export function distance(a: string, b: string): number {
   return d[a.length][b.length];
 }
 
-function nearest(word: string, text: string): string | null {
-  const own = [...maskC(text, { preprocessor: false }).matchAll(/\b[A-Za-z_]\w+\b/g)].map((m) => m[0]);
+function nearest(word: string, text: string, call: boolean): string | null {
+  // (What is called is a function; what is not is none.)
+  const own = [...maskC(text, { preprocessor: false }).matchAll(/\b[A-Za-z_]\w+\b(?=(\s*\()?)/g)].filter((m) => !!m[1] === call).map((m) => m[0]);
   let best: string | null = null;
   let least = word.length < 3 ? 1 : word.length < 5 ? 1.5 : 2.5;
-  for (const w of [...CALLS, ...new Set(own)]) {
+  for (const w of [...(call ? CALLS : []), ...KEYWORDS, ...new Set(own)]) {
     if (w === word) continue;
+    // `cnt` is no slip of `int`: a word of the language only for its case.
+    if (KEYWORDS.has(w) && w !== word.toLowerCase()) continue;
     // Only the case is wrong: the likeliest of all.
     const d = w.toLowerCase() === word.toLowerCase() ? 0.5 : distance(w, word);
     if (d < least) [best, least] = [w, d];
@@ -58,18 +76,29 @@ export function errorHelp(d: Told, text: string): Help | null {
   const put = (insert: string, label: string, from = at, length = 0) => (from === null ? undefined : { label, from, to: from + length, insert });
   const m = d.message;
   let x: RegExpExecArray | null;
+  const row = lines[(d.line ?? 0) - 1] ?? "";
+  const bare = maskC(row, { preprocessor: false });
 
+  if (start !== null && new RegExp(wide.source).test(bare))
+    return { say: t("；나 （처럼 넓은 글자가 있습니다. 코드에는 영어 자판의 ; ( ) \"를 써야 합니다."), fix: put([...row].map((c, i) => (bare[i] === " " ? c : (WIDE[c] ?? c))).join(""), t("영어 글자로 바꾸기"), start, row.length) };
+  // for (int i = 0, i < 5, i++)
+  if (/\bfor\s*\(/.test(bare) && (bare.match(/;/g) ?? []).length < 2 && !/^(use of|call to)/.test(m)) return { say: t("for의 괄호 안은 쉼표가 아니라 ;로 나눕니다. 예: for (int i = 0; i < 5; i++)") };
+  if ((x = /^(?:use of undeclared identifier|call to undeclared function) '(elseif|elif|elsif)'/.exec(m))) return { say: t("else와 if는 띄어 씁니다."), fix: put("else if", t("{near|으로/로} 바꾸기", { near: "else if" }), at, x[1].length) };
   if (/^expected ';'/.test(m)) return { say: t("문장 끝에 ;(세미콜론)이 빠졌습니다."), fix: put(";", t("; 넣기")) };
   if ((x = /^expected '([)\]])'/.exec(m))) return { say: t("여는 괄호와 닫는 괄호의 수가 다릅니다. {c} 하나가 빠졌습니다.", { c: x[1] }), fix: put(x[1], t("{c} 넣기", { c: x[1] })) };
   if (/^expected '}'/.test(m)) return { say: t("{로 연 곳을 }로 닫지 않았습니다. 어느 { }가 짝이 없는지 보세요."), fix: put("\n}\n", t("끝에 } 넣기"), text.trimEnd().length) };
   if (/^extraneous closing brace/.test(m)) return { say: t("}가 하나 많습니다. 위쪽에서 }를 두 번 닫지 않았는지 보세요.") };
   if ((x = /^(?:use of undeclared identifier|call to undeclared (?:library )?function|unknown type name|no member named) '([^']+)'(?:.*?did you mean '([^']+)')?/.exec(m))) {
-    const near = x[2] ?? nearest(x[1], text);
-    if (near) return { say: t("'{name}'이라는 이름이 없습니다. {near|을/를} 쓰려던 것 같습니다.", { name: x[1], near }), fix: put(near, t("{near|으로/로} 바꾸기", { near }), at, x[1].length) };
+    const known = /"kit\.h"/.test(text) && Object.hasOwn(ARDUINO, x[1]) && ARDUINO[x[1]];
+    if (known) return { say: t("{name}: 아두이노에서 쓰는 이름입니다. 여기서는 {near|을/를} 씁니다.", { name: x[1], near: known }), fix: put(known, t("{near|으로/로} 바꾸기", { near: known }), at, x[1].length) };
+    if (x[1] === "pinMode" && /"kit\.h"/.test(text)) return { say: t("pinMode: 아두이노에서 쓰는 이름입니다. 여기서는 pin_out(핀), pin_in(핀), pin_in_pullup(핀)을 씁니다.") };
+    const called = at !== null && /^\w*\s*\(/.test(text.slice(at));
+    const near = x[2] && !(KEYWORDS.has(x[2]) && x[2] !== x[1].toLowerCase()) ? x[2] : nearest(x[1], text, called);
+    if (near) return { say: t("{name}: 이런 이름이 없습니다. {near|을/를} 쓰려던 것 같습니다.", { name: x[1], near }), fix: put(near, t("{near|으로/로} 바꾸기", { near }), at, x[1].length) };
     return {
       say: m.startsWith("call")
-        ? t("'{name}'이라는 함수가 없습니다. 이름의 철자와 대소문자를 보세요.", { name: x[1] })
-        : t("'{name}'이라는 이름이 없습니다. 철자를 보고, 변수라면 쓰기 전에 int {name} = 0;처럼 만드세요. { } 안에서 만든 변수는 그 밖에서 쓸 수 없습니다.", { name: x[1] }),
+        ? t("{name}: 이런 함수가 없습니다. 이름의 철자와 대소문자를 보세요.", { name: x[1] })
+        : t("{name}: 이런 이름이 없습니다. 철자를 보고, 변수라면 쓰기 전에 int {name} = 0;처럼 만드세요. { } 안에서 만든 변수는 그 밖에서 쓸 수 없습니다.", { name: x[1] }),
     };
   }
   if ((x = /^too (few|many) arguments to function call, expected (?:at least |at most |single argument '[^']+')?(\d*).*?have (\d+)|^too (few|many) arguments/.exec(m))) {
@@ -90,7 +119,12 @@ export function errorHelp(d: Told, text: string): Help | null {
     return { say: t("=는 값을 넣는 기호입니다. 같은지 비교하려면 ==를 쓰세요."), fix: put("==", t("==로 바꾸기"), eq, 1) };
   }
   if (/^expected expression/.test(m)) return { say: t("여기에 값이나 계산식이 있어야 합니다. 빈 괄호, 남은 쉼표, 앞줄의 빠진 것을 보세요.") };
-  if (/^expected (identifier or '\('|parameter declarator|function body)|^type specifier missing|must be a constant|^initializer element is not/.test(m))
+  if ((x = /^\s*((?:static|const|unsigned|int|float|bool|char|double|long|short)\b(?:\s+(?:int|float|bool|char|long|short)\b)*)\s*=/.exec(bare))) return { say: t("{kw} 뒤에 변수의 이름이 있어야 합니다. 예: int count = 0;", { kw: x[1] }) };
+  if (/^invalid operands to binary expression/.test(m))
+    return { say: /%/.test(bare) ? t("%(나머지)는 정수끼리만 됩니다. 소수가 섞였으면 int step = cm * 20;처럼 정수 변수에 먼저 넣으세요.") : t("이 두 값은 함께 계산할 수 없습니다. 값의 종류(숫자, 글자)를 보세요.") };
+  // (Only there: what is before the line has closed all it opened.)
+  const depth = start === null ? 0 : [...maskC(text.slice(0, start))].reduce((n, c) => n + (c === "{" ? 1 : c === "}" ? -1 : 0), 0);
+  if (depth <= 0 && /^expected (identifier or '\('|parameter declarator|function body)|^type specifier missing|must be a constant|^initializer element is not/.test(m))
     return { say: t("이 문장은 함수 밖에 있습니다. main()의 { } 안에 있어야 하는데, 위에서 }를 먼저 닫지 않았는지 보세요.") };
   if ((x = /^redefinition of '([^']+)'/.exec(m))) return { say: t("{name|을/를} 두 번 만들었습니다. 하나를 지우거나 이름을 바꾸세요.", { name: x[1] }) };
   if ((x = /^unused variable '([^']+)'/.exec(m)) || (x = /^variable '([^']+)' set but not used/.exec(m))) return { say: t("{name|을/를} 만들었지만 쓰지 않습니다. 그대로 두어도 돌아갑니다.", { name: x[1] }) };
@@ -103,4 +137,21 @@ export function errorHelp(d: Told, text: string): Help | null {
     return x[1] === "main" ? { say: t("main() 함수가 없습니다. 프로그램은 int main(void)에서 시작합니다.") } : { say: t("'{name}' 함수를 쓰지만 내용이 어디에도 없습니다. 철자를 보거나 그 함수를 만드세요.", { name: x[1] }) };
   if (/section .* will not fit|overflowed by/.test(m)) return { say: t("프로그램이나 변수가 보드의 메모리(플래시 512 KB, SRAM 96 KB)보다 큽니다. 큰 배열을 줄이세요.") };
   return null;
+}
+
+/**
+ * The help for each message of a build. A change is offered only for the
+ * first of what is wrong with a line, and `}` at the end only if nothing
+ * else is: what follows an error is often only its echo.
+ */
+export function helpAll(all: readonly (Told & { file: string | null; severity: string })[], textOf: (file: string | null) => string): (Help | undefined)[] {
+  const helps: (Help | undefined)[] = [];
+  for (const [i, d] of all.entries()) {
+    const help = errorHelp(d, textOf(d.file)) ?? undefined;
+    const echo = all
+      .slice(0, i)
+      .some((e, k) => e.file === d.file && (e.severity === "error" || !!helps[k]?.fix || /^missing terminating/.test(e.message)) && (e.line === d.line || /^expected '}'/.test(d.message)));
+    helps.push(help && echo ? { say: help.say } : help);
+  }
+  return helps;
 }

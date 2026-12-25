@@ -8,7 +8,7 @@ export interface PinIssue {
   key: string;
   say: string;
   /** The pin's name, wherever the code has it. */
-  fix?: { from: string; to: string };
+  fix?: { from: string; to: string; /** And the other way round. */ swap?: boolean };
 }
 
 type Role = "out" | "in" | "analog";
@@ -51,15 +51,22 @@ export function pinCheck(text: string, devices: Device[]): PinIssue[] {
   const out: PinIssue[] = [];
   /** Pins the code works with that nothing is on. */
   const lost = new Map<string, Role>();
+  /** What the code does with each pin. */
+  const does = new Map<string, Set<Role>>();
   const names = new Map([...code.matchAll(NAMED)].map((m) => [m[1] ?? m[3], m[2] ?? m[4]]));
   for (const [re, role] of CALLS)
     for (const m of code.matchAll(re)) {
       const pin = names.get(m[1]) ?? m[1];
-      if (/^[AD]\d+$/.test(pin) && !wired.has(pin)) lost.set(pin, role);
+      if (!/^[AD]\d+$/.test(pin)) continue;
+      does.set(pin, (does.get(pin) ?? new Set()).add(role));
+      // (D13 is the board's own LED.)
+      if (!wired.has(pin) && !(pin === "D13" && role === "out")) lost.set(pin, role);
     }
   // A program that works out its pins, or talks to any I2C part, may use what it does not name.
   const computes = /\(\s*Pin\s*\)/.test(code);
   const anyI2c = /\bi2c_\w+\s*\(/.test(code);
+  /** On a pin the code uses the other way: an output read, an input driven. */
+  const crossed: { d: Device; pin: string; out: boolean }[] = [];
   for (const d of devices) {
     const fixed = FIXED[d.kind];
     if (fixed) {
@@ -76,17 +83,33 @@ export function pinCheck(text: string, devices: Device[]): PinIssue[] {
       out.push({ key: `analog.${d.part}`, say: t("{name|은/는} 전압을 재는 핀(A0–A5)에 이어야 합니다. 지금은 {pin}입니다.", { name: d.name, pin }) });
       continue;
     }
-    if (used.has(pin)) continue;
+    if (used.has(pin)) {
+      const is = does.get(pin);
+      if (is && (s[1] === "out") !== is.has("out")) crossed.push({ d, pin, out: s[1] === "out" });
+      continue;
+    }
     const from = [...lost].find(([, role]) => role === s[1])?.[0];
     if (from) {
       lost.delete(from);
       out.push({ key: `pin.${d.part}`, say: t("{name|은/는} {pin}에 이어져 있는데 코드는 {from|을/를} 씁니다.", { name: d.name, pin, from }), fix: { from, to: pin } });
     } else if (!computes) out.push({ key: `none.${d.part}`, say: t("{pin}에 이은 {name|을/를} 쓰는 코드가 없습니다. ＋ 조각에서 넣으세요.", { name: d.name, pin }) });
   }
+  while (crossed.length) {
+    const a = crossed.shift()!;
+    const i = crossed.findIndex((b) => b.out !== a.out);
+    if (i >= 0) {
+      const [b] = crossed.splice(i, 1);
+      out.push({ key: `swap.${a.d.part}`, say: t("{a|와/과} {b}의 핀이 코드와 서로 바뀌었습니다 ({p}, {q}).", { a: a.d.name, b: b.d.name, p: a.pin, q: b.pin }), fix: { from: a.pin, to: b.pin, swap: true } });
+    } else
+      out.push({
+        key: `use.${a.d.part}`,
+        say: a.out ? t("{pin}에는 {name|이/가} 있는데 코드는 그 핀을 읽기만 합니다.", { name: a.d.name, pin: a.pin }) : t("{pin}에는 {name|이/가} 있는데 코드는 그 핀으로 내보냅니다.", { name: a.d.name, pin: a.pin }),
+      });
+  }
   for (const [pin] of lost) out.push({ key: `lost.${pin}`, say: t("코드가 쓰는 {pin}에 아무 부품도 이어져 있지 않습니다.", { pin }) });
   return out;
 }
 
-/** The changes that put one pin's name in place of another's, comments too. */
-export const renamePin = (text: string, { from, to }: { from: string; to: string }) =>
-  [...text.matchAll(new RegExp(String.raw`\b${from}\b`, "g"))].map((m) => ({ from: m.index, to: m.index + from.length, insert: to }));
+/** The changes that put one pin's name in place of another's (or exchange the two), comments too. */
+export const renamePin = (text: string, { from, to, swap }: { from: string; to: string; swap?: boolean }) =>
+  [...text.matchAll(new RegExp(String.raw`\b(?:${swap ? `${from}|${to}` : from})\b`, "g"))].map((m) => ({ from: m.index, to: m.index + m[0].length, insert: m[0] === from ? to : from }));

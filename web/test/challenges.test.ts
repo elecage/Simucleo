@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadAppModel } from "../scripts/appmodel.mjs";
 import { buildProject, installSdk, type BuildResult } from "../src/code/build.ts";
-import { errorHelp } from "../src/code/errorHelp.ts";
+import { errorHelp, helpAll } from "../src/code/errorHelp.ts";
 import { prepare, type ClangModule } from "../src/code/toolchain.ts";
 import type { PinRef, Project } from "../src/editor/model.ts";
 import type { Challenge, Sample } from "../src/phone/challenges.ts";
@@ -71,6 +71,15 @@ test("a pin that differs is found, and put right by name", () => {
   // A name given to the pin is followed.
   const by = m.pinCheck(wrong.replace(/pin_(out|write)\(D6/g, "pin_$1(LAMP").replace('#include "kit.h"', '#include "kit.h"\n#define LAMP D6'), d);
   assert.deepEqual(by.find((i: PinIssue) => i.fix?.to === "D7")?.fix, { from: "D6", to: "D7" });
+  // Exchanged: said, and both put right at once.
+  const crossed = text.replace(/\bD7\b|\bD4\b/g, (x) => (x === "D7" ? "D4" : "D7"));
+  const [swap, ...more]: PinIssue[] = m.pinCheck(crossed, d);
+  assert.ok(swap.fix?.swap && !more.length);
+  let back = crossed;
+  for (const c of [...m.renamePin(back, swap.fix)].reverse()) back = back.slice(0, c.from) + c.insert + back.slice(c.to);
+  assert.equal(back, text);
+  // The board's own LED needs no part.
+  assert.deepEqual(m.pinCheck(text.replace("pin_out(D7);", "pin_out(D7);\n  pin_out(D13);"), d), []);
   // Not a kit.h program: nothing to say.
   assert.deepEqual(m.pinCheck('#include "main.h"\n', d), []);
 });
@@ -135,6 +144,7 @@ describe("built with the shipped compiler", { skip, timeout: 240_000 }, () => {
   }
 
   const ON = /bool on = .*;/;
+  const RING = "pixels_fill(hsv(level * 360, 1, 0.3f));"; // the ring as the starter code paints it
   /** Each goal's answer, as its hint says it. */
   const CASES: [kinds: string[], answers: Record<string, [string | RegExp, string][]>][] = [
     [
@@ -151,7 +161,7 @@ describe("built with the shipped compiler", { skip, timeout: 240_000 }, () => {
     [
       ["hc-sr04", "buzzer-passive", "tact-switch"],
       {
-        faster: [[ON, "int pace = cm * 20 < 40 ? 40 : cm * 20;\n    bool on = cm > 0 && cm < NEAR_CM && (millis() / pace % 2);"]],
+        faster: [[ON, "int step = cm * 20; if (step < 40) step = 40;\n    bool on = cm > 0 && cm < NEAR_CM && (millis() / step % 2);"]],
         mute: [[ON, "bool near = cm > 0 && cm < NEAR_CM;\n    static bool muted;\n    if (button_pressed(&button)) muted = 1;\n    if (!near) muted = 0;\n    bool on = near && !muted;"]],
       },
     ],
@@ -164,6 +174,23 @@ describe("built with the shipped compiler", { skip, timeout: 240_000 }, () => {
         clock: [['lcd_print(1, "on %d", on);', 'lcd_print(1, "%lu", millis() / 1000);']],
       },
     ],
+    [
+      ["potentiometer", "neopixel-ring"],
+      {
+        b1: [[ON, "bool on = knob > KNOB_ON || !pin_read(BUTTON);"], [RING, "pixels_fill(on ? 0x402000 : 0);"]],
+        invert: [[ON, "bool on = !(knob > KNOB_ON);"], [RING, "pixels_fill(on ? 0x402000 : 0);"]],
+        hold: [[ON, "static uint32_t last;\n    if (knob > KNOB_ON) last = millis();\n    bool on = last && millis() - last < 2000;"], [RING, "pixels_fill(on ? 0x402000 : 0);"]],
+      },
+    ],
+    [
+      ["pir", "fan-5v"],
+      {
+        b1: [[ON, "bool on = moving || !pin_read(BUTTON);"]],
+        invert: [[ON, "bool on = !moving;"]],
+        hold: [[ON, "static uint32_t last;\n    if (moving) last = millis();\n    bool on = last && millis() - last < 2000;"]],
+      },
+    ],
+    [["pir", "led-5mm"], { blink: [[ON, "bool on = moving && (millis() / 250 % 2);"]] }],
     [["led-5mm", "led-5mm"], { b1: [[ON, "bool on = !pin_read(BUTTON);"]], turns: [["pin_write(D8, on);", "pin_write(D8, !on);"]] }],
     [
       ["touch-ttp223", "led-5mm", "tm1637"],
@@ -227,6 +254,27 @@ describe("built with the shipped compiler", { skip, timeout: 240_000 }, () => {
     assert.match((await slip([["bool on = pressed;", "bool on = pressed;\n    bool on = 1;"]])).say, /두 번/);
     assert.match((await slip([['"kit.h"', '"kit2.h"']])).say, /kit2\.h/);
     assert.match((await slip([["wait_ms(10);", "blink_all();"]])).say, /blink_all/);
+    const fixes = async (edits: [string | RegExp, string][]) => {
+      const text = change(good, edits);
+      const r = await build(text);
+      assert.ok(!r.ok);
+      return helpAll(r.diagnostics, () => text).map((h) => ({ ...h, text }));
+    };
+    // A variable that was never made is no slip of `int` or `static`.
+    for (const v of ["cnt = cnt + 1;", "state = !state;"]) for (const h of await fixes([["wait_ms(10);", v]])) assert.ok(!h.fix && /int (cnt|state) = 0;/.test(h.say!), h.say);
+    for (const h of await fixes([["wait_ms(10);", "for (int i = 0, i < 5, i++) pin_write(D7, i);"]])) assert.ok(!h.fix, h.fix?.label);
+    assert.match((await fixes([["wait_ms(10);", "for (int i = 0, i < 5, i++) pin_write(D7, i);"]]))[0].say!, /for/);
+    // Whatever is offered for the first message builds, or leaves less wrong; nothing else is offered for its line.
+    for (const [bad, ok] of [["pin_write(D7, on)；", "pin_write(D7, on);"], ["delay(10);", "wait_ms(10);"], ["pin_write(D7, HIGH);", "pin_write(D7, 1);"], ["pin_write(D7, True);", "pin_write(D7, true);"], ["if (on) wait_ms(1);\n    elseif (!on) wait_ms(2);", "else if (!on) wait_ms(2);"], ["If (on) wait_ms(2);", "if (on) wait_ms(2);"]]) {
+      const got = (await fixes([["pin_write(D7, on);", bad]])).filter((h) => h.fix);
+      assert.equal(got.length, 1, bad);
+      const { fix, text } = got[0];
+      const after = text.slice(0, fix!.from) + fix!.insert + text.slice(fix!.to);
+      assert.ok(after.includes(ok), bad);
+      assert.ok((await build(after)).ok, bad);
+    }
+    assert.ok((await fixes([[/printf\("button[^"]*"/, 'printf("button']])).every((h) => !h.fix), "no } for a \"");
+    assert.match((await slip([["bool on = pressed;", "float cm = 5;\n    bool on = millis() / (cm * 20) % 2;"]])).say, /정수/);
     assert.match((await slip([["int main(void)", "int start(void)"]])).say, /main\(\)/);
     assert.match((await slip([['printf("button', "printf(\"button\n"]])).say, /닫는/);
   });

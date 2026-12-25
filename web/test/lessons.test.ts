@@ -107,6 +107,9 @@ test("Korean particles follow the last sound, Latin letters and digits included"
   assert.equal(josa("PA5", "이/가"), "PA5가");
   assert.equal(josa("저항", "이/가"), "저항이");
   assert.equal(josa("LED", "이/가"), "LED가");
+  assert.equal(josa("LED 5mm", "을/를"), "LED 5mm를");
+  assert.equal(josa("static", "을/를"), "static을");
+  assert.equal(josa("count", "을/를"), "count를");
   assert.equal(josa("3V3", "으로/로"), "3V3으로");
   assert.equal(josa("GND", "으로/로"), "GND로");
   assert.equal(josa("PA7", "으로/로"), "PA7로");

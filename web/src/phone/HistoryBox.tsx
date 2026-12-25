@@ -15,21 +15,21 @@ interface Props {
 }
 
 /** Lines of one that the other does not have. */
-function differing(a: string, b: string): number {
+function differing(a: string, b: string): string[] {
   const left = new Map<string, number>();
   for (const l of b.split("\n")) left.set(l, (left.get(l) ?? 0) + 1);
   return a.split("\n").filter((l) => {
     const n = left.get(l) ?? 0;
     if (n) left.set(l, n - 1);
-    return !n;
-  }).length;
+    return !n && l.trim();
+  });
 }
 const codeOf = (p: Project) => p.code?.files.map((f) => f.text).join("\n") ?? "";
 const circuitOf = (p: Project) => JSON.stringify([p.parts.map(({ id, kind, x, y }) => [id, kind, x, y]), p.wires.map((w) => [w.a, w.b])]);
 
 function when(at: number): string {
   const d = new Date(at);
-  const time = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  const time = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString()} ${time}`;
 }
 
@@ -38,13 +38,19 @@ export function HistoryBox({ id, project, onPick, onClose }: Props) {
   const [asking, setAsking] = useState<State | null>(null);
   useEffect(() => void loadStates(id).then((all) => setStates(all.map((s) => ({ ...s, project: parse(s.work.project).project })).reverse())), [id]);
   const about = (p: Project) => {
-    const lines = Math.max(differing(codeOf(p), codeOf(project)), differing(codeOf(project), codeOf(p)));
+    const [there, here] = [differing(codeOf(p), codeOf(project)), differing(codeOf(project), codeOf(p))];
+    const lines = Math.max(there.length, here.length);
     const parts = p.parts.length - project.parts.length;
     const said = [
       lines ? t("코드 {n}줄 다름", { n: lines }) : "",
       parts ? t("부품 {n}개", { n: parts > 0 ? `+${parts}` : `−${-parts}` }) : circuitOf(p) !== circuitOf(project) ? t("배선 다름") : "",
     ].filter(Boolean);
-    return said.length ? said.join(" · ") : t("지금과 같음");
+    return (
+      <>
+        <span>{said.length ? said.join(" · ") : t("지금과 같음")}</span>
+        {there[0] && <code>{there[0].trim()}</code>}
+      </>
+    );
   };
   return (
     <div className="overlay" role="dialog" aria-label={t("이전 상태로 돌아가기")} onClick={(e) => e.target === e.currentTarget && onClose()}>
@@ -57,7 +63,7 @@ export function HistoryBox({ id, project, onPick, onClose }: Props) {
           {states?.map((s) => (
             <li key={s.at}>
               <button onClick={() => setAsking(s)}>
-                <b>{when(s.at)}</b> <span>{about(s.project)}</span> {s.left && <em>{t("돌아가기 직전")}</em>}
+                <b>{when(s.at)}</b> {about(s.project)} {s.left && <em>{t("돌아가기 직전")}</em>}
               </button>
             </li>
           ))}

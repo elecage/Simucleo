@@ -977,6 +977,7 @@ export function App() {
           examples={examples}
           project={project}
           wiring={wiringCtx}
+          stamp={(l) => stamped(myLessons, l)}
           onSaveMine={(l) => saveMine([stamped(myLessons, l)])}
           onPreview={(l) => {
             setPreview((p) => ({ lesson: l, seq: (p?.seq ?? 0) + 1 }));

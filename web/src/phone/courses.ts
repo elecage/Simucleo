@@ -1,5 +1,6 @@
 // "수업 묶음" on the phone: those kept here, and how far their tasks are.
 import { idbEntries, idbGet, idbUpdate, parse } from "../editor/project";
+import { canonicalJson } from "../lessons/integrity";
 import type { Lesson } from "../lessons/types";
 import { evaluateWiring } from "../lessons/wiring";
 import type { Course, Started } from "../share/course";
@@ -39,5 +40,8 @@ function wired(w: Work): boolean {
   }
 }
 
-/** With the lessons of "내 레슨" as they are now. */
-export const refreshed = (c: Course, mine: Lesson[]): Course => ({ ...c, items: c.items.map((x) => ("made" in x ? { made: mine.find((l) => l.id === x.made.id) ?? x.made } : x)) });
+/** With the lessons of "내 레슨" as they are now; then it is a newer one, for those who have it. */
+export function refreshed(c: Course, mine: Lesson[]): Course {
+  const items = c.items.map((x) => ("made" in x ? { made: mine.find((l) => l.id === x.made.id) ?? x.made } : x));
+  return canonicalJson(items) === canonicalJson(c.items) ? c : { ...c, items, changed: new Date().toISOString() };
+}

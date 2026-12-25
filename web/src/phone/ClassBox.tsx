@@ -142,7 +142,7 @@ export function ClassBox({ merged, lesson }: { merged: Merged; lesson?: LessonCo
           ))}
         </details>
       )}
-      <details>
+      {columns.length > 0 && <details>
         <summary>{t("반 전체를 한 표로")}</summary>
         <div className="class-table">
           <table data-testid="class-table">
@@ -173,7 +173,7 @@ export function ClassBox({ merged, lesson }: { merged: Merged; lesson?: LessonCo
         </div>
         <p className="touch-hint">{t("✔ 모두 함, 1/3 셋 가운데 하나 함, – 안 냄")}</p>
         <button onClick={() => void handOver(`${slug(r.name)}.csv`, new Blob(["\ufeff", csv()], { type: "text/csv" }))}>{t("이 표를 저장 (CSV)")}</button>
-      </details>
+      </details>}
     </section>
   );
 }

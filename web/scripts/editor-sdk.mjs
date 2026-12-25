@@ -161,6 +161,9 @@ function toolchain() {
   add(join(fw, "hal-spi-sd-logger"), "include/hal", (r) => r === "ffconf.h");
   add(join(vendor, "cmsis_device_f4", "Include"), "include/device", header);
   add(join(vendor, "CMSIS", "Include"), "include/cmsis", header);
+  // FreeRTOS, for the "rtos" template.
+  for (const d of [join(fw, "freertos-common", "Inc"), join(vendor, "freertos", "include"), join(vendor, "freertos", "portable", "GCC", "ARM_CM4F"), join(vendor, "freertos", "CMSIS_RTOS_V2"), join(vendor, "CMSIS", "RTOS2", "Include")])
+    add(d, "include/freertos", header);
   add(join(sdkBuild, "include", "libc"), "include/libc", header);
   add(join(sdkBuild, "lib"), "lib", () => true);
   for (const [from, to] of [
@@ -168,6 +171,7 @@ function toolchain() {
     [join(vendor, "cmsis_device_f4", "LICENSE.md"), "licenses/cmsis_device_f4.md"],
     [join(vendor, "CMSIS", "LICENSE.txt"), "licenses/CMSIS.txt"],
     [join(vendor, "fatfs", "LICENSE.md"), "licenses/fatfs.md"],
+    [join(vendor, "freertos", "LICENSE.md"), "licenses/freertos.md"],
     ["/usr/share/doc/libnewlib-arm-none-eabi/copyright", "licenses/newlib.txt"],
     ["/usr/share/doc/gcc-arm-none-eabi/copyright", "licenses/libgcc.txt"],
   ]) {

@@ -15,7 +15,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildProject, installSdk, type SourceFile } from "../src/code/build.ts";
 import { prepare, type ClangModule } from "../src/code/toolchain.ts";
 import { exampleFiles, type ExampleCode } from "../src/code/project.ts";
-import type { ToolchainManifest } from "../src/code/sdk.ts";
+import type { Template, ToolchainManifest } from "../src/code/sdk.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pub = join(here, "..", "public");
@@ -40,9 +40,9 @@ async function setup() {
   await installSdk(s, loaded.sdk);
   return { s, written: new Set<string>() };
 }
-async function build(files: SourceFile[]) {
+async function build(files: SourceFile[], template: Template = "hal") {
   session ??= await setup();
-  return buildProject(session.s, files, session.written);
+  return buildProject(session.s, files, session.written, template);
 }
 
 /** Run an ELF for `ms` of simulated time; PA5 toggles and the console. */
@@ -109,7 +109,7 @@ test("every example the code tab offers builds with the shipped SDK and runs", {
   const failed: string[] = [];
   for (const ex of editable) {
     const files = await exampleFiles(ex.code!, async (url) => readFileSync(join(pub, url), "utf8"));
-    const r = await build(files!);
+    const r = await build(files!, ex.code!.template);
     if (!r.ok) {
       failed.push(`${ex.file}: ${r.diagnostics.filter((d) => d.severity === "error").map((d) => `${d.file}:${d.line} ${d.message}`).join("; ")}`);
       continue;
@@ -121,6 +121,24 @@ test("every example the code tab offers builds with the shipped SDK and runs", {
     if (a.stopped !== gcc.stopped) failed.push(`${ex.file}: stopped ${a.stopped}, the gcc build ${gcc.stopped}`);
   }
   assert.deepEqual(failed, []);
+});
+
+test("the FreeRTOS examples built here do what the gcc builds do, and an edit of a task shows", { skip, timeout: 240_000 }, async () => {
+  for (const name of ["freertos-two-tasks", "freertos-queue-uart"]) {
+    const text = readFileSync(join(FW, name, "main.c"), "utf8");
+    const r = await build([{ path: "Core/Src/main.c", text }], "rtos");
+    assert.equal(r.ok, true, r.log);
+    const [a, gcc] = [await run(r.elf!, 1500), await run(new Uint8Array(readFileSync(join(pub, "examples", `${name}.elf`))), 1500)];
+    assert.equal(a.stopped, false);
+    assert.ok(Math.abs(a.toggles - gcc.toggles) <= 1, `${name}: LD2 ${a.toggles}, gcc ${gcc.toggles}`);
+    // (Free heap and stack differ with the compiler.)
+    const lines = (s: string) => s.replace(/\d+/g, "#").split("\n").length;
+    assert.ok(a.console.length > 20 && Math.abs(lines(a.console) - lines(gcc.console)) <= 1, `${name}: ${a.console}\n-- gcc:\n${gcc.console}`);
+    assert.ok(a.files.includes("/firmware/vendor/freertos/tasks.c"), a.files.join("\n"));
+  }
+  const text = readFileSync(join(FW, "freertos-two-tasks", "main.c"), "utf8");
+  const fast = await build([{ path: "Core/Src/main.c", text: text.replace(/osDelay\(\d+\)/, "osDelay(50)") }], "rtos");
+  assert.ok((await run(fast.elf!, 1500)).toggles > 20);
 });
 
 test("a syntax error gives a parsed error at its line and no ELF; an undefined function a linker error", { skip, timeout: 240_000 }, async () => {

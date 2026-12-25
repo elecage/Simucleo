@@ -77,6 +77,7 @@ function fromCsv(source: string, text: string): LoadedResult[] {
   const rows = parseCsv(text);
   const head = rows[0] ?? [];
   const col = (name: string) => head.indexOf(name);
+  if (head.slice(0, 3).join() === "student,integrity,files") return [{ source, kind: "csv", integrity: "unverified", error: t("모아 보기에서 저장한 표는 다시 넣을 수 없습니다. 학생이 보낸 링크나 결과 파일을 넣으세요.") }];
   if (col("student") < 0 || col("lesson_id") < 0) return [{ source, kind: "csv", integrity: "unverified", error: t("실습 결과 CSV가 아닙니다 (머리글)") }];
   const get = (r: string[], name: string) => (col(name) >= 0 ? (r[col(name)] ?? "") : "");
   const byStudent = new Map<string, ResultsFile>();
@@ -259,6 +260,8 @@ export interface StepCell {
   total: number;
   /** Checks never run (not graded yet); counted in `total`, not passed. */
   pending: number;
+  /** Some passed, and the circuit or code was changed since (goals of a task). */
+  changed?: true;
   /** From the start of the lesson to the step's last check passing. */
   timeMs?: number;
 }
@@ -301,7 +304,7 @@ export function lessonCell(e: Entry): LessonCell {
     const status = passed === checks.length ? "pass" : passed ? "partial" : "fail";
     const last = checks.map((c) => c.at).sort().at(-1);
     const pending = checks.filter((c) => c.pending).length;
-    steps[index] = { status, passed, total: checks.length, pending, ...(status === "pass" && ms(l.startedAt, last) !== undefined ? { timeMs: ms(l.startedAt, last) } : {}) };
+    steps[index] = { status, passed, total: checks.length, pending, ...(checks.some((c) => c.pass && c.changed === true) ? { changed: true } : {}), ...(status === "pass" && ms(l.startedAt, last) !== undefined ? { timeMs: ms(l.startedAt, last) } : {}) };
   }
   // Counted from the checks, not the file's own totals.
   const total = l.checks.length;
@@ -437,6 +440,9 @@ export function tableRows(m: Merged, opts: TableOptions = {}): Row[] {
 
 // -------------------------------------------------------------------- CSV
 
+/** Said of a goal that was reached, with the circuit or code changed since. */
+export const CHANGED = t("이룬 뒤 고침");
+
 export const INTEGRITY_KO: Record<Integrity, string> = { verified: t("검증됨"), tampered: t("변조됨"), unverified: t("검증 안 됨") };
 
 /** "3분 20초" */
@@ -482,7 +488,7 @@ export function tableCsv(m: Merged, rows: Row[], lesson?: string): string {
       );
       for (const s of c.steps) {
         const sc = cell.steps[s.index];
-        line.push(!sc ? "" : (sc.status === "partial" ? `partial ${sc.passed}/${sc.total}` : sc.status) + (sc.pending ? t(" (미채점 {n})", { n: sc.pending }) : ""));
+        line.push(!sc ? "" : (sc.status === "partial" ? `partial ${sc.passed}/${sc.total}` : sc.status) + (sc.pending ? t(" (미채점 {n})", { n: sc.pending }) : "") + (sc.changed ? ` (${CHANGED})` : ""));
       }
     }
     out.push(line);

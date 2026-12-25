@@ -29,10 +29,10 @@ export function currentView(): View {
   });
 }
 
-/** Open the other screen (keeps the language in the address). */
-export function switchView(view: View) {
+/** Open the other screen (keeps the language in the address); `same`: with what the address opens. */
+export function switchView(view: View, same = false) {
   const url = new URL(location.href);
   url.searchParams.set("view", view);
-  url.hash = "";
+  if (!same) url.hash = "";
   location.assign(url);
 }

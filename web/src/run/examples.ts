@@ -28,7 +28,7 @@ export interface Example {
   /** A project file with the wiring this firmware expects. */
   project?: string;
   /** M33: the code tab can start from it (its main.c, and its other files, under examples/src/). */
-  code?: { template: "hal"; main: string; more?: string[] };
+  code?: { template: "hal" | "rtos"; main: string; more?: string[] };
   /** M37: files to send to the board (the console's XMODEM transfer), under examples/. */
   files?: { file: string; description: string }[];
 }

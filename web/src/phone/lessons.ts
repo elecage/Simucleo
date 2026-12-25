@@ -28,7 +28,10 @@ export const nameOf = (kind: string) => PART_BY_KIND[kind]?.name ?? kind;
 /** A chosen signal as the board prints it: `D7`, `GND`, `PB13`. */
 export const pinName = (signal: string) => HEADER.get(signal) ?? signal;
 
-const context = (c: Circuit): WiringContext => ({
+/** A text about MCU pins, with their names on the board: `PA8` → `D7`. */
+export const onBoard = (text: string) => text.replace(/\bP[A-H]\d{1,2}(?: \(([AD]\d{1,2})\))?/g, (all, name) => name ?? pinName(all));
+
+export const context = (c: Circuit): WiringContext => ({
   parts: c.parts,
   nets: projectNets(c).map((pins) => ({ pins })),
   boardSignal: (kind, pin) => (kind === nucleoF401re.kind ? nucleoSignal(pin) : undefined),

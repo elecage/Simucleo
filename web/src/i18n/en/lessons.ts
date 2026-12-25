@@ -58,7 +58,7 @@ export const LESSONS: Record<string, string> = {
   "버튼": "Button",
   "가변저항": "Potentiometer",
   "서보": "Servo",
-  "{name|이/가} 없습니다. 왼쪽 부품 목록에서 '{part}'을(를) 추가하세요.":
+  "{name|이/가} 없습니다. 부품 목록에서 '{part}'을(를) 추가하세요.":
     "There is no {name}. Add '{part}' from the part list on the left.",
   "{name} {need}개가 필요합니다 (지금 {have}개).": "{need} × {name} needed (now {have}).",
   "{name|이/가} 없습니다.": "There is no {name}.",

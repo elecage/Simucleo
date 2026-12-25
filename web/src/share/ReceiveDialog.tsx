@@ -15,14 +15,18 @@ interface Props {
   onSaveCurrent(): void;
   /** Add the link's lesson result to the teacher view (without opening the project). */
   onAddResult?: () => void;
+  /** The link's task: `started` here before; `onPhone`: only the phone screen can open it. */
+  task?: { started?: boolean; onPhone?: () => void; /** What is given has changed since it was started: from the start again. */ onFresh?: () => void };
 }
 
 const BADGE: Record<string, string> = { verified: t("✅ 검증됨"), tampered: t("⚠ 변조됨"), unverified: t("검증 안 됨") };
 const STRIP: Record<string, string> = { none: "", debug: t(", 디버그 정보 뺌"), all: t(", 디버그 정보·기호표 뺌") };
 const cut = (s: string, n = 80) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
-export function ReceiveDialog({ incoming, current, lessonTitle, onOpen, onCancel, onSaveCurrent, onAddResult }: Props) {
+export function ReceiveDialog({ incoming, current, lessonTitle, onOpen, onCancel, onSaveCurrent, onAddResult, task }: Props) {
   const r = incoming.received;
+  /** A result from a student, for the teacher: collecting it is what the link is for. */
+  const collect = !!r?.result?.file && !!onAddResult;
   return (
     <div className="overlay" role="dialog" aria-label={t("공유 링크 열기")}>
       <div className="overlay-box share-box receive-box">
@@ -44,6 +48,11 @@ export function ReceiveDialog({ incoming, current, lessonTitle, onOpen, onCancel
             <>
               <p>{t("이 링크에 든 것:")}</p>
               <ul className="share-summary" data-testid="receive-summary">
+                {r.task && (
+                  <li data-testid="receive-task">
+                    📝 {t("과제:")} <b>{cut(r.task.title, 60)}</b> · {t("확인할 것 {n}개", { n: r.task.goals.length + r.task.wiring.length })}
+                  </li>
+                )}
                 <li>
                   {t("프로젝트")} <b data-testid="receive-name">{cut(r.loaded.name ?? t("(이름 없음)"))}</b> ·{" "}
                   {t("부품 {parts}개 · 와이어 {wires}개", { parts: r.loaded.project.parts.length, wires: r.loaded.project.wires.length })}
@@ -60,10 +69,11 @@ export function ReceiveDialog({ incoming, current, lessonTitle, onOpen, onCancel
                 {r.lesson && <li>{t("실습:")} {lessonTitle ?? t("{id} (이 브라우저에 없는 실습이라 열지 않음)", { id: r.lesson })}</li>}
                 {r.result && (
                   <li data-testid="receive-result">
-                    {t("실습 결과:")}{" "}
+                    {task && r.result.file?.lessons[0]?.title ? `${cut(String(r.result.file.lessons[0].title), 60)}:` : t("실습 결과:")}{" "}
                     {r.result.file ? (
                       <>
-                        {cut(r.result.file.student || t("(이름 없음)"), 40)} · {t("실습 {n}개", { n: r.result.file.lessons.length })}{" "}
+                        {cut(r.result.file.student || t("(이름 없음)"), 40)} ·{" "}
+                        {task && r.result.file.lessons.length === 1 ? `${r.result.file.lessons[0].checks.filter((c) => c.pass && !c.pending).length}/${r.result.file.lessons[0].checks.length}` : t("실습 {n}개", { n: r.result.file.lessons.length })}{" "}
                         <span className={`badge ${r.result.integrity}`}>{BADGE[r.result.integrity]}</span>
                       </>
                     ) : (
@@ -77,7 +87,11 @@ export function ReceiveDialog({ incoming, current, lessonTitle, onOpen, onCancel
                   </li>
                 ))}
               </ul>
-              {current.dirty ? (
+              {r.task && task ? (
+                <p className="hint">
+                  {task.onPhone ? t("과제는 폰 화면에서 합니다. 여기서 열면 회로만 열립니다.") : task.onFresh ? t("선생님이 이 과제를 고쳤습니다. 새로 시작하면 바뀐 회로와 코드를 받고, 하던 것도 ‘내 것’에 남습니다. 이어서 하면 할 말만 바뀝니다.") : task.started ? t("이미 시작한 과제입니다. 하던 것을 이어서 엽니다.") : t("열면 ‘내 것’에 담깁니다. 하던 다른 회로는 그대로입니다.")}
+                </p>
+              ) : current.dirty ? (
                 <p className="hint warn" data-testid="receive-warning">
                   {t("⚠ 열면 지금 프로젝트")} <b>{cut(current.name, 40)}</b>
                   {t("(부품 {parts}개, 와이어 {wires}개)가 이 링크의 회로로 바뀝니다. 남기려면 먼저", { parts: current.parts, wires: current.wires })}{" "}
@@ -87,15 +101,21 @@ export function ReceiveDialog({ incoming, current, lessonTitle, onOpen, onCancel
                   {t("하세요.")}
                 </p>
               ) : (
-                <p className="hint">{t("열면 지금 빈 보드가 이 링크의 회로로 바뀝니다.")}</p>
+                <p className="hint">{!task ? t("열면 지금 빈 보드가 이 링크의 회로로 바뀝니다.") : collect ? t("추가하면 ‘내 것’의 결과 모아 보기에 담깁니다. 열면 회로만 봅니다.") : t("열어 볼 수 있습니다. 남겨 두려면 ⋯ 메뉴에서 내 회로로 복사하세요.")}</p>
               )}
               <div className="share-row">
-                <button className="primary" onClick={onOpen}>
-                  {t("열기")}
+                {task?.onPhone && r.task && (
+                  <button className="primary" onClick={task.onPhone}>
+                    {t("📱 폰 화면에서 과제 열기")}
+                  </button>
+                )}
+                <button className={(task?.onPhone && r.task) || (collect && task) ? "" : "primary"} onClick={onOpen}>
+                  {r.task && task && !task.onPhone ? (task.started ? t("이어서 하기") : t("과제 시작")) : t("열기")}
                 </button>
+                {r.task && task?.onFresh && <button onClick={task.onFresh}>{t("새로 시작")}</button>}
                 <button onClick={onCancel}>{t("취소")}</button>
-                {r.result?.file && onAddResult && (
-                  <button onClick={onAddResult} title={t("회로는 열지 않고 결과만 선생님용 모아보기 표에 넣습니다")}>
+                {collect && (
+                  <button className={task ? "primary" : ""} onClick={onAddResult} title={t("회로는 열지 않고 결과만 선생님용 모아보기 표에 넣습니다")}>
                     {t("👩‍🏫 결과 모아보기에 추가")}
                   </button>
                 )}

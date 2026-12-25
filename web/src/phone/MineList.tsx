@@ -15,11 +15,13 @@ interface Props {
   lessons: LessonEntry[];
   onFile: (f: File) => void;
   onPick: (id: string) => void;
+  /** "결과 모아 보기". */
+  onResults: () => void;
   onLesson: (l: Lesson) => void;
   onRemoveLesson: (id: string) => void;
 }
 
-export function MineList({ seq, lessons, onFile, onPick, onLesson, onRemoveLesson }: Props) {
+export function MineList({ seq, lessons, onFile, onPick, onResults, onLesson, onRemoveLesson }: Props) {
   const [mine, setMine] = useState<MyCircuit[] | null>(null);
   const file = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -33,6 +35,7 @@ export function MineList({ seq, lessons, onFile, onPick, onLesson, onRemoveLesso
     <div className="gallery-list lesson-cards" data-testid="mine">
       <div className="mine-new">
         <button onClick={() => file.current?.click()}>{t("📂 파일 열기")}</button>
+        <button onClick={onResults}>{t("👩‍🏫 결과 모아 보기")}</button>
         <input
           ref={file}
           type="file"
@@ -52,7 +55,7 @@ export function MineList({ seq, lessons, onFile, onPick, onLesson, onRemoveLesso
           {mine?.map((c) => (
             <button key={c.id} className="gallery-card" data-mine={c.id} onClick={() => onPick(c.id)}>
               <b>{c.name || t("(이름 없음)")}</b>
-              <span className="dim">{when(c.at)}</span>
+              <span className="dim">{c.task && `📝 ${t("과제")} · `}{when(c.at)}</span>
             </button>
           ))}
         </div>

@@ -15,7 +15,7 @@ interface Props {
 }
 
 // Keep letters of any script (Korean names stay readable), digits, . and -.
-const slug = (s: string) => s.trim().replace(/[^\p{L}\p{N}.-]+/gu, "_") || "simucleo";
+export const slug = (s: string) => s.trim().replace(/[^\p{L}\p{N}.-]+/gu, "_") || "simucleo";
 
 /** Download the project as a `.simucleo.json` file. */
 export function saveProjectFile(project: Project, name: string, runner: Pick<Runner, "firmware" | "firmwareExample" | "firmwareBytes">, withElf: boolean) {
@@ -31,23 +31,26 @@ export function saveProjectFile(project: Project, name: string, runner: Pick<Run
   download(`${slug(name)}.simucleo.json`, new Blob([serialize(project, name, fw)], { type: "application/json" }));
 }
 
+/** The circuit on screen, the schematic or the breadboard, as a PNG. */
+export async function pictureOf(within: ParentNode = document): Promise<Blob | null> {
+  const el = shown(within);
+  return el && svgToPng(exportSvg(el));
+}
+const shown = (within: ParentNode) => [...within.querySelectorAll<SVGSVGElement>("svg.schematic, svg.canvas")].find((e) => e.getClientRects().length > 0) ?? null;
+
 export function ProjectMenu({ project, name, runner, onNew, onOpenText }: Props) {
   const [withElf, setWithElf] = useState(true);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const save = () => saveProjectFile(project, name, runner, withElf);
 
-  // The view on screen: the schematic or the breadboard.
-  const svg = () =>
-    [...document.querySelectorAll<SVGSVGElement>("svg.schematic, svg.canvas")].find((e) => e.getClientRects().length > 0) ??
-    null;
   const saveSvg = () => {
-    const el = svg();
+    const el = shown(document);
     if (el) download(`${slug(name)}.svg`, new Blob([exportSvg(el)], { type: "image/svg+xml" }));
   };
   const savePng = async () => {
-    const el = svg();
-    if (el) download(`${slug(name)}.png`, await svgToPng(exportSvg(el)));
+    const png = await pictureOf();
+    if (png) download(`${slug(name)}.png`, png);
   };
 
   // In the bar, or in the "⋯" menu of a small screen.

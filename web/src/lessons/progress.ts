@@ -11,6 +11,8 @@ export interface CheckRecord {
   at: string;
   hint?: string;
   detail?: string;
+  /** Of a goal of a task: passed, but the circuit or code was changed since. */
+  changed?: true;
 }
 
 export interface LessonProgress {
@@ -42,7 +44,7 @@ export const BACKUP_KEY = "lessons:backup";
 export const checkKey = (step: number, check: number) => `${step}.${check}`;
 
 /** 32-bit FNV-1a, hex: a short, synchronous fingerprint (not security). */
-function fnv1a(text: string): string {
+export function fnv1a(text: string): string {
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
     h ^= text.charCodeAt(i);

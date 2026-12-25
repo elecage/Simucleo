@@ -5,15 +5,17 @@
 // links. Pure; unit tested in test/m33.test.ts.
 import { t } from "../i18n/index.ts";
 import { safeSourcePath, type SourceFile } from "./build.ts";
+import type { Template } from "./sdk.ts";
 
 export interface CodeProject {
   /**
    * The prebuilt SDK the build links against: "hal" links hal-common's
    * start-up, handlers, MSP and clock (M33); "cube" is a project of the
    * configuration tool (M36), whose stm32f4xx_it.c, MSP and
-   * SystemClock_Config are its own files, built from source.
+   * SystemClock_Config are its own files, built from source; "rtos" is
+   * "hal" with FreeRTOS.
    */
-  template: "hal" | "cube";
+  template: Template;
   /** The bundled example it started from (`hal-blinky.elf`), if any. */
   base?: string;
   files: SourceFile[];
@@ -64,7 +66,7 @@ function sanitizeFiles(x: unknown, notes: string[]): SourceFile[] {
 export function sanitizeCode(x: unknown, notes: string[] = []): CodeProject | undefined {
   if (!x || typeof x !== "object") return undefined;
   const c = x as Partial<CodeProject>;
-  if (c.template !== "hal" && c.template !== "cube") {
+  if (c.template !== "hal" && c.template !== "cube" && c.template !== "rtos") {
     notes.push(t("알 수 없는 코드 템플릿 '{name}'은(는) 건너뜁니다.", { name: String(c.template) }));
     return undefined;
   }
@@ -120,6 +122,7 @@ export interface LessonCode {
 }
 
 export interface ExampleCode {
+  template?: "hal" | "rtos";
   /** Under examples/src/. */
   main: string;
   /** Its other files. */

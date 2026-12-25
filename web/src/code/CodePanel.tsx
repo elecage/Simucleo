@@ -21,7 +21,8 @@ import { helpAll, type Help } from "./errorHelp.ts";
 import type { SourceFile } from "./build.ts";
 import ConfigPanel from "../cube/ConfigPanel.tsx";
 import { emptyConfig, nucleoDefaults, type CubeConfig } from "../cube/config.ts";
-import { exportZip, importCubeProject, projectConfig, projectTree, safeProjectName, type ImportedFile } from "../cube/tree.ts";
+import { importCubeProject, projectConfig, projectTree, safeProjectName, type ImportedFile } from "../cube/tree.ts";
+import { ideZip } from "./ideDownload.ts";
 import { packFilesOf, packIndex } from "../cube/packload.ts";
 import { packById } from "../cube/packs.ts";
 import type { WiredPins } from "../cube/wiring.ts";
@@ -343,7 +344,7 @@ export default function CodePanel({ runner, code, onCode, examples, codeSeq, aut
       return false;
     }
     if (still && !still()) return true;
-    onCode({ template: "hal", base: ex.file, files, active: MAIN_C }, true);
+    onCode({ template: ex.code!.template, base: ex.file, files, active: MAIN_C }, true);
     setLocalSeq((k) => k + 1);
     return true;
   };
@@ -430,9 +431,8 @@ export default function CodePanel({ runner, code, onCode, examples, codeSeq, aut
     if (!c) return;
     setNotice(null);
     try {
-      const pack = await packFilesOf(packById(c.drivers).id);
-      const zip = await exportZip({ ...c, files: filesRef.current }, pack);
-      download(`${safeProjectName(projectConfig(c).config.projectName)}.zip`, new Blob([zip as Uint8Array<ArrayBuffer>], { type: "application/zip" }));
+      const zip = await ideZip({ ...c, files: filesRef.current }, c.base?.replace(/\.elf$/, "") ?? "simucleo");
+      download(zip.name, new Blob([zip.data], { type: "application/zip" }));
     } catch (e) {
       setNotice(t("zip을 만들지 못했습니다: {error}", { error: (e as Error).message }));
     }
@@ -545,7 +545,7 @@ export default function CodePanel({ runner, code, onCode, examples, codeSeq, aut
     const why = runner.firmwareExample && !editable.some((e) => e.file === runner.firmwareExample);
     return (
       <p className="hint" data-testid="code-panel">
-        {notice ?? (why ? t("이 예제는 FreeRTOS나 따로 만든 링커 설정이 필요해 여기서 빌드할 수 없습니다. 소스는 디버그 탭에서 볼 수 있습니다.") : t("불러오는 중…"))}
+        {notice ?? (why ? t("이 예제는 따로 만든 링커 설정이나 라이브러리가 필요해 여기서 빌드할 수 없습니다. 소스는 디버그 탭에서 볼 수 있습니다.") : t("불러오는 중…"))}
       </p>
     );
   }
@@ -594,7 +594,7 @@ export default function CodePanel({ runner, code, onCode, examples, codeSeq, aut
         </p>
         {runner.firmwareExample && examples.some((e) => e.file === runner.firmwareExample && !e.code) && (
           <p className="hint" data-testid="not-editable">
-            {t("지금 불러온 예제({name})는 FreeRTOS나 따로 만든 링커 설정이 필요해 여기서 빌드할 수 없습니다. 소스는 디버그 탭에서 볼 수 있습니다.", { name: exampleText(examples.find((e) => e.file === runner.firmwareExample)!).title })}
+            {t("지금 불러온 예제({name})는 따로 만든 링커 설정이나 라이브러리가 필요해 여기서 빌드할 수 없습니다. 소스는 디버그 탭에서 볼 수 있습니다.", { name: exampleText(examples.find((e) => e.file === runner.firmwareExample)!).title })}
           </p>
         )}
         <label>
@@ -728,11 +728,11 @@ export default function CodePanel({ runner, code, onCode, examples, codeSeq, aut
             <button onClick={() => compiler.load()} disabled={comp.phase !== "idle" && comp.phase !== "failed"}>
               {t("컴파일러 미리 받기")}
             </button>
+            <button onClick={() => void exportProjectZip()} data-testid="export-zip">
+              {t("⬇ zip으로 내보내기 (STM32CubeIDE)")}
+            </button>
             {isCube && (
               <>
-                <button onClick={() => void exportProjectZip()} data-testid="export-zip">
-                  {t("⬇ zip으로 내보내기 (STM32CubeIDE)")}
-                </button>
                 <button onClick={() => code.ioc && download(`${safeProjectName(projectConfig(code).config.projectName)}.ioc`, new Blob([code.ioc], { type: "text/plain" }))}>{t("⬇ .ioc 내보내기")}</button>
               </>
             )}

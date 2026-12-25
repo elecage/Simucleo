@@ -194,7 +194,7 @@
 - [로드맵](docs/roadmap.md)
 - [오프라인에서 쓰기 — 설치, 오프라인, 업데이트](docs/offline.md)
 - [링크·QR로 공유하기 — 보내기, 받기, 선생님께 보내기, 형식](docs/share.md)
-- [스마트폰 화면 — 쓰는 법, 화면 고르기](docs/phone.md)
+- [스마트폰 화면 — 쓰는 법, 화면 고르기, 과제 내기](docs/phone.md)
 - [사용성 토론 기록 — 비평 에이전트와 고친 점](docs/usability.md)
 - [저사양 기기에서 쓰기 — 기기 점검, 성능 모드, 예제별 속도](docs/performance.md)
 - [SWV로 프로그램을 멈추지 않고 들여다보기](docs/swv.md): ITM 콘솔, 데이터 추적 그래프, 통계 프로파일, 예외 추적

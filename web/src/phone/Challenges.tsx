@@ -1,11 +1,12 @@
 // "도전": what to try next with one's own project, and whether it is done.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isStale } from "../code/project";
 import { t } from "../i18n";
 import type { Project } from "../editor/model";
 import type { Runner } from "../sim/useRunner";
 import { elfKey } from "../upload/attach";
 import { challengesFor, type Challenge, type Sample } from "./challenges";
+import type { TaskGoal } from "../share/task";
 import type { Device } from "./snippets";
 
 interface Props {
@@ -19,10 +20,27 @@ interface Props {
   onProps: (part: string, props: Record<string, string | number>) => void;
   onCode: () => void;
   onWiring: () => void;
+  /** Those of a task: only these, said by the task where the parts for one are not wired yet. */
+  only?: TaskGoal[];
+  /** Reached, but with another circuit or code than now. */
+  changed?: string[];
+  head?: ReactNode;
+  foot?: ReactNode;
+  /** A goal is tried and not reached. */
+  onMissed?: (id: string) => void;
+  /** A goal is tried. */
+  onTry?: () => void;
 }
 
-export function Challenges({ runner, project, devices, done, onDone, onProps, onCode, onWiring }: Props) {
-  const list = useMemo(() => challengesFor(devices), [devices]);
+export function Challenges({ runner, project, devices, done, onDone, onProps, onCode, onWiring, only, changed, head, foot, onMissed, onTry }: Props) {
+  const list = useMemo(() => {
+    const all = challengesFor(devices);
+    return only ? only.flatMap((g) => all.find((c) => c.id === g.id) ?? []) : all;
+  }, [devices, only]);
+  // The parts of a task are wired: on to its goals.
+  const some = list.length > 0;
+  useEffect(() => setOpen((o) => o ?? list.find((c) => !done.includes(c.id))?.id ?? null), [some]); // eslint-disable-line react-hooks/exhaustive-deps
+  const waiting = only?.filter((g) => !list.some((c) => c.id === g.id)) ?? [];
   const [open, setOpen] = useState<string | null>(() => list.find((c) => !done.includes(c.id))?.id ?? null);
   const [trying, setTrying] = useState<{ id: string; at: number } | null>(null);
   const [said, setSaid] = useState<{ id: string; why: string | null } | null>(null);
@@ -35,6 +53,7 @@ export function Challenges({ runner, project, devices, done, onDone, onProps, on
 
   const attempt = (c: Challenge) => {
     cancel.current?.();
+    onTry?.();
     setSaid(null);
     setTrying({ id: c.id, at: 0 });
     const samples: Sample[] = [];
@@ -78,6 +97,7 @@ export function Challenges({ runner, project, devices, done, onDone, onProps, on
       const why = e.frame.stopped ? `${t("펌웨어가 멈췄습니다.")} ${e.frame.stopped}` : c.judge(samples, text);
       setSaid({ id: c.id, why });
       if (why === null) onDone(c.id);
+      else onMissed?.(c.id);
     });
     cancel.current = stop;
     // What is true from the start is so before the program runs.
@@ -89,10 +109,10 @@ export function Challenges({ runner, project, devices, done, onDone, onProps, on
     runner.run();
   };
 
-  if (!list.length)
+  if (!list.length && !only)
     return (
       <div className="goals" data-testid="goals">
-        <p>{t("이 부품으로 할 과제가 아직 없습니다. 버튼이나 센서, LED를 더하면 여기에 과제가 나옵니다.")}</p>
+        <p>{t("이 부품으로 할 도전이 아직 없습니다. 버튼이나 센서, LED를 더하면 여기에 나옵니다.")}</p>
         <button onClick={onWiring}>{t("배선에서 부품 더하기")}</button>
       </div>
     );
@@ -100,16 +120,17 @@ export function Challenges({ runner, project, devices, done, onDone, onProps, on
   const next = list.find((c) => !done.includes(c.id));
   return (
     <div className="goals" data-testid="goals">
-      <p>
+      {head}
+      {!only && <p>
         {t("코드를 고쳐 목표를 이루고, 시뮬레이터에게 확인받으세요.")} <b>{reached}/{list.length}</b>
-      </p>
+      </p>}
       {list.map((c, i) => {
         const [on, ok] = [open === c.id, done.includes(c.id)];
         const now = trying?.id === c.id ? trying : null;
         return (
           <section key={c.id} className={on ? "goal on" : "goal"} data-goal={c.id} data-done={ok}>
             <button className="goal-head" aria-expanded={on} onClick={() => setOpen(on ? null : c.id)}>
-              <span className="goal-mark">{ok ? "✔" : i + 1}</span> {c.title}
+              <span className="goal-mark">{ok ? "✔" : i + 1}</span> {c.title}{ok && changed?.includes(c.id) && <em>{t("고친 뒤 다시 확인하세요")}</em>}
             </button>
             {on && (
               <div className="goal-body">
@@ -141,7 +162,7 @@ export function Challenges({ runner, project, devices, done, onDone, onProps, on
                 {said?.id === c.id && (
                   <p className={said.why === null ? "goal-say ok" : "goal-say no"} role="status">
                     {said.why ?? t("이루었습니다!")}{" "}
-                    {said.why === null && next && next.id !== c.id && <button onClick={() => setOpen(next.id)}>{t("다음 과제: {title}", { title: next.title })}</button>}
+                    {said.why === null && next && next.id !== c.id && <button onClick={() => setOpen(next.id)}>{t("다음 목표: {title}", { title: next.title })}</button>}
                   </p>
                 )}
               </div>
@@ -149,6 +170,17 @@ export function Challenges({ runner, project, devices, done, onDone, onProps, on
           </section>
         );
       })}
+      {waiting.map((g) => (
+        <section key={g.id} className="goal on" data-goal={g.id} data-done={done.includes(g.id)}>
+          <div className="goal-body waiting">
+            <b>{done.includes(g.id) && "✔ "}{g.title}</b>
+            {changed?.includes(g.id) && <p className="goal-say no">{t("고친 뒤 다시 확인하세요")}</p>}
+            <p>{g.goal}</p>
+            <p className="goal-say">{t("이 목표에 쓰는 부품을 먼저 이으세요. 다 이으면 확인할 수 있습니다.")} <button onClick={onWiring}>{t("배선하러 가기")}</button></p>
+          </div>
+        </section>
+      ))}
+      {foot}
     </div>
   );
 }

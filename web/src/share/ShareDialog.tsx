@@ -27,6 +27,8 @@ interface Props {
   mode?: "share" | "teacher";
   /** Sent as a task ("과제 내기"). */
   task?: Task;
+  /** `result` is of a task: it is what the link is for. */
+  ofTask?: boolean;
   /** Not for a task: a project file does not hold it. */
   onSaveFile?(): void;
   onClose(): void;
@@ -40,7 +42,7 @@ function anyScreen(href: string): string {
 }
 const num = (n: number) => n.toLocaleString("ko-KR");
 
-export function ShareDialog({ project, name, firmware, lesson, result, mode = "share", task, onSaveFile, onClose }: Props) {
+export function ShareDialog({ project, name, firmware, lesson, result, mode = "share", task, ofTask, onSaveFile, onClose }: Props) {
   const uploaded = !!firmware && !firmware.example && !!firmware.bytes;
   const [withFirmware, setWithFirmware] = useState(true);
   const [stripDebug, setStripDebug] = useState(true);
@@ -133,7 +135,11 @@ export function ShareDialog({ project, name, firmware, lesson, result, mode = "s
               {lesson && withLesson && <li>{t("실습:")} {lesson.title}</li>}
               {result && withResult && (
                 <li>
-                  {t("실습 결과:")} {result.student || t("(이름 없음)")} · {t("실습 {n}개 (SHA-256 해시 포함)", { n: result.lessons.length })}
+                  {ofTask ? (
+                    <>{t("과제 결과:")} <b>{result.student}</b> · {result.lessons[0].passed}/{result.lessons[0].total}</>
+                  ) : (
+                    <>{t("실습 결과:")} {result.student || t("(이름 없음)")} · {t("실습 {n}개 (SHA-256 해시 포함)", { n: result.lessons.length })}</>
+                  )}
                 </li>
               )}
             </ul>
@@ -157,7 +163,7 @@ export function ShareDialog({ project, name, firmware, lesson, result, mode = "s
                   <input type="checkbox" checked={withLesson} onChange={(e) => setWithLesson(e.target.checked)} /> {t("지금 실습({title}) 함께 열기", { title: lesson.title })}
                 </label>
               )}
-              {result && (
+              {result && !ofTask && (
                 <label>
                   <input type="checkbox" checked={withResult} onChange={(e) => setWithResult(e.target.checked)} /> {t("실습 결과 넣기 (선생님용 모아보기에서 검증)")}
                 </label>

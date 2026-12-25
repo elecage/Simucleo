@@ -115,7 +115,7 @@ export function TaskMaker({ id, title, project, devices, done, onSend, onClose }
               <legend>{t("배선 확인")}</legend>
               <label className="task-choice">
                 <input type="checkbox" checked={d.wiring} onChange={(e) => set({ wiring: e.target.checked })} />
-                <span>{t("내 회로와 같은 핀에 이었는지 확인")}<small>{t("끄면 어느 핀에 이어도 됩니다.")}</small></span>
+                <span>{t("내 회로와 같은 핀에 이었는지 확인")}<small>{t("켜면 학생의 자동 배선이 꺼집니다. 끄면 어느 핀에 이어도 됩니다.")}</small></span>
               </label>
               {d.wiring && (
                 <details>

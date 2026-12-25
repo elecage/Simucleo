@@ -6,7 +6,8 @@ import { loadAppModel } from "../scripts/appmodel.mjs";
 import { seal } from "../src/lessons/integrity.ts";
 import { entryKey, lessonCell, mergeResults, parseResults } from "../src/lessons/teacher.ts";
 import { decodeShare, encodeShare } from "../src/share/link.ts";
-import { readTask, taskResults, type Task } from "../src/share/task.ts";
+import type { Handed, Kept } from "../src/phone/results.ts";
+import { changedSince, readTask, stateOf, taskResults, type Task } from "../src/share/task.ts";
 import type { PinRef, Project } from "../src/editor/model.ts";
 
 const m = await loadAppModel();
@@ -65,7 +66,7 @@ test("the results are read by the teacher's table", async () => {
   const at = (n: number) => `2026-12-25T0${n}:00:00.000Z`;
   const work = { task: TASK, startedAt: at(1), attempts: 3 };
   const send = async (name: string, w: typeof wiring, done: string[], n: number) => {
-    const file = await seal(taskResults(work, w, done, name, at(n)));
+    const file = await seal(taskResults(work, w, done, [], name, at(n)));
     const { fragment } = await encodeShare({ project: lamp, name: "x", strip: "none", result: file });
     return (await decodeShare(fragment, m.PART_BY_KIND)).result!;
   };
@@ -85,4 +86,33 @@ test("the results are read by the teacher's table", async () => {
   // Changed by hand: found out.
   const text = JSON.stringify(first.file).replaceAll('"pass":false', '"pass":true');
   assert.equal((await parseResults("x", text))[0].integrity, "tampered");
+});
+
+test("a goal reached with other code than now is said to be so", () => {
+  const code = (text: string) => ({ template: "hal" as const, files: [{ path: "main.c", text }], active: "main.c" });
+  const then = { ...lamp, code: code("a") };
+  const work = { task: TASK, startedAt: "", attempts: 1, reached: { [TASK.goals[0].id]: stateOf(then) } };
+  const done = [TASK.goals[0].id];
+  assert.deepEqual(changedSince(work, done, then), []);
+  // A knob that is turned or a part that is moved is no change.
+  assert.deepEqual(changedSince(work, done, { ...then, parts: then.parts.map((p) => ({ ...p, x: p.x + 1, props: { ...p.props, position: 1 } })) }), []);
+  assert.deepEqual(changedSince(work, done, { ...then, code: code("b") }), done);
+  assert.deepEqual(changedSince(work, done, { ...then, wires: then.wires.slice(1) }), done);
+  const goal = taskResults(work, [], done, done, "a", "").lessons[0].checks[0];
+  assert.ok(goal.pass && goal.detail);
+});
+
+test("two students of one name do not hide each other", () => {
+  const hand = (name: string, startedAt: string, done: string[], now: string): Kept => ({ link: now, result: { source: "x", kind: "json", integrity: "verified", file: taskResults({ task: TASK, startedAt, attempts: 1 }, [], done, [], name, now) } });
+  const all = TASK.goals.map((g) => g.id);
+  const got: Handed[] = m.handedIn([hand("김하나", "1", [], "a"), hand("김하나", "2", [], "b"), hand("김하나 ", "1", all, "c"), hand("김하나", "2", [], "d"), hand("이두리", "3", [], "e")]);
+  assert.deepEqual(got.map((h) => [h.student, h.twin]), [["김하나", true], ["김하나 (2)", true], ["김하나", true], ["김하나 (2)", true], ["이두리", false]]);
+  assert.deepEqual(m.ofStudent(got, TASK.id, "김하나").map((h: Handed) => h.link), ["c", "a"]);
+  const table = mergeResults(got.map((h) => h.result));
+  assert.equal(lessonCell(table.entries[entryKey("김하나", TASK.id)]).completed, true);
+  assert.equal(lessonCell(table.entries[entryKey("김하나 (2)", TASK.id)]).completed, false);
+});
+
+test("pins by the names on the board", () => {
+  assert.equal(m.onBoard("PA8 → 저항, PC1 (A4)에, PB13"), "D7 → 저항, A4에, PB13");
 });

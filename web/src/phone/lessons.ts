@@ -29,7 +29,7 @@ export const nameOf = (kind: string) => PART_BY_KIND[kind]?.name ?? kind;
 export const pinName = (signal: string) => HEADER.get(signal) ?? signal;
 
 /** A text about MCU pins, with their names on the board: `PA8` → `D7`. */
-export const onBoard = (text: string) => text.replace(/\bP[A-H]\d{1,2}\b/g, pinName);
+export const onBoard = (text: string) => text.replace(/\bP[A-H]\d{1,2}(?: \(([AD]\d{1,2})\))?/g, (all, name) => name ?? pinName(all));
 
 export const context = (c: Circuit): WiringContext => ({
   parts: c.parts,

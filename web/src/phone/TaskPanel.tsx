@@ -5,11 +5,11 @@ import { t } from "../i18n";
 import { seal } from "../lessons/integrity";
 import { STUDENT_KEY, type ResultsFile } from "../lessons/progress";
 import { evaluateWiring, wiringLabel } from "../lessons/wiring";
-import { taskResults, type TaskWork } from "../share/task";
+import { changedSince, taskResults, type TaskWork } from "../share/task";
 import { Challenges } from "./Challenges";
 import { context, onBoard } from "./lessons";
 
-type Props = Omit<ComponentProps<typeof Challenges>, "only" | "head" | "foot"> & {
+type Props = Omit<ComponentProps<typeof Challenges>, "only" | "changed" | "head" | "foot"> & {
   work: TaskWork;
   onSend: (r: ResultsFile) => void;
 };
@@ -29,11 +29,13 @@ export function TaskPanel({ work, onSend, ...rest }: Props) {
   useEffect(() => void idbGet<string>(STUDENT_KEY).then((s) => typeof s === "string" && setStudent((x) => x || s)), []);
   const passed = wiring.filter((c) => c.pass).length + task.goals.filter((g) => rest.done.includes(g.id)).length;
   const total = wiring.length + task.goals.length;
+  const changed = useMemo(() => changedSince(work, rest.done, rest.project), [work, rest.done, rest.project]);
   const next = wiring.find((c) => !c.pass);
   return (
     <Challenges
       {...rest}
       only={task.goals}
+      changed={changed}
       head={
         <>
           <p>
@@ -67,10 +69,10 @@ export function TaskPanel({ work, onSend, ...rest }: Props) {
               }}
             />
           </label>
-          <button className="primary" disabled={!student.trim()} onClick={() => void seal(taskResults(work, wiring, rest.done, student, new Date().toISOString())).then(onSend)}>
+          <button className="primary" disabled={!student.trim()} onClick={() => void seal(taskResults(work, wiring, rest.done, changed, student, new Date().toISOString())).then(onSend)}>
             {t("📤 선생님께 보내기")}
           </button>
-          <p className="hint">{!student.trim() ? t("이름을 써야 보낼 수 있습니다.") : passed < total ? t("다 하지 못해도 보낼 수 있고, 나중에 다시 보내도 됩니다.") : t("모두 했습니다. 보내세요!")}</p>
+          <p className="hint">{!student.trim() ? t("이름을 써야 보낼 수 있습니다.") : changed.length ? t("고친 뒤 다시 확인하지 않은 목표가 있습니다. 선생님께도 그렇게 보입니다.") : passed < total ? t("다 하지 못해도 보낼 수 있고, 나중에 다시 보내도 됩니다.") : t("모두 했습니다. 보내세요!")}</p>
         </section>
       }
     />

@@ -77,6 +77,7 @@ function fromCsv(source: string, text: string): LoadedResult[] {
   const rows = parseCsv(text);
   const head = rows[0] ?? [];
   const col = (name: string) => head.indexOf(name);
+  if (head.slice(0, 3).join() === "student,integrity,files") return [{ source, kind: "csv", integrity: "unverified", error: t("모아 보기에서 저장한 표는 다시 넣을 수 없습니다. 학생이 보낸 링크나 결과 파일을 넣으세요.") }];
   if (col("student") < 0 || col("lesson_id") < 0) return [{ source, kind: "csv", integrity: "unverified", error: t("실습 결과 CSV가 아닙니다 (머리글)") }];
   const get = (r: string[], name: string) => (col(name) >= 0 ? (r[col(name)] ?? "") : "");
   const byStudent = new Map<string, ResultsFile>();

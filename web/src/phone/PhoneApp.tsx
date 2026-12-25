@@ -39,7 +39,7 @@ import { buildSchematic } from "../schematic/layout";
 import { SchematicView } from "../schematic/SchematicView";
 import { decodeShare, findFragment, type Received } from "../share/link";
 import { ReceiveDialog } from "../share/ReceiveDialog";
-import type { Task, TaskWork } from "../share/task";
+import { stateOf, type Task, type TaskWork } from "../share/task";
 import { ShareDialog } from "../share/ShareDialog";
 import { unlockAudio, useBuzzerAudio } from "../sim/audio";
 import { partAction, partVisuals } from "../sim/partState";
@@ -163,7 +163,7 @@ export function PhoneApp() {
   const examples = useExamples();
   const [opened, setOpened] = useState<Opened | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [incoming, setIncoming] = useState<{ received?: Received; error?: string; started?: string } | null>(null);
+  const [incoming, setIncoming] = useState<{ received?: Received; error?: string; started?: string; revised?: boolean } | null>(null);
   /** "결과 모아 보기" is open (behind a circuit opened from it). */
   const [results, setResults] = useState(false);
   const { load, halt, unload, run, setWiring, ready, loadGen } = runner;
@@ -346,6 +346,19 @@ export function PhoneApp() {
     }
     void openMine(id, l, work);
   };
+  /** The task of a link: from the start, or on with the circuit it was started in. */
+  const startTask = async (r: Received, started?: string) => {
+    const task = r.task!;
+    await clearHash();
+    setIncoming(null);
+    if (!started) return addMine({ ...r.loaded, name: task.title, task: { task, startedAt: new Date().toISOString(), attempts: 0, given: stateOf(r.loaded.project) } });
+    // (The teacher may have put it in other words since.)
+    const work = await loadWork(MY + started);
+    if (work?.task) await saveWork(MY + started, { ...work, task: { ...work.task, task } }, { mark: mark(work) });
+    showList("mine");
+    cameFromList.current = true;
+    location.hash = `my=${started}`;
+  };
   const [myLessons, setMyLessons] = useState<LessonEntry[] | null>(null);
   const loadMyLessons = async () => {
     const all = await idbGet<unknown>(MINE_KEY);
@@ -512,7 +525,9 @@ export function PhoneApp() {
       decodeShare(location.hash, PART_BY_KIND).then(
         async (received) => {
           const id = received.task?.id;
-          setIncoming({ received, started: id && (await listMine()).find((c) => c.task === id)?.id });
+          const started = id && (await listMine()).find((c) => c.task === id)?.id;
+          const given = started && (await loadWork(MY + started))?.task?.given;
+          setIncoming({ received, started, revised: !!given && given !== stateOf(received.loaded.project) });
         },
         (e: Error) => setIncoming({ error: e.message }),
       );
@@ -526,8 +541,8 @@ export function PhoneApp() {
       cameFromList.current = false;
       history.back();
     } else {
-      void clearHash();
-      close();
+      // (First the history: what shows up behind puts its own entry there.)
+      void clearHash().then(close);
     }
   };
 
@@ -666,6 +681,7 @@ export function PhoneApp() {
             setOpened((o) => (o?.id === opened.id ? { ...o, known: { mark: mark(other) }, behind: false, edited: true } : o));
           }}
           onDone={(id) => setOpened((o) => (o?.id === opened.id && !o.done.includes(id) ? { ...o, done: [...o.done, id], edited: true } : o))}
+          onReached={(id) => setOpened((o) => (o?.id === opened.id && o.task ? { ...o, task: { ...o.task, reached: { ...o.task.reached, [id]: stateOf(project) } }, edited: true } : o))}
           onTry={() => setOpened((o) => (o?.id === opened.id && o.task ? { ...o, task: { ...o.task, attempts: o.task.attempts + 1 }, edited: true } : o))}
           onRename={(title) => setOpened((o) => (o?.id === opened.id ? { ...o, title, edited: true } : o))}
           onCopy={(l) => void addMine(l)}
@@ -722,7 +738,7 @@ export function PhoneApp() {
           incoming={incoming}
           current={{ name: "", parts: 0, wires: 0, dirty: false }}
           lessonTitle={(incoming.received?.lesson && lessonById(incoming.received.lesson)?.title) || null}
-          task={{ started: !!incoming.started }}
+          task={{ started: !!incoming.started, onFresh: incoming.revised ? () => void startTask(incoming.received!) : undefined }}
           onAddResult={async () => {
             const { result } = incoming.received!;
             const link = findFragment(location.hash) ?? undefined;
@@ -735,16 +751,9 @@ export function PhoneApp() {
           }}
           onOpen={async () => {
             const r = incoming.received;
+            if (r?.task) return void startTask(r, incoming.started);
             await clearHash();
             setIncoming(null);
-            if (r?.task) {
-              cameFromList.current = true;
-              if (incoming.started) {
-                showList("mine");
-                location.hash = `my=${incoming.started}`;
-              } else await addMine({ ...r.loaded, name: r.task.title, task: { task: r.task, startedAt: new Date().toISOString(), attempts: 0 } });
-              return;
-            }
             const lesson = r?.lesson && lessonById(r.lesson);
             if (r && lesson) void openLesson(lesson, r.loaded);
             else if (r) void open(r.loaded, r.loaded.name ?? t("프로젝트"));
@@ -818,6 +827,8 @@ interface BenchProps {
   onKeepThis: () => Promise<void>;
   /** A goal is reached. */
   onDone: (id: string) => void;
+  /** …with the circuit and code of now. */
+  onReached: (id: string) => void;
   /** A goal of a task is tried. */
   onTry: () => void;
   onRename: (title: string) => void;
@@ -828,7 +839,7 @@ interface BenchProps {
 }
 
 /** An open circuit: the whole of it on top, what to operate below (beside it when held sideways). */
-function Bench({ runner, opened, project, examples, error, setProject, setPicks, onFree, onAgain, onOwn, onBack, onState, onReload, onKeepThis, onDone, onTry, onRename, onCopy, onDelete, onElf }: BenchProps) {
+function Bench({ runner, opened, project, examples, error, setProject, setPicks, onFree, onAgain, onOwn, onBack, onState, onReload, onKeepThis, onDone, onReached, onTry, onRename, onCopy, onDelete, onElf }: BenchProps) {
   const { tryIt, lesson, asks, picks } = opened;
   const own = !!opened.saveAs?.startsWith(MY);
   const [tab, setTab] = useState<Tab>(lesson ? "lesson" : opened.task ? "goals" : own && project.parts.length <= 2 && !project.wires.length && !project.code && opened.unbuilt ? "edit" : opened.unbuilt && opened.code ? "code" : "operate");
@@ -1009,7 +1020,10 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
     project,
     devices,
     done: opened.done,
-    onDone,
+    onDone: (id: string) => {
+      onDone(id);
+      onReached(id);
+    },
     onTry,
     onProps: (id: string, props: Record<string, string | number>) => setProject((p) => ({ ...p, parts: p.parts.map((q) => (q.id === id ? { ...q, props: { ...q.props, ...props } } : q)) })),
     onCode: () => show("code"),
@@ -1019,6 +1033,8 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
 
   return (
     <div className={`bench${typing && tab === "code" && !folded ? " typing" : ""}${folded ? " folded" : tab === "operate" && !panels.length ? " short" : tab === "wave" || tab === "debug" || tab === "inside" ? " tall" : tab === "edit" ? " editing" : ""}`} data-testid="bench" ref={bench}>
+      {/* Without an address of its own, there is no page to go back from. */}
+      {!opened.saveAs && !lesson && <Back to={onBack} />}
       <header>
         <button className="icon" onClick={onBack} aria-label={t("예제 목록으로")}>‹</button>
         <b className="bench-title">{opened.title}</b>
@@ -1224,7 +1240,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
                 📌 {apart.say} <button onClick={() => show("code")}>{t("코드에서 고치기")}</button>
               </p>
             )}
-            {tab === "edit" && <WiringPanel wiring={wiring} project={project} setProject={editProject} onSetting={setPartProp} history={history} drawn={schematicOn} auto={!lesson} />}
+            {tab === "edit" && <WiringPanel wiring={wiring} project={project} setProject={editProject} onSetting={setPartProp} history={history} drawn={schematicOn} auto={!lesson && !opened.task?.task.wiring.length} />}
             {tab === "wires" && lesson && (
               <WirePicker
                 lesson={lesson}
@@ -1335,6 +1351,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
           // (A task is for building; its results have the code.)
           firmware={sharing.task || opened.task ? undefined : shareFirmware}
           task={sharing.task}
+          ofTask={!!opened.task && !!sharing.result}
           lesson={sharing.lesson ?? undefined}
           result={sharing.result}
           mode={sharing.result ? "teacher" : "share"}

@@ -117,7 +117,7 @@ function checkPart(c: PartCheck, ctx: WiringContext): CheckResult {
     pass: false,
     hint:
       have === 0
-        ? t("{name|이/가} 없습니다. 왼쪽 부품 목록에서 '{part}'을(를) 추가하세요.", { name, part: ctx.nameOf(c.kind) })
+        ? t("{name|이/가} 없습니다. 부품 목록에서 '{part}'을(를) 추가하세요.", { name, part: ctx.nameOf(c.kind) })
         : t("{name} {need}개가 필요합니다 (지금 {have}개).", { name, need, have }),
   };
 }

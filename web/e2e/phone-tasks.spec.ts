@@ -109,6 +109,12 @@ test("a task: set, done, sent back, gathered", async ({ page, browser }) => {
   await tab(page, "코드");
   await expect(page.getByTestId("code-editor")).toContainText("!button_down");
   await button(page, "예제 목록으로").tap();
+  // The phone's own "back" goes to the table as well.
+  await button(page, "회로와 코드 보기").or(card.locator("summary")).first().tap();
+  await button(page, "회로와 코드 보기").tap();
+  await expect(page.locator(".bench-title")).toContainText("김하나");
+  await page.goBack();
+  await expect(table.getByTestId("results-sum")).toBeVisible();
   // Kept after a reload; and the same one twice is one.
   await page.goto("/");
   await button(page, "내 것").tap();
@@ -141,6 +147,69 @@ test("a task to wire: judged as the wires go in", async ({ page }) => {
   await page.goto("/");
   await button(page, "내 것").tap();
   await expect(page.getByTestId("mine")).toContainText("📝 과제");
+});
+
+test("a task changed by the teacher, and code changed after a goal", async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  await start(page, "버튼 전등");
+  await tab(page, "코드");
+  await page.getByTestId("code-editor").locator(".cm-line", { hasText: "bool on =" }).first().tap({ position: { x: 120, y: 8 } });
+  const type = async (at: Page, text: string) => {
+    await at.getByLabel(/번째 줄 고치기/).fill(text);
+    await at.getByLabel(/번째 줄 고치기/).press("Enter");
+  };
+  await type(page, "    bool on = !button_down(&button);");
+  const send = async (words: string) => {
+    await menu(page, "📝 과제로 내기 (선생님)");
+    const maker = page.getByRole("dialog", { name: "과제로 내기" });
+    await maker.getByLabel("학생에게 할 말").fill(words);
+    await maker.locator("[data-goal=invert] input").check();
+    await maker.getByText("지금 이 코드").tap();
+    await button(page, "링크·QR 만들기").tap();
+    const url = await link(page);
+    await button(page, "공유 닫기").tap();
+    await maker.getByRole("button", { name: "닫기" }).tap();
+    return url;
+  };
+  const first = await send("금요일까지");
+  const again = await send("목요일까지");
+  const theirs = await browser.newContext({ ...pixel, locale: "ko-KR", baseURL: test.info().project.use.baseURL });
+  const student = await theirs.newPage();
+  await student.goto(first);
+  await button(student, "과제 시작").tap();
+  await tab(student, "코드");
+  await build(student);
+  await tab(student, "과제");
+  const goals = student.getByTestId("goals");
+  await goals.getByRole("button", { name: /확인하기/ }).tap();
+  await expect(goals.locator(".goal-say.ok")).toBeVisible({ timeout: 30_000 });
+  await expect(goals).not.toContainText("다시 확인하세요");
+  await tab(student, "코드");
+  await student.getByTestId("code-editor").locator(".cm-line", { hasText: "bool on =" }).first().tap({ position: { x: 120, y: 8 } });
+  await type(student, "    bool on = button_down(&button);");
+  await tab(student, "과제");
+  await expect(goals).toContainText("고친 뒤 다시 확인하세요");
+  await student.waitForTimeout(700);
+  // Other words: on with it, and they are there.
+  await student.goto("/");
+  await student.goto(again);
+  await expect(button(student, "새로 시작")).toHaveCount(0);
+  await button(student, "이어서 하기").tap();
+  await expect(goals).toContainText("목요일까지");
+  await expect(goals).toContainText("고친 뒤 다시 확인하세요");
+  // Other code: asked.
+  await tab(page, "코드");
+  await page.getByTestId("code-editor").locator(".cm-line", { hasText: "bool on =" }).first().tap({ position: { x: 120, y: 8 } });
+  await type(page, "    bool on = 0;");
+  const third = await send("목요일까지");
+  await student.goto("/");
+  await student.goto(third);
+  await button(student, "새로 시작").tap();
+  await expect(student.getByTestId("task-score")).toHaveText("0/1");
+  await student.goto("/");
+  await button(student, "내 것").tap();
+  await expect(student.locator("[data-mine]")).toHaveCount(2);
+  await theirs.close();
 });
 
 test("a task on the PC screen: opened on the phone's", async ({ page, browser }) => {

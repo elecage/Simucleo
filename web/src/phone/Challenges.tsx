@@ -22,17 +22,22 @@ interface Props {
   onWiring: () => void;
   /** Those of a task: only these, said by the task where the parts for one are not wired yet. */
   only?: TaskGoal[];
+  /** Reached, but with another circuit or code than now. */
+  changed?: string[];
   head?: ReactNode;
   foot?: ReactNode;
   /** A goal is tried. */
   onTry?: () => void;
 }
 
-export function Challenges({ runner, project, devices, done, onDone, onProps, onCode, onWiring, only, head, foot, onTry }: Props) {
+export function Challenges({ runner, project, devices, done, onDone, onProps, onCode, onWiring, only, changed, head, foot, onTry }: Props) {
   const list = useMemo(() => {
     const all = challengesFor(devices);
     return only ? only.flatMap((g) => all.find((c) => c.id === g.id) ?? []) : all;
   }, [devices, only]);
+  // The parts of a task are wired: on to its goals.
+  const some = list.length > 0;
+  useEffect(() => setOpen((o) => o ?? list.find((c) => !done.includes(c.id))?.id ?? null), [some]); // eslint-disable-line react-hooks/exhaustive-deps
   const waiting = only?.filter((g) => !list.some((c) => c.id === g.id)) ?? [];
   const [open, setOpen] = useState<string | null>(() => list.find((c) => !done.includes(c.id))?.id ?? null);
   const [trying, setTrying] = useState<{ id: string; at: number } | null>(null);
@@ -122,7 +127,7 @@ export function Challenges({ runner, project, devices, done, onDone, onProps, on
         return (
           <section key={c.id} className={on ? "goal on" : "goal"} data-goal={c.id} data-done={ok}>
             <button className="goal-head" aria-expanded={on} onClick={() => setOpen(on ? null : c.id)}>
-              <span className="goal-mark">{ok ? "✔" : i + 1}</span> {c.title}
+              <span className="goal-mark">{ok ? "✔" : i + 1}</span> {c.title}{ok && changed?.includes(c.id) && <em>{t("고친 뒤 다시 확인하세요")}</em>}
             </button>
             {on && (
               <div className="goal-body">

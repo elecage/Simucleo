@@ -273,7 +273,7 @@ test("a project made of chosen parts builds as it is, and grows by a part and it
   // One more part comes with its wires, and its code by a tap.
   await tab(page, "배선");
   await button(page, "＋ 부품").tap();
-  await button(page, "⚡ 수동 부저").tap();
+  await button(page, "수동 부저").tap();
   await expect(page.locator(".wiring-said")).toContainText("D3");
   await tab(page, "코드");
   await code.locator(".cm-line", { hasText: "pin_write(D7, on);" }).tap({ position: { x: 150, y: 8 } });

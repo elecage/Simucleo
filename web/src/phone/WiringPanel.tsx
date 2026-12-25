@@ -378,7 +378,7 @@ function PartList({ onAdd, auto }: { onAdd: (kind: string, wired: boolean) => vo
           list.length > 0 && (
             <div key={cat} className="part-group" role="group" aria-label={name}>
               <span>{name}</span>
-              {list.map((p) => <button key={p.kind} onClick={() => onAdd(p.kind, wired)}>{wired && RECIPES[p.kind] ? "⚡ " : ""}{p.name}</button>)}
+              {list.map((p) => <button key={p.kind} onClick={() => onAdd(p.kind, wired)}>{wired && RECIPES[p.kind] && <span aria-hidden="true">⚡ </span>}{p.name}</button>)}
             </div>
           )
         );

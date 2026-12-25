@@ -24,7 +24,8 @@ interface Recipe {
 }
 
 const ANALOG = ["A0", "A1", "A2", "A3", "A4", "A5"];
-const INPUT = ["D4", "D2", "D12", "D11", "D8", "D7", "D6", "D3", "D10", "D9"];
+const INPUT = ["D4", "D2", "D12", "D11", "D8", "D7", "D6", "D9", "D3", "D10"];
+// (D10 is last: it is the servo's.)
 const OUTPUT = ["D7", "D8", "D2", "D6", "D12", "D11", "D4", "D10"];
 /** Rows of the breadboard, from row a. A part standing in row f, three steps high. */
 const STAND = 7 - 3;
@@ -67,7 +68,8 @@ export const RECIPES: Record<string, Recipe> = {
     pins: { s: ["D3", "D6"] },
     max: 1,
   },
-  servo: module("servo", "5V", "V+", "SIG", ["D9", "D5", "D10"], 3),
+  // (Not a pin of TIM3, whose frequency the NeoPixels set.)
+  servo: module("servo", "5V", "V+", "SIG", ["D10", "D8", "D2"], 3),
   "neopixel-ring": module("neopixel-ring", "5V", "VCC", "DIN", ["D5"], 1),
   // A fan switched by a relay: the pin alone could not drive it.
   "fan-5v": {
@@ -81,7 +83,7 @@ export const RECIPES: Record<string, Recipe> = {
       { to: "s", ends: ["k.IN"] },
       { ends: ["k.NO", "it.+"] },
     ],
-    pins: { s: ["D8", "D10", ...OUTPUT] },
+    pins: { s: ["D8", ...OUTPUT] },
     max: 2,
   },
   "tact-switch": {
@@ -138,7 +140,7 @@ export const RECIPES: Record<string, Recipe> = {
   tm1637: {
     parts: [{ role: "it", kind: "tm1637", dx: 0, dy: 0 }],
     nets: [{ to: "3V3", ends: ["it.VCC"] }, { to: "GND", ends: ["it.GND"] }, { to: "clk", ends: ["it.CLK"] }, { to: "dio", ends: ["it.DIO"] }],
-    pins: { clk: ["D7", ...OUTPUT], dio: ["D10", ...OUTPUT] },
+    pins: { clk: ["D7", ...OUTPUT], dio: ["D8", ...OUTPUT] },
     max: 1,
   },
 };

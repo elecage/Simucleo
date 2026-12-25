@@ -53,6 +53,18 @@ test("every recipe wires all of its supply pins, and no two signals together", (
   }
 });
 
+test("parts that set a timer's frequency do not share one, in whatever order they come", () => {
+  const TIMER: Record<string, number> = { D2: 1, D7: 1, D8: 1, D3: 2, D6: 2, D5: 3, D9: 3, D11: 3, D12: 3, D10: 4 };
+  const PIN: Record<string, string> = { servo: "SIG", "neopixel-ring": "DIN", "buzzer-passive": "+" };
+  const kinds = Object.keys(PIN);
+  for (const other of KINDS.filter((k) => !kinds.includes(k)))
+    for (const [a, b, c] of kinds.flatMap((x) => kinds.flatMap((y) => kinds.map((z) => [x, y, z]))).filter((o) => new Set(o).size === 3)) {
+      const p = circuit(other, a, b, c);
+      const timers = m.devicesOf(wiredOf(p)).filter((d) => PIN[d.kind]).map((d) => TIMER[d.pins[PIN[d.kind]]]);
+      assert.equal(new Set(timers.filter(Boolean)).size, 3, `${other}, ${a}, ${b}, ${c}: ${timers}`);
+    }
+});
+
 test("parts stand clear of each other, on the breadboard while it has room", () => {
   const p = circuit("led-5mm", "led-5mm", "led-5mm", "led-5mm", "led-5mm", "tact-switch", "potentiometer", "servo", "hc-sr04", "oled-ssd1306");
   const [, bb, ...parts] = p.parts;
@@ -243,6 +255,24 @@ describe("built with the shipped compiler", { skip, timeout: 240_000 }, () => {
       const v = r.visual(part);
       assert.notEqual(JSON.stringify(v), idle, `${kind} changes`);
       if (shows[kind]) assert.ok(shows[kind](v), `${kind}: ${JSON.stringify(v)}`);
+      r.sim.free();
+    }
+  });
+
+  test("all the outputs at once: each still works, whatever came first", async () => {
+    const outputs = ["servo", "neopixel-ring", "buzzer-passive", "led-5mm", "tm1637", "lcd-i2c", "fan-5v"];
+    for (const kinds of [outputs, [...outputs].reverse()]) {
+      const p = circuit("potentiometer", ...kinds);
+      const r = run(await build(program(p)), p);
+      const id = (kind: string) => p.parts.find((q) => q.kind === kind)!.id;
+      const seen: string[][] = [];
+      for (const position of [0.1, 0.9]) {
+        r.set(id("potentiometer"), { position });
+        assert.match(r.after(3000), /on [01]\r\n.*on [01]\r\n/s, "the program goes on");
+        r.after(100);
+        seen.push(kinds.map((k) => JSON.stringify(r.visual(id(k)))));
+      }
+      kinds.forEach((k, i) => assert.notEqual(seen[0][i], seen[1][i], `${k} follows the knob`));
       r.sim.free();
     }
   });

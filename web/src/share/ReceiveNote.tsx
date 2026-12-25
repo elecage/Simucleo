@@ -22,11 +22,13 @@ interface LessonProps {
   is: "new" | "same" | "changed" | "older";
   /** What is checked has changed: what was done of it does not count any more. */
   afresh: boolean;
+  /** Begun, and another circuit or code to start with than then: with those, from the start. */
+  onAgain?(): void;
   onOpen(): void;
   onCancel(): void;
 }
 
-export function ReceiveLesson({ lesson, is, afresh, onOpen, onCancel }: LessonProps) {
+export function ReceiveLesson({ lesson, is, afresh, onAgain, onOpen, onCancel }: LessonProps) {
   return (
     <Box title={t("레슨 받기")}>
       <p data-testid="receive-lesson">📖 <b>{lesson.title}</b> · {t("{n}단계", { n: lesson.steps.length })}</p>
@@ -36,11 +38,13 @@ export function ReceiveLesson({ lesson, is, afresh, onOpen, onCancel }: LessonPr
         {is === "same" ? t("이미 받은 레슨입니다. 하던 것을 이어서 엽니다.")
         : is === "older" ? t("예전에 보낸 링크입니다. ‘내 레슨’에 있는 것이 더 새것이라 바꾸지 않습니다.")
         : is === "new" ? t("‘내 레슨’에 담깁니다. 다른 회로와 실습은 그대로입니다.")
+        : onAgain ? t("이미 받은 레슨의 고친 판입니다. 처음에 받는 회로나 코드도 바뀌었습니다. 이어서 하면 설명과 확인할 것만 바뀌므로, 새 회로가 필요하면 새로 시작하세요.")
         : afresh ? t("이미 받은 레슨의 고친 판입니다. 확인할 것이 바뀌어 채점은 다시 합니다. 만들던 회로와 코드는 그대로입니다.")
         : t("이미 받은 레슨의 고친 판입니다. 설명만 바뀌고 하던 것은 그대로입니다.")}
       </p>
       <div className="share-row">
-        <button className="primary" onClick={onOpen}>{is === "same" ? t("이어서 하기") : is === "older" ? t("내 레슨에 있는 것 열기") : is === "new" ? t("내 레슨에 담고 열기") : t("고친 레슨 열기")}</button>
+        {onAgain && <button className="primary" onClick={onAgain}>{t("새로 시작")}</button>}
+        <button className={onAgain ? undefined : "primary"} onClick={onOpen}>{is === "same" ? t("이어서 하기") : is === "older" ? t("내 레슨에 있는 것 열기") : is === "new" ? t("내 레슨에 담고 열기") : onAgain ? t("이어서 하기") : t("고친 레슨 열기")}</button>
         <button onClick={onCancel}>{t("취소")}</button>
       </div>
     </Box>
@@ -69,7 +73,7 @@ export function ReceiveCourse({ course, bad, is, titleOf, onPhone, onOpen, onCan
         {onPhone ? t("수업 묶음은 폰 화면에서 합니다. PC에서도 폰 화면을 열 수 있습니다.")
         : is === "same" ? t("이미 받은 수업 묶음입니다. 하던 것을 이어서 합니다.")
         : is === "older" ? t("예전에 보낸 링크입니다. 가지고 있는 묶음이 더 새것이라 바꾸지 않습니다.")
-        : is === "changed" ? t("이미 받은 수업 묶음의 고친 판입니다. 하던 것은 그대로입니다.")
+        : is === "changed" ? t("이미 받은 수업 묶음의 고친 판입니다. 하던 것은 그대로입니다. 레슨에서 처음에 주는 회로가 바뀌었으면 그 레슨의 ‘처음부터 다시 하기’로 받으세요.")
         : t("‘내 것’에 담깁니다. 다른 회로와 실습은 그대로입니다.")}
       </p>
       <div className="share-row">

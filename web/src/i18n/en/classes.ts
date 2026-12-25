@@ -90,7 +90,7 @@ export const CLASSES: Record<string, string> = {
   "수업 묶음은 폰 화면에서 합니다. PC에서도 폰 화면을 열 수 있습니다.": "Courses are done on the phone screen, which opens on a PC too.",
   "이미 받은 수업 묶음입니다. 하던 것을 이어서 합니다.": "You have this course already. You go on where you were.",
   "예전에 보낸 링크입니다. 가지고 있는 묶음이 더 새것이라 바꾸지 않습니다.": "This is an old link. The course you have is newer, so it stays as it is.",
-  "이미 받은 수업 묶음의 고친 판입니다. 하던 것은 그대로입니다.": "A newer version of a course you have. What you have done stays.",
+  "이미 받은 수업 묶음의 고친 판입니다. 하던 것은 그대로입니다. 레슨에서 처음에 주는 회로가 바뀌었으면 그 레슨의 ‘처음부터 다시 하기’로 받으세요.": "A newer version of a course you have. What you have done stays. If a lesson now starts with another circuit, use its “Start over” to get it.",
   "‘내 것’에 담깁니다. 다른 회로와 실습은 그대로입니다.": "It goes into “Mine”. Your other circuits and lessons stay.",
   "폰 화면에서 열기": "Open on the phone screen",
   "담고 열기": "Keep and open",

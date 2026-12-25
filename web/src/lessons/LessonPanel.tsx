@@ -20,6 +20,7 @@ import { PREVIEW_ID } from "./mine";
 import { parseLesson, validateLesson } from "./validate";
 import {
   ACTIVE_KEY,
+  begin,
   checkKey,
   lessonFingerprint,
   PROGRESS_KEY,
@@ -101,7 +102,6 @@ const TRACKS: [string | undefined, LessonEntry[]][] = (() => {
 const items = (list: string[]) => list.map((s) => `- ${s}`);
 
 const now = () => new Date().toISOString();
-const fresh = (l: Lesson): LessonProgress => ({ id: l.id, title: l.title, startedAt: now(), attempts: 0, checks: {}, def: lessonFingerprint(l) });
 const fmtTime = (iso: string) => new Date(iso).toLocaleString(lang() === "ko" ? "ko-KR" : "en-US");
 const KINDS = new Set(Object.keys(PART_BY_KIND));
 
@@ -143,7 +143,7 @@ export function LessonPanel({
       // "내 레슨" may still be loading: an id not found just shows the list.
       if (!solo && a && a !== PREVIEW_ID) setActiveId(a);
       // On the phone opening a lesson starts it, or goes on with it.
-      if (solo) setProgress((all) => (all[solo.lesson.id] && !solo.guest ? all : { ...all, [solo.lesson.id]: fresh(solo.lesson) }));
+      if (solo) setProgress((all) => (all[solo.lesson.id] && !solo.guest ? all : { ...all, [solo.lesson.id]: begin(solo.lesson) }));
       setLoaded(true);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -267,7 +267,7 @@ export function LessonPanel({
     if (solo) {
       // Written first: the screen opens the lesson afresh, with a new panel.
       const p = progress[l.id];
-      await idbSet(PROGRESS_KEY, { ...progress, [l.id]: p ? { ...p, checks: {}, gradedAt: undefined } : fresh(l) });
+      await idbSet(PROGRESS_KEY, { ...progress, [l.id]: begin(l, p) });
       cancelGrade.current?.();
       await onStart(l);
       return;
@@ -279,9 +279,7 @@ export function LessonPanel({
     // Starting over clears the last results (attempts and the first completion stay).
     setProgress((all) => ({
       ...all,
-      [l.id]: all[l.id]
-        ? { ...all[l.id], checks: {}, def: lessonFingerprint(l) }
-        : fresh(l),
+      [l.id]: begin(l, all[l.id]),
     }));
   };
 

@@ -225,3 +225,10 @@ export function resultsCsv(file: ResultsFile): string {
   }
   return "﻿" + rows.map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
 }
+
+/** A lesson just begun; or begun again: its last results do not count, the attempts and the first completion do. */
+export const begin = (l: Lesson, before?: LessonProgress): LessonProgress =>
+  before ? { ...before, checks: {}, gradedAt: undefined, def: lessonFingerprint(l) } : { id: l.id, title: l.title, startedAt: new Date().toISOString(), attempts: 0, checks: {}, def: lessonFingerprint(l) };
+
+/** Other parts, wires, code or firmware to start with. */
+export const startsOtherwise = (a: Lesson, b: Lesson) => canonicalJson([a.start, a.finished, a.code, a.firmware]) !== canonicalJson([b.start, b.finished, b.code, b.firmware]);

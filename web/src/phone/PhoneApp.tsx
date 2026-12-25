@@ -7,7 +7,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import { Canvas } from "../editor/Canvas";
 import { defaultProject, pinKey, toCircuit, type PinRef, type PlacedPart, type Project } from "../editor/model";
 import { projectNets } from "../editor/nets";
-import { fromBase64, idbDelete, idbGet, idbSet, parse, toBase64, type FirmwareRef, type Loaded, serialize } from "../editor/project";
+import { fromBase64, idbDelete, idbGet, idbSet, idbUpdate, parse, toBase64, type FirmwareRef, type Loaded, serialize } from "../editor/project";
 import { useCircuitHistory } from "../editor/history";
 import { CODE_ELF, isStale, lessonStarter, type CodeProject } from "../code/project";
 import { useCodeSources } from "../code/sources";
@@ -21,7 +21,7 @@ import { handOver } from "./handOver";
 import { HistoryBox } from "./HistoryBox";
 import { LessonPanel } from "../lessons/LessonPanel";
 import { MINE_KEY, normalizeLesson, placeLesson, removeLesson, upsertLesson } from "../lessons/mine";
-import { lessonFingerprint, PROGRESS_KEY, type Progress, type ResultsFile } from "../lessons/progress";
+import { begin, lessonFingerprint, PROGRESS_KEY, startsOtherwise, type Progress, type ResultsFile } from "../lessons/progress";
 import type { Lesson } from "../lessons/types";
 import { parseLesson, validateLesson } from "../lessons/validate";
 import { PART_BY_KIND } from "../parts";
@@ -952,6 +952,17 @@ export function PhoneApp() {
             lesson={lesson}
             is={is}
             afresh={!!incoming.worked && !!old && lessonFingerprint(old) !== lessonFingerprint(lesson)}
+            onAgain={is === "changed" && incoming.worked && startsOtherwise(old!, lesson) ? async () => {
+              const kept = await loadWork(`lesson:${lesson.id}`);
+              if (kept) await addState(`lesson:${lesson.id}`, kept, true);
+              await dropWork(`lesson:${lesson.id}`);
+              await idbUpdate<Progress>(PROGRESS_KEY, (all: Progress = {}) => ({ ...all, [lesson.id]: begin(lesson, all[lesson.id]) }));
+              await changeMyLessons((all) => upsertLesson(all, lesson));
+              await clearHash();
+              setIncoming(null);
+              showList("mine");
+              void visit(`lesson=${lesson.id}`);
+            } : undefined}
             onOpen={async () => {
               if (is === "new" || is === "changed") await changeMyLessons((all) => upsertLesson(all, lesson));
               await clearHash();

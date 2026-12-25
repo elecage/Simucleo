@@ -63,6 +63,12 @@ export function whenError(raw: unknown): string | null {
   return typeof w.value === "number" && w.value >= q.min && w.value <= q.max ? null : t("'when.value'는 {min}에서 {max} 사이의 숫자여야 합니다", { min: q.min, max: q.max });
 }
 
+/** The values one may choose, as they are shown. */
+export function whenRange(w: When): string {
+  const q = quantityOf(w);
+  return q ? t("{min}에서 {max} 사이의 숫자를 쓰세요.", { min: +(q.min * (q.scale ?? 1)).toFixed(1), max: +(q.max * (q.scale ?? 1)).toFixed(1) }) : "";
+}
+
 /** "스위치를 누르고 있을 때", "온도가 30 °C일 때". */
 export function whenSaid(w: When): string {
   const s = SWITCHES[w.kind]?.said[w.how ?? "on"];

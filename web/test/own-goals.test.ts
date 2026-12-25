@@ -6,7 +6,7 @@ import { loadAppModel } from "../scripts/appmodel.mjs";
 import { cannotShow, gradeMs, lessonPlan, literal, literalOf, ON, Recording, type FrameLike } from "../src/lessons/behaviour.ts";
 import type { BehaviourCheck, Lesson } from "../src/lessons/types.ts";
 import { validateLesson } from "../src/lessons/validate.ts";
-import { QUANTITIES, SWITCHES, whenError, whenSaid } from "../src/lessons/when.ts";
+import { QUANTITIES, SWITCHES, whenError, whenRange, whenSaid } from "../src/lessons/when.ts";
 import type { PinRef, Project } from "../src/editor/model.ts";
 import type { Challenge } from "../src/phone/challenges.ts";
 import { readTask, type TaskGoal } from "../src/share/task.ts";
@@ -194,4 +194,10 @@ test("a goal from a link is one the form can make, or none", () => {
   assert.match(goal.id, /^[a-z0-9]{1,20}$/);
   assert.equal(goal.title, "LED가 1초마다 한 번 깜빡임");
   assert.ok(validateLesson(lesson([{ type: "blink", kind: "led-5mm" } as BehaviourCheck]), KINDS).length, "said to a lesson's author too");
+});
+
+test("how an LCD's own letters are said in code", () => {
+  assert.match(m.lcdInCode("lcd-i2c", '25°C "x"'), /"25\\337C \\"x\\""$/);
+  assert.equal(m.lcdInCode("lcd-i2c", "25 C") + m.lcdInCode("oled-ssd1306", "25°C"), "");
+  assert.match(whenRange({ kind: "dht", prop: "temp", value: 999 } as never), /-?\d+에서 \d+ 사이/);
 });

@@ -1,6 +1,6 @@
 // Goals a teacher words: a check of the lessons' grader (blink, level,
 // console, …) by the kind of part, tried on whatever pins the student wired.
-import { behaviourLabel, evaluateBehaviour, windowMs } from "../lessons/behaviour";
+import { behaviourLabel, evaluateBehaviour, literalOf, windowMs } from "../lessons/behaviour";
 import type { BehaviourCheck } from "../lessons/types";
 import { planGrade } from "../lessons/when";
 import { shortName } from "../lessons/wiring";
@@ -15,6 +15,12 @@ import type { Device } from "./snippets";
 
 const short = (kind: string) => shortName({ nameOf }, kind);
 export const sayGoal = (c: BehaviourCheck) => c.label || behaviourLabel(c, short);
+/** An LCD has these three in places of its own: how a string of C says them. (Octal: hex would take a letter after it along.) */
+export function lcdInCode(kind: string, text: string): string {
+  if (kind !== "lcd-i2c" || !/[°µΩ]/.test(text)) return "";
+  const code = text.replace(/[\\"]/g, "\\$&").replace(/[°µΩ]/g, (c) => ({ "°": "\\337", "µ": "\\344", "Ω": "\\364" })[c]!);
+  return t("LCD는 °, µ, Ω를 다르게 씁니다. 코드에는 이렇게 쓰세요: {code}", { code: `"${code}"` });
+}
 export const ownGoal = (check: BehaviourCheck): TaskGoal => ({ id: `own${fnv1a(canonicalJson(check))}`, title: sayGoal(check), goal: "", check });
 
 /** What is not in the goal's own words: how long it is looked at, where that decides. */
@@ -49,7 +55,7 @@ export function ownChallenge({ id, title, check }: TaskGoal, devices: Device[], 
   return {
     id,
     title: check ? sayGoal(check) : title,
-    goal: check.type === "console" ? [t("대소문자와 띄어쓰기까지 같아야 합니다."), watched(check)].filter(Boolean).join(" ") : watched(check),
+    goal: check.type === "display" ? lcdInCode(check.kind, literalOf(check.text ?? "") ?? "") : check.type === "console" ? [t("대소문자와 띄어쓰기까지 같아야 합니다."), watched(check)].filter(Boolean).join(" ") : watched(check),
     hint: "",
     ms: plan.ms,
     acts,

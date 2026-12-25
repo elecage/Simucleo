@@ -186,6 +186,11 @@ test("a lesson of two steps: made, tried, sent, done", async ({ page, browser })
   await button(page, "링크·QR 만들기").tap();
   const newer = await link(page);
   await button(page, "공유 닫기").tap();
+  await maker.getByText("학생이 받는 회로와 코드").tap();
+  await maker.getByText("빈 보드").tap();
+  await button(page, "링크·QR 만들기").tap();
+  const bare = await link(page);
+  await button(page, "공유 닫기").tap();
   await maker.getByRole("button", { name: "닫기" }).tap();
 
   const student = await another(browser);
@@ -214,6 +219,15 @@ test("a lesson of two steps: made, tried, sent, done", async ({ page, browser })
   const pc = await (await browser.newContext({ viewport: { width: 1400, height: 820 }, locale: "ko-KR", baseURL: test.info().project.use.baseURL })).newPage();
   await pc.goto(url);
   await button(pc, "내 레슨에 담고 열기").click();
+  await expect(pc.locator(".lesson-step")).toHaveCount(2);
+  // …with its circuit; which the teacher changes, and the student may take that or go on.
+  const leds = pc.locator("[data-kind='led-5mm'], [data-id^='led']");
+  await expect(leds.first()).toBeVisible();
+  pc.on("dialog", (d) => void d.accept());
+  await pc.goto(bare);
+  await expect(pc.getByRole("dialog", { name: "레슨 받기" })).toContainText("회로나 코드도 바뀌었습니다");
+  await button(pc, "새로 시작").click();
+  await expect(leds).toHaveCount(0);
   await expect(pc.locator(".lesson-step")).toHaveCount(2);
 });
 

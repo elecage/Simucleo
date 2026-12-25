@@ -179,9 +179,20 @@ export function PhoneResults({ onOpen, onReply, onClose }: Props) {
 
 /** "답장": a word to the student about what was handed in last. */
 function Answer({ to, title, onSend }: { to: Handed; title: string; onSend: (r: Reply) => void }) {
-  const [text, setText] = useState("");
-  const [old, setOld] = useState<Reply[]>([]);
   const startedAt = String(to.result.file.lessons[0].startedAt ?? "");
+  // (The phone may close the page while the teacher is in another app.)
+  const draft = `reply-draft:${to.lesson}:${startedAt}`;
+  const [text, setKept] = useState(() => localStorage.getItem(draft) ?? "");
+  const setText = (s: string) => {
+    setKept(s);
+    try {
+      if (s) localStorage.setItem(draft, s);
+      else localStorage.removeItem(draft);
+    } catch {
+      // (No room: it is on the page at least.)
+    }
+  };
+  const [old, setOld] = useState<Reply[]>([]);
   const refresh = () => void sent.all().then((all) => setOld(about(all, to.lesson, startedAt)));
   useEffect(refresh, [to.lesson, startedAt]);
   // (Read from a table: it does not say which piece of work it is of.)

@@ -617,9 +617,14 @@ li[data-pass=true] { color: #15803d; }
 .mobile .course-items .gallery-card { width: 100%; flex-direction: row; align-items: center; gap: 12px; }
 .course-items .gallery-card > span:last-child { display: flex; flex-direction: column; text-align: left; min-width: 0; }
 .course-add { display: flex; flex-direction: column; gap: 6px; }
-.own-tools button { word-break: keep-all; }
+.mine-new button { word-break: keep-all; }
 .mobile .course-add button { text-align: left; min-height: 44px; }
 .course-add select { width: 100%; }
 .more-fields { font-size: 14px; }
 .more-fields > summary { min-height: 40px; display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .more-fields label { display: flex; flex-direction: column; gap: 2px; margin: 6px 0; color: var(--muted); }
+
+/* Held sideways, a goal being made has the room to itself. */
+@media (max-height: 480px) {
+  .task-maker:has(.goal-form) footer { display: none; }
+}

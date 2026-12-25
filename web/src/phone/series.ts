@@ -85,6 +85,8 @@ export class PrintedLog {
   /** In the order they were first printed. */
   names: string[] = [];
   private rest = "";
+  /** The time it was last told. */
+  private now = 0;
   private head: string[] | null = null;
   private times = new Map<string, number>();
   /** The oldest rows had to go: what is left begins here (ms). */
@@ -105,9 +107,11 @@ export class PrintedLog {
     return true;
   }
 
-  /** What was printed until `at`. (Time that starts over is another run.) */
+  /** What was printed until `at`, if anything. (Time that starts over is another run.) */
   add(at: number, text: string) {
-    if (this.rows.length && at < this.rows.at(-1)!.at) this.clear();
+    if (at < this.now) this.clear();
+    this.now = at;
+    if (!text) return;
     const lines = (this.rest + text).split(/\r\n|\n|\r(?!$)/);
     this.rest = lines.pop()!.slice(-500);
     for (const line of lines) {
@@ -131,6 +135,7 @@ export class PrintedLog {
     this.rest = "";
     this.head = null;
     this.times.clear();
+    this.now = 0;
     this.cut = null;
   }
 

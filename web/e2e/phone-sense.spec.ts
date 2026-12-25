@@ -135,6 +135,24 @@ test("asked for while the grading begins, the camera stays off", async ({ page }
   expect(await live(page)).toBe(0);
 });
 
+test("left while the camera was being asked for: it does not stay on", async ({ page }) => {
+  await devicesOfTest(page);
+  await open(page, "app-desk-lamp");
+  await page.evaluate(() => {
+    const get = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = (want) => new Promise((done, no) => setTimeout(() => get(want).then(done, no), 1000));
+  });
+  await page.getByRole("button", { name: /BH1750/ }).tap();
+  await button(page, "📷 폰의 카메라로 밝기 재기").tap();
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { value: true, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.waitForTimeout(1500);
+  await expect(button(page, "📷 폰의 카메라로 밝기 재기")).toBeEnabled();
+  expect(await live(page)).toBe(0);
+});
+
 test("the phone shakes with the motor once it is switched on", async ({ page }) => {
   await devicesOfTest(page);
   await open(page, "app-robot-square");

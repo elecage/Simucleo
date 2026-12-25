@@ -12,7 +12,7 @@ export function usePrinted(runner: Runner): PrintedLog {
   const [log] = useState(() => new PrintedLog());
   const { onFrame, loadGen } = runner;
   useEffect(() => log.clear(), [log, loadGen]);
-  useEffect(() => onFrame((e) => e.console && log.add(e.frame.timeMs, e.console)), [log, onFrame]);
+  useEffect(() => onFrame((e) => log.add(e.frame.timeMs, e.console ?? "")), [log, onFrame]);
   return log;
 }
 

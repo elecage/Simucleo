@@ -98,6 +98,16 @@ test("as they are printed in Korean, and what is no name", () => {
   assert.deepEqual(read("speed 30 km/h, a 9.8 m/s2, i 1e-3, x .5"), { "speed (km/h)": 30, "a (m/s2)": 9.8, i: 0.001, x: 0.5 });
 });
 
+test("a reset between two frames without a line is another run", () => {
+  const log = new PrintedLog();
+  log.add(5, "clock 84\n");
+  log.add(900, "");
+  log.add(2, "");
+  assert.equal(log.rows.length, 0);
+  log.add(5, "clock 84\n");
+  assert.equal(log.rows.length, 1);
+});
+
 test("what the examples print has the same names whatever the numbers are", () => {
   const firmware = new URL("../../firmware/", import.meta.url);
   const moved: string[] = [];

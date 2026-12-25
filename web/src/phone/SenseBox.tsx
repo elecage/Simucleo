@@ -94,13 +94,6 @@ export function useSense(source: Source, onMove: (part: string, props: Record<st
     setWaiting(false);
   }, []);
   useEffect(() => () => end.current?.(), []);
-  useEffect(() => {
-    if (!on) return;
-    // Not heard or seen by a page nobody looks at.
-    const hidden = () => document.hidden && stop();
-    document.addEventListener("visibilitychange", hidden);
-    return () => document.removeEventListener("visibilitychange", hidden);
-  }, [on, stop]);
 
   const start = async (part: string) => {
     stop();
@@ -122,6 +115,12 @@ export function useSense(source: Source, onMove: (part: string, props: Record<st
       const release = () => stream.getTracks().forEach((x) => x.stop());
       if (over) return release();
       after.push(release);
+      // Not heard or seen by a page nobody looks at, nor by one left while it was starting.
+      const hidden = () => document.hidden && stop();
+      document.addEventListener("visibilitychange", hidden);
+      after.push(() => document.removeEventListener("visibilitychange", hidden));
+      hidden();
+      if (over) return;
       const tell = (key: string) => (value: number) => !over && move.current(part, { [key]: value });
       const quit = audio ? await listen(stream, audio, tell("level")) : await look(stream, tell("lux"));
       if (over) return quit();

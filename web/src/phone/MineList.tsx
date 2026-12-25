@@ -1,0 +1,78 @@
+// "내 것": the circuits and the lessons this phone keeps for its user, and
+// where files come in.
+import { useEffect, useRef, useState } from "react";
+import { lang, t } from "../i18n";
+import type { LessonEntry } from "../lessons";
+import type { Lesson } from "../lessons/types";
+import { ConfirmButton } from "./ConfirmButton";
+import { listMine, type MyCircuit } from "./work";
+
+const when = (at: number) => new Date(at).toLocaleString(lang() === "ko" ? "ko-KR" : "en-US", { dateStyle: "medium", timeStyle: "short" });
+
+interface Props {
+  /** Changes when the circuits may have. */
+  seq: unknown;
+  lessons: LessonEntry[];
+  onFile: (f: File) => void;
+  onPick: (id: string) => void;
+  onLesson: (l: Lesson) => void;
+  onRemoveLesson: (id: string) => void;
+}
+
+export function MineList({ seq, lessons, onFile, onPick, onLesson, onRemoveLesson }: Props) {
+  const [mine, setMine] = useState<MyCircuit[] | null>(null);
+  const file = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    let live = true;
+    void listMine().then((l) => live && setMine(l));
+    return () => {
+      live = false;
+    };
+  }, [seq]);
+  return (
+    <div className="gallery-list lesson-cards" data-testid="mine">
+      <div className="mine-new">
+        <button onClick={() => file.current?.click()}>{t("📂 파일 열기")}</button>
+        <input
+          ref={file}
+          type="file"
+          hidden
+          data-testid="file-input"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (f) onFile(f);
+          }}
+        />
+      </div>
+      <section>
+        <h3>{t("내 회로")}</h3>
+        {mine?.length === 0 && <p className="hint">{t("‘새 프로젝트 만들기’로 시작하거나, PC 화면에서 저장한 프로젝트 파일(.simucleo.json)을 여세요. 예제는 열어서 ⋯ 메뉴의 ‘내 회로로 복사’로 가져옵니다.")}</p>}
+        <div className="gallery-cards">
+          {mine?.map((c) => (
+            <button key={c.id} className="gallery-card" data-mine={c.id} onClick={() => onPick(c.id)}>
+              <b>{c.name || t("(이름 없음)")}</b>
+              <span className="dim">{when(c.at)}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+      <section>
+        <h3>{t("내 레슨")}</h3>
+        {lessons.length === 0 && <p className="hint">{t("선생님이 준 레슨 파일(.json)을 열면 여기에 나옵니다. 레슨을 만드는 편집기는 PC 화면에 있습니다.")}</p>}
+        <div className="gallery-cards">
+          {lessons.map(({ lesson: l, errors }) => (
+            <div key={l.id} className="mine-lesson">
+              <button className="gallery-card" data-lesson={l.id} disabled={errors.length > 0 || l.pcOnly} onClick={() => onLesson(l)}>
+                <b>{l.title || l.id}</b>
+                <span>{errors[0] ?? l.goal.replace(/[`*]/g, "")}</span>
+                <span className="dim">{[l.level, l.pcOnly && t("PC 화면에서")].filter(Boolean).join(" · ")}</span>
+              </button>
+              <ConfirmButton label={t("지우기")} question={t("레슨 '{title}'을(를) 이 폰에서 지울까요?", { title: l.title })} yes={t("지우기")} onYes={() => onRemoveLesson(l.id)} />
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}

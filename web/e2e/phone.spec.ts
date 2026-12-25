@@ -200,9 +200,9 @@ test("the enlarged part stays put, a near miss works the control, and exact valu
   await expect(page.locator(".ranges input").first()).toBeVisible();
 });
 
-test("what needs the PC screen says so; the bootloader's files can be sent; an unread B1 is left out", async ({ page }) => {
+test("what needs the inside of the board says where it is; the bootloader's files can be sent; an unread B1 is left out", async ({ page }) => {
   await open(page, "hal-swv-trace");
-  await expect(page.getByTestId("tip")).toContainText("PC 화면에서");
+  await expect(page.locator(".tip-go")).toHaveText("보드 속 탭");
   await open(page, "hal-blinky");
   await expect(page.getByRole("button", { name: /^B1/ })).toBeVisible();
   await open(page, "app-remote-fan");

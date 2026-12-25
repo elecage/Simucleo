@@ -3,13 +3,15 @@
 // the wire in. The drawing (Canvas) shows what is aimed at.
 import { useMemo, useRef, useState } from "react";
 import type { Aim, Tap } from "../editor/Canvas";
-import { CATEGORY_LABEL, freeSpot, WIRE_COLORS, wireRoute } from "../editor/edits";
+import { CATEGORY_LABEL, freeSpot, WIRE_COLORS, wireBetween, wireRoute } from "../editor/edits";
 import { newId, pinKey, pinPosition, type PinRef, type Point, type Project } from "../editor/model";
 import { projectNets } from "../editor/nets";
 import { t } from "../i18n";
 import { PART_BY_KIND, PARTS } from "../parts";
 import { nucleoF401re, nucleoSignal } from "../parts/nucleo";
 import { choosePin } from "../schematic/wiring";
+import type { SchEnd } from "../schematic/SchematicView";
+import { addWired, RECIPES } from "./autowire";
 import { BOARD_PINS, holeName, nameOf, pinName } from "./lessons";
 import { nextPin, wireColor, type PlacedPin } from "./pins";
 import { Settings } from "./Settings";
@@ -35,7 +37,8 @@ const isBreadboard = (kind?: string) => !!kind?.startsWith("breadboard");
 
 export type Wiring = ReturnType<typeof useWiring>;
 
-export function useWiring(project: Project, setProject: SetProject) {
+/** `terminal`: on the schematic, the pins a pin's symbol end stands for. */
+export function useWiring(project: Project, setProject: SetProject, terminal?: (r: PinRef) => string[]) {
   const [edit, setEdit] = useState<Edit>(START);
   /** The middle of the view (grid units): new parts go there. */
   const center = useRef<Point>({ x: 40, y: 20 });
@@ -76,14 +79,47 @@ export function useWiring(project: Project, setProject: SetProject) {
     }
     if (!from) return change({ from: at, at: null });
     if (pinKey(from) === pinKey(at)) return change({ said: t("선의 양 끝을 같은 곳에 꽂을 수 없습니다.") });
+    if (terminal && projectNets(project).some((n) => [at, from].every((r) => n.some((q) => pinKey(q) === pinKey(r)))))
+      return change({ at: null, from: null, said: t("이미 이어져 있습니다.") });
+    const ends = (terminal && wireBetween(project, { part: from.part, ids: terminal(from) }, { part: at.part, ids: terminal(at) })) ?? { a: from, b: at };
     const signals = signalsAt([from, at]);
     setProject((p) => {
-      const points = wireRoute(p, from, at);
+      const points = wireRoute(p, ends.a, ends.b);
       const id = newId("w", new Set([...p.parts, ...p.wires].map((x) => x.id)));
       const color = wireColor(signals, p.wires.length, WIRE_COLORS.slice(1, -1));
-      return { ...p, wires: [...p.wires, { id, a: from, b: at, color, ...(points.length ? { points } : {}) }] };
+      return { ...p, wires: [...p.wires, { id, ...ends, color, ...(points.length ? { points } : {}) }] };
     });
     change({ from: null, at: null, said: t("선을 꽂았습니다.") });
+  };
+
+  /** On the schematic there is nothing to aim at: a tap starts the wire, the next one ends it. */
+  const onEnd = ({ part, ids }: SchEnd) => {
+    const at = { part, pin: ids[0] };
+    if (now.adding) return change({ adding: false });
+    if (from && pinKey(from) === pinKey(at)) return change({ from: null, at: null });
+    plug(at);
+    if (!from && !moving) change({ mode: "pins", sel: null, from: at, at: null });
+  };
+  /** Take a pin off its net: the wires on it, or on the holes it is plugged into. */
+  const disconnect = (r: PinRef) => {
+    const group = [r, ...(terminal?.(r) ?? []).map((pin) => ({ part: r.part, pin }))];
+    const touching = projectNets({ parts: project.parts, wires: [] }).filter((n) => n.some((q) => group.some((g) => pinKey(g) === pinKey(q)))).flat();
+    const rail = touching.some((q) => /^[tb][pn]\d+$/.test(q.pin));
+    // (A leg in a rail keeps the rail's wires, and the board its other pins'.)
+    const keys = new Set((rail || touching.length === 0 ? group : [...group, ...touching.filter((q) => project.parts.find((p) => p.id === q.part)?.kind !== BOARD)]).map(pinKey));
+    const gone = project.wires.filter((w) => keys.has(pinKey(w.a)) || keys.has(pinKey(w.b)));
+    const wires = project.wires.filter((w) => !gone.includes(w));
+    if (gone.length) setProject((p) => ({ ...p, wires: p.wires.filter((w) => !gone.some((g) => g.id === w.id)) }));
+    const board = (id: string) => project.parts.find((p) => p.id === id)?.kind;
+    const left = projectNets({ parts: project.parts, wires }).find((n) => n.some((q) => pinKey(q) === pinKey(r)))?.filter((q) => !group.some((g) => pinKey(g) === pinKey(q)) && !isBreadboard(board(q.part))) ?? [];
+    const still = left.length > 0 && board(r.part) !== BOARD;
+    change({
+      from: null,
+      at: null,
+      said: still
+        ? t("선 {n}개를 뺐습니다. 브레드보드의 같은 줄에 꽂힌 부품과는 아직 이어져 있습니다. 떼려면 브레드보드 보기에서 부품을 옮기세요.", { n: gone.length })
+        : gone.length ? t("선 {n}개를 뺐습니다.", { n: gone.length }) : t("뺄 선이 없습니다."),
+    });
   };
 
   const onTap = (hit: Tap) => {
@@ -94,10 +130,16 @@ export function useWiring(project: Project, setProject: SetProject) {
     change({ sel: both.length > 1 && both[0] === now.sel ? both[1] : (both[0] ?? null) });
   };
 
-  const add = (kind: string) => {
+  const add = (kind: string, wired = false) => {
+    const done = wired ? addWired(project, kind) : null;
+    if (done) {
+      setProject(() => done.project);
+      change({ mode: "pick", sel: done.id, adding: false, at: null, from: null, moving: null, said: t("{name}: {pins}에 이었습니다. 코드 탭의 ＋ 조각에서 이 부품의 코드를 넣을 수 있습니다.", { name: nameOf(kind), pins: done.pins.join(", ") }) });
+      return setReveal((r) => ({ id: done.id, seq: (r?.seq ?? 0) + 1 }));
+    }
     const id = newId(kind.split("-")[0], new Set([...project.parts, ...project.wires].map((x) => x.id)));
     setProject((p) => ({ ...p, parts: [...p.parts, { id, kind, ...freeSpot(p.parts, kind, center.current), props: { ...PART_BY_KIND[kind].props } }] }));
-    change({ mode: "pick", sel: id, adding: false, at: null, from: null, moving: null });
+    change({ mode: "pick", sel: id, adding: false, at: null, from: null, moving: null, said: wired && RECIPES[kind] ? t("남은 핀이 없어 부품만 놓았습니다.") : null });
     setReveal((r) => ({ id, seq: (r?.seq ?? 0) + 1 }));
   };
   const move = (id: string, f: (at: Point) => Point) =>
@@ -111,7 +153,7 @@ export function useWiring(project: Project, setProject: SetProject) {
     change({ sel: null });
   };
   const moveTo = (id: string, x: number, y: number) => move(id, () => ({ x, y }));
-  return { edit: now, change, plug, onTap, add, move, moveTo, remove, center, reveal };
+  return { edit: now, change, plug, onTap, onEnd, disconnect, add, move, moveTo, remove, center, reveal };
 }
 
 /** Four arrows; `label` says what they move. */
@@ -136,11 +178,15 @@ interface Props {
   project: Project;
   setProject: SetProject;
   onSetting: (id: string, key: string, value: string) => void;
+  /** The circuit is shown as its schematic. */
+  drawn?: boolean;
+  /** Offer to wire a new part at once (not in a lesson: that is the exercise). */
+  auto?: boolean;
   history: { undo(): void; redo(): void; canUndo: boolean; canRedo: boolean };
 }
 
-export function WiringPanel({ wiring, project, setProject, onSetting, history }: Props) {
-  const { edit, change, plug, add, move, remove } = wiring;
+export function WiringPanel({ wiring, project, setProject, onSetting, history, drawn = false, auto = false }: Props) {
+  const { edit, change, plug, disconnect, add, move, remove } = wiring;
   const { mode, at, from, moving, sel, adding, said } = edit;
   const { parts, wires } = project;
   // (Not while a knob is turned.)
@@ -205,10 +251,10 @@ export function WiringPanel({ wiring, project, setProject, onSetting, history }:
       </div>
       {said && <p className="wiring-said" role="status">{said}</p>}
       {adding ? (
-        <PartList onAdd={add} />
+        <PartList onAdd={add} auto={auto} />
       ) : mode === "pins" ? (
         <>
-          {from && <p className="wiring-from"><b>{t("시작")}</b> {title(from)}</p>}
+          {from && <p className="wiring-from" data-testid="wire-from"><b>{t("시작")}</b> {title(from)} {drawn && near(from)}</p>}
           {moving && <p className="wiring-from">{t("{name} 쪽은 그대로 두고 다른 끝을 옮깁니다.", { name: title(wires.find((w) => w.id === moving.wire)![moving.end === "a" ? "b" : "a"]) })}</p>}
           {at ? (
             <div className="aimed" data-testid="aimed">
@@ -224,11 +270,12 @@ export function WiringPanel({ wiring, project, setProject, onSetting, history }:
             </div>
           ) : (
             <p className="touch-hint all">
-              {busy ? t("꽂을 곳을 회로에서 누르거나 아래에서 보드 핀을 고르세요.") : t("선을 꽂을 곳을 회로에서 누르세요. 처음 누르면 그곳이 커집니다. 빗나가면 화살표로 옮깁니다.")}
+              {drawn ? (busy ? t("이을 핀 끝을 회로도에서 누르거나 아래에서 보드 핀을 고르세요.") : t("회로도에서 핀 끝을 누르고, 이을 핀 끝을 누르면 이어집니다. 부품을 누르면 값을 바꾸거나 지웁니다.")) : busy ? t("꽂을 곳을 회로에서 누르거나 아래에서 보드 핀을 고르세요.") : t("선을 꽂을 곳을 회로에서 누르세요. 처음 누르면 그곳이 커집니다. 빗나가면 화살표로 옮깁니다.")}
             </p>
           )}
           <div className="wiring-do">
             {at && <button className="primary" onClick={() => plug(at)}>{moving ? t("여기로 옮기기") : from ? t("여기에 꽂기") : t("여기서 선 시작")}</button>}
+            {drawn && from && <button className="danger" onClick={() => disconnect(from)}>{t("연결 끊기")}</button>}
             {(busy || at) && <button onClick={() => change({ at: null, from: null, moving: null })}>{t("취소")}</button>}
           </div>
           {here.length > 0 && !busy && (
@@ -303,8 +350,8 @@ export function WiringPanel({ wiring, project, setProject, onSetting, history }:
       ) : part ? (
         <div className="picked" data-testid="picked">
           <b>{partTitle(part.id)}</b>
-          {!isBreadboard(part.kind) && part.kind !== BOARD && <p className="touch-hint all">{t("끌거나 화살표로 옮깁니다. 다리가 브레드보드 구멍에 닿으면 꽂힙니다.")}</p>}
-          <Arrows label={t("부품 옮기기")} onStep={(d) => move(part.id, (q) => ({ x: q.x + d.x, y: q.y + d.y }))} />
+          {!drawn && !isBreadboard(part.kind) && part.kind !== BOARD && <p className="touch-hint all">{t("끌거나 화살표로 옮깁니다. 다리가 브레드보드 구멍에 닿으면 꽂힙니다.")}</p>}
+          {!drawn && <Arrows label={t("부품 옮기기")} onStep={(d) => move(part.id, (q) => ({ x: q.x + d.x, y: q.y + d.y }))} />}
           <Settings key={part.id} part={part} onChange={onSetting} />
           {part.kind !== BOARD && <div className="wiring-do"><button className="danger" onClick={() => remove(part.id)}>{t("부품 지우기")}</button></div>}
         </div>
@@ -316,20 +363,22 @@ export function WiringPanel({ wiring, project, setProject, onSetting, history }:
 }
 
 /** Every part, by category. */
-function PartList({ onAdd }: { onAdd: (kind: string) => void }) {
+function PartList({ onAdd, auto }: { onAdd: (kind: string, wired: boolean) => void; auto: boolean }) {
+  const [wired, setWired] = useState(auto);
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase();
   const found = PARTS.filter((p) => p.kind !== BOARD && (!q || `${p.name} ${p.kind} ${p.description ?? ""}`.toLowerCase().includes(q)));
   return (
     <div className="part-list" data-testid="part-list">
       <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("부품 찾기")} aria-label={t("부품 찾기")} />
+      {auto && <label className="auto-wire"><input type="checkbox" checked={wired} onChange={(e) => setWired(e.target.checked)} /> {t("⚡ 표시한 부품은 배선까지 자동으로")}</label>}
       {Object.entries(CATEGORY_LABEL).map(([cat, name]) => {
         const list = found.filter((p) => p.category === cat);
         return (
           list.length > 0 && (
             <div key={cat} className="part-group" role="group" aria-label={name}>
               <span>{name}</span>
-              {list.map((p) => <button key={p.kind} onClick={() => onAdd(p.kind)}>{p.name}</button>)}
+              {list.map((p) => <button key={p.kind} onClick={() => onAdd(p.kind, wired)}>{wired && RECIPES[p.kind] && <span aria-hidden="true">⚡ </span>}{p.name}</button>)}
             </div>
           )
         );

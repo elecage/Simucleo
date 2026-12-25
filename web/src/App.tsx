@@ -1,3 +1,4 @@
+import { typingIn } from "./editor/typing";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { LangSelect } from "./i18n/LangSelect";
 import { t, tr } from "./i18n";
@@ -5,9 +6,8 @@ import { DATA } from "./i18n/en/data";
 import { Canvas } from "./editor/Canvas";
 import { buildSchematic } from "./schematic/layout";
 import { SchematicView, type SchEnd } from "./schematic/SchematicView";
-import { choosePin } from "./schematic/wiring";
-import { CATEGORY_LABEL, freeSpot, WIRE_COLORS, wireRoute } from "./editor/edits";
-import { defaultProject, newId, pinKey, pinPosition, toCircuit, type PinRef, type Project } from "./editor/model";
+import { CATEGORY_LABEL, freeSpot, WIRE_COLORS, wireBetween, wireRoute } from "./editor/edits";
+import { defaultProject, newId, pinKey, toCircuit, type PinRef, type Project } from "./editor/model";
 import { PARTS, PART_BY_KIND } from "./parts";
 import { nucleoSignal } from "./parts/nucleo";
 import { BottomPanel } from "./run/BottomPanel";
@@ -46,7 +46,7 @@ import { parseSizes, sizeVars, SIZES_KEY, type PanelKey, type PanelSizes } from 
 import { decodeShare, findFragment, type Received } from "./share/link";
 import { lessonStarter, type CodeProject } from "./code/project";
 import { useCodeSources } from "./code/sources";
-import type { WiredPart, WiredPins } from "./cube/wiring";
+import { wiredPinsOf } from "./cube/wiredPins";
 
 /**
  * A project's name in this page's language: an example's name or the
@@ -545,36 +545,7 @@ export function App() {
     return out.sort();
   }, [netlist, project.parts]);
 
-  // M36: for the configuration tool's wiring check, the parts on each MCU
-  // pin's net, and behind a series resistor on it (an LED with its resistor).
-  const wiredPins = useMemo<WiredPins>(() => {
-    const kindOf = (id: string) => project.parts.find((q) => q.id === id)?.kind ?? "";
-    const netByKey = new Map<string, PinRef[]>();
-    for (const net of netlist.nets) for (const p of net.pins) netByKey.set(pinKey(p), net.pins);
-    const out: WiredPins = {};
-    for (const net of netlist.nets) {
-      const mcu = [...new Set(net.pins.filter((p) => kindOf(p.part) === "nucleo-f401re").map((p) => nucleoSignal(p.pin) ?? ""))].filter((s) => /^P[A-H]\d+$/.test(s));
-      if (!mcu.length) continue;
-      const parts: WiredPart[] = [];
-      const add = (p: PinRef) => {
-        const kind = kindOf(p.part);
-        if (!kind || kind === "nucleo-f401re" || kind.startsWith("breadboard") || parts.some((x) => x.part === p.part && x.pin === p.pin)) return;
-        parts.push({ part: p.part, kind, pin: p.pin, name: PART_BY_KIND[kind]?.name ?? kind });
-      };
-      for (const p of net.pins) {
-        add(p);
-        if (kindOf(p.part) !== "resistor") continue;
-        for (const other of PART_BY_KIND.resistor?.pins ?? []) {
-          if (other.id === p.pin) continue;
-          const behind = netByKey.get(pinKey({ part: p.part, pin: other.id })) ?? [];
-          if (behind.some((q) => kindOf(q.part) === "nucleo-f401re")) continue;
-          for (const q of behind) if (q.part !== p.part) add(q);
-        }
-      }
-      for (const m of mcu) out[m] = [...(out[m] ?? []), ...parts];
-    }
-    return out;
-  }, [netlist, project.parts]);
+  const wiredPins = useMemo(() => wiredPinsOf(project.parts, netlist.nets), [netlist, project.parts]);
 
   const taken = () => new Set([...project.parts.map((p) => p.id), ...project.wires.map((w) => w.id)]);
 
@@ -590,9 +561,6 @@ export function App() {
   /** A wire drawn on the schematic: a real wire between the two pins, so it
    * is on the breadboard too, routed with square bends. */
   const connectEnds = (a: SchEnd, b: SchEnd) => {
-    const pa = project.parts.find((p) => p.id === a.part);
-    const pb = project.parts.find((p) => p.id === b.part);
-    if (!pa || !pb) return;
     const same = a.ids.some((x) => b.ids.some((y) => netOf({ part: a.part, pin: x }).has(pinKey({ part: b.part, pin: y }))));
     if (same) {
       const n = netOfEnd(a);
@@ -603,24 +571,13 @@ export function App() {
       );
       return;
     }
-    const used = new Set(project.wires.flatMap((w) => [pinKey(w.a), pinKey(w.b)]));
-    const options = (part: typeof pa, ids: string[]) =>
-      ids.flatMap((id) => {
-        const at = pinPosition(part, id);
-        return at ? [{ id, at, used: used.has(pinKey({ part: part.id, pin: id })) }] : [];
-      });
-    const optA = options(pa, a.ids);
-    const optB = options(pb, b.ids);
-    if (!optA.length || !optB.length) return;
-    // Each end on the pin of its terminal nearest the other end.
-    const ca = choosePin(optA, optB[0].at)!;
-    const cb = choosePin(optB, ca.at)!;
-    const points = wireRoute(project, { part: pa.id, pin: ca.id }, { part: pb.id, pin: cb.id });
+    const ends = wireBetween(project, a, b);
+    if (!ends) return;
+    const points = wireRoute(project, ends.a, ends.b);
     setProject((p) => {
       const wire = {
         id: newId("w", new Set([...p.parts.map((q) => q.id), ...p.wires.map((w) => w.id)])),
-        a: { part: pa.id, pin: ca.id },
-        b: { part: pb.id, pin: cb.id },
+        ...ends,
         color: wireColor,
         ...(points.length ? { points } : {}),
       };
@@ -705,8 +662,7 @@ export function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // Typing (the code editor is contenteditable) is not for the circuit.
-      const el = e.target;
-      if (el instanceof HTMLElement && (el.isContentEditable || el.closest("input, textarea, select, [role=dialog]"))) return;
+      if (typingIn(e.target) || (e.target instanceof Element && e.target.closest("[role=dialog]"))) return;
       if (e.key === "Delete" || e.key === "Backspace") deleteSelected();
       const z = (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase();
       if (z === "z" || z === "y") {

@@ -370,6 +370,7 @@ test("lint: = in an if or while condition", () => {
 
 test("lint: printf without USART2 initialised, and without a newline", () => {
   assert.ok(has('int main(void) { printf("hi\\n"); }', "printf-uart"));
+  assert.ok(!has('#include "kit.h"\nint main(void) { kit_init(); printf("hi\\n"); }', "printf-uart"));
   assert.ok(!has('UART_HandleTypeDef huart2;\nint main(void) { HAL_UART_Init(&huart2); printf("hi\\n"); }', "printf-uart"));
   assert.ok(has('int main(void) { HAL_UART_Init(&huart2); printf("tick %d", n); }', "printf-newline"));
   assert.equal(where('int main(void) { HAL_UART_Init(&huart2); printf("tick %d", n); }', "printf-newline")!.severity, "info");

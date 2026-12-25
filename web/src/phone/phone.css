@@ -54,7 +54,9 @@
 .bench-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 0 8px 8px; overflow: auto; }
 .bench-body > * { flex: none; }
 .bench-body > .console, .bench-body > .phone { flex: 1; height: auto; min-height: 0; }
-.mobile .tip { flex: 1 0 100%; min-height: 36px; display: flex; gap: 8px; align-items: center; text-align: left; font-size: 14px; line-height: 1.35; padding: 6px 10px; border-color: transparent; background: var(--bg); white-space: normal; }
+.tip-row { flex: 1 0 100%; min-width: 0; display: flex; gap: 6px; align-items: center; }
+.mobile .tip-go { flex: none; color: var(--accent); font-size: 13px; padding: 0 10px; }
+.mobile .tip { flex: 1; min-width: 0; min-height: 36px; display: flex; gap: 8px; align-items: center; text-align: left; font-size: 14px; line-height: 1.35; padding: 6px 10px; border-color: transparent; background: var(--bg); white-space: normal; }
 .mobile .tip:disabled { opacity: 1; }
 .tip b { flex: none; color: var(--accent); font-size: 13px; }
 .tip span { flex: 1; }
@@ -175,7 +177,8 @@
   .bench.typing { grid-template: 0 0 minmax(0, 1fr) / minmax(0, 1fr); }
   .bench > header { padding: 2px 6px; flex-wrap: nowrap; }
   .bench-title { flex: 0 1 auto; max-width: 26%; }
-  .mobile .tip { flex: 1 1 0; min-width: 0; font-size: 13px; }
+  .tip-row { flex: 1 1 0; }
+  .mobile .tip { font-size: 13px; }
   .bench-panel { border-top: none; border-left: 1px solid var(--border); }
   .bench.folded .bench-tabs, .bench.folded .tab-row { flex-direction: column; }
   .bench.folded .bench-tabs .fold { order: -1; }
@@ -197,15 +200,16 @@
 
 /* The keyboard is up on a small screen: the text field and what it answers matter. */
 @media (max-height: 480px) {
-  .bench:has(.bench-panel input:not([type=range]):focus) { grid-template: auto 0 minmax(0, 1fr) / minmax(0, 1fr); }
-  .bench:has(.bench-panel input:not([type=range]):focus) :is(.bench-circuit, .tip) { display: none; }
-  .bench:has(.bench-panel input:not([type=range]):focus) .bench-panel { grid-row: 3; grid-column: 1; }
+  .bench:has(.bench-panel :is(input:not([type=range]), textarea):focus) { grid-template: auto 0 minmax(0, 1fr) / minmax(0, 1fr); }
+  .bench:has(.bench-panel :is(input:not([type=range]), textarea):focus) :is(.bench-circuit, .tip-row) { display: none; }
+  .bench:has(.bench-panel :is(input:not([type=range]), textarea):focus) .bench-panel { grid-row: 3; grid-column: 1; }
   /* A number of the code: the code and the number are enough. */
-  .bench:has(.number-bar input:focus) .bench-tabs,
-  .phone-code:has(.number-bar input:focus) > :not(.code-editor, .number-bar) { display: none; }
+  .bench:has(:is(.number-bar input, .line-edit textarea):focus) .bench-tabs,
+  .phone-code:has(.number-bar input:focus) > :not(.code-editor, .number-bar),
+  .phone-code:has(.line-edit textarea:focus) > :not(.code-editor, .line-bar) { display: none; }
 }
 @media (max-height: 260px) {
-  .bench:has(.bench-panel input:not([type=range]):focus) :is(header, .bench-tabs) { display: none; }
+  .bench:has(.bench-panel :is(input:not([type=range]), textarea):focus) :is(header, .bench-tabs) { display: none; }
 }
 
 @media (prefers-color-scheme: dark) {
@@ -318,3 +322,166 @@
 .mobile .wiring .segmented button { white-space: nowrap; padding: 0 6px; }
 /* A value of one digit still has room for a finger. */
 .brief .var-value.editable { display: inline-block; min-width: 44px; }
+
+/* ---- schematic: looked at, scrolled with one finger and zoomed with two */
+.bench .schematic-bar { flex-wrap: nowrap; padding: 4px 6px; font-size: 13px; }
+.bench .schematic-bar button { flex: none; min-width: 40px; }
+.bench .schematic-bar .pin-selection { display: none; }
+.bench .schematic-bar .hint { height: 2.6em; }
+.bench .schematic-scroll { padding-bottom: 48px; background: #fff; touch-action: pan-x pan-y; -webkit-overflow-scrolling: touch; }
+/* Its last rows come out from under the buttons in the corner. */
+.bench .schematic { margin-bottom: 52px; }
+.bench .schematic .pin-end { touch-action: inherit; cursor: pointer; }
+.bench-circuit:has(.schematic-wrap) .bench-alerts { top: 52px; }
+.mobile .bench-tools .view-switch { padding: 0 10px; font-size: 14px; font-weight: 600; color: var(--accent); }
+
+/* ---- inside the board */
+.inside { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 0 8px 8px; }
+.mobile .inside-view .hold { min-height: 44px; margin-bottom: 8px; padding: 0 16px; flex-direction: row; gap: 8px; }
+.inside-view { flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; }
+.inside .registers { flex-wrap: wrap; gap: 10px 28px; }
+.inside :is(.registers, .memory) table { font-size: 13px; line-height: 1.6; }
+.inside .memory table { font-size: 12.5px; }
+.inside .memory :is(td, th) { padding-right: 8px; white-space: nowrap; }
+.inside .memory label { display: flex; align-items: center; gap: 8px; }
+.memory-go { display: flex; gap: 6px; margin: 6px 0; }
+.mobile .memory-go button { flex: 1; min-width: 40px; padding: 0 4px; }
+/* A task's lane goes under its numbers: beside them there is no room. */
+.inside .rtos-tasks, .inside .rtos-tasks tbody { display: block; }
+.inside .rtos-tasks thead { display: none; }
+.inside .rtos-tasks tr { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 3px 12px; padding: 6px 0; border-top: 1px solid var(--border); font-size: 13px; }
+.inside .rtos-tasks td { border: none; padding: 0; }
+.inside .rtos-tasks td:nth-child(4) { grid-column: 1 / 3; }
+.inside .rtos-tasks td:nth-child(5) { text-align: right; }
+.inside .rtos-tasks .lane { grid-column: 1 / -1; width: 100%; }
+.inside .rtos .wave-controls { flex-wrap: wrap; }
+.inside .sfr-head { position: sticky; top: 0; z-index: 1; padding-bottom: 4px; background: var(--panel); }
+.inside .sfr-head input { width: 100%; }
+.inside .sfr-head .hint { display: none; }
+.mobile .inside .sfr-periph-head { min-height: 40px; }
+.inside .sfr-regs { margin-left: 0; width: 100%; }
+/* A register: its name and value; the address, the reset value and the access are in its line's title on the PC. */
+.inside .sfr-reg td:nth-child(n + 5), .inside .sfr-reg .sfr-addr { display: none; }
+.inside .sfr-field td:first-child, .inside .sfr-field td:nth-child(5) { display: none; }
+.inside .sfr-field { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 2px 0 6px 30px; }
+.inside .sfr-field-name { padding-left: 0 !important; }
+.inside .sfr-field-desc { flex: 0 0 100%; max-width: none; white-space: normal; }
+.inside .sfr-regs, .inside .sfr-regs > tbody { display: block; }
+.inside .sfr-reg { display: flex; align-items: center; gap: 4px; }
+.inside .sfr-reg td:nth-child(2) { flex: 1; min-width: 0; }
+.mobile .inside :is(.sfr-pin, .sfr-reg-name, .sfr-val.edit) { min-height: 38px; font-size: 13.5px; }
+.mobile .inside .sfr-pin { min-width: 34px; font-size: 17px; }
+.inside .sfr-val { font-size: 13.5px; }
+.inside .sfr-field input[type=checkbox] { width: 24px; min-height: 24px; }
+.mobile .inside .sfr-field :is(select, button) { min-height: 34px; font-size: 13px; max-width: 100%; }
+.inside .sfr-input { width: 124px; }
+.inside .swv { height: auto; }
+.inside .swv-bar { gap: 6px 14px; }
+.inside .swv-bar label { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; }
+.inside .swv-bar input[type=checkbox] { width: 20px; min-height: 20px; }
+.inside .swv-ports { flex-wrap: wrap; }
+.inside .swv-views { flex-wrap: nowrap; overflow-x: auto; }
+.inside .swv-views .tab { flex: none; }
+.inside .swv-text { min-height: 120px; }
+.inside .swv-var { flex-wrap: wrap; }
+.inside .swv td.bar-cell { width: 70px; }
+.inside .swv-axis { flex-wrap: wrap; }
+.inside .flash-map { grid-template-columns: repeat(4, minmax(0, 1fr)); height: auto; grid-auto-rows: 88px; }
+
+/* ---- the user's own */
+.mine-new { display: flex; gap: 8px; padding: 12px 0 4px; }
+.mobile .mine-new button { flex: 1; min-height: 48px; border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.mine-lesson { display: flex; flex-direction: column; gap: 4px; }
+.mine-lesson > .gallery-card { width: 100%; }
+.mobile .mine-lesson > button:not(.gallery-card) { align-self: flex-end; min-height: 36px; font-size: 13px; }
+.circuit-menu label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.mobile .circuit-menu input { padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); }
+.phone-start { display: flex; flex-direction: column; gap: 10px; padding: 4px 12px 12px; overflow: auto; }
+.phone-start p { margin: 0; }
+.phone-start select { width: 100%; }
+
+/* ---- the configuration tool, over the whole screen */
+.cube-panel.phone { inset: 0; border: none; border-radius: 0; font-size: 14px; padding: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); }
+.cube-panel.phone .cube-tabs { flex: none; overflow-x: auto; }
+.cube-panel.phone .cube-tabs button { flex: 1 0 auto; padding: 3px 8px; }
+.mobile .cube-panel.phone button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.mobile .cube-panel.phone button.primary:disabled { opacity: 0.5; }
+.cube-panel.phone :is(input, select) { max-width: 100%; }
+.cube-panel.phone input[type=checkbox], .cube-panel.phone input[type=radio] { width: 20px; min-height: 20px; vertical-align: middle; }
+.cube-panel.phone .cube-pins { display: flex; flex-direction: column; }
+.cube-panel.phone .cube-pins-left { flex: 1; }
+.cube-panel.phone .cube-pins-right { flex: none; max-height: 48%; border-left: none; border-top: 2px solid var(--accent); padding: 6px 0 0; }
+.cube-panel.phone .pin-list { flex: 1; }
+.cube-panel.phone .pin-list table { width: 100%; font-size: 13px; }
+.cube-panel.phone .pin-list > input { width: 100%; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--text); }
+.cube-panel.phone .pin-list :is(td, th):first-child, .cube-panel.phone .pin-list thead { display: none; }
+.cube-panel.phone .pin-list select { width: 150px; }
+.cube-panel.phone .pin-editor label, .cube-panel.phone .peri-form label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.cube-panel.phone .cube-peri { display: flex; flex-direction: column; }
+.cube-panel.phone .peri-list { flex: none; display: flex; gap: 6px; overflow-x: auto; border-right: none; border-bottom: 1px solid var(--border); padding: 0 0 6px; }
+.cube-panel.phone .peri-list > div { display: flex; gap: 4px; }
+.cube-panel.phone .peri-group { display: none; }
+.cube-panel.phone .peri-list button { width: auto; flex: none; border: 1px solid var(--border); border-radius: 20px; padding: 0 12px; }
+.cube-panel.phone .peri-list button.on { background: var(--accent); color: #fff; box-shadow: none; }
+.cube-panel.phone .peri-form { flex: 1; overflow: auto; }
+.cube-panel.phone .adc-ch { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cube-panel.phone .cube-code { display: flex; flex-direction: column; height: auto; }
+.cube-panel.phone .cube-code-left { overflow: visible; }
+.cube-panel.phone .cube-diff { overflow: auto; max-height: 60vh; }
+.cube-files-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-bottom: 8px; }
+
+/* ---- a new project: parts to choose */
+.mobile .new-button { width: 100%; min-height: 46px; background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.mobile .overlay.new-project { align-items: stretch; padding: 0; }
+.mobile .new-project .overlay-box { width: 100%; max-width: 640px; max-height: none; height: 100dvh; margin: 0 auto; border-radius: 0; padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+.new-project header, .snippets header { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 14px; border-bottom: 1px solid var(--border); }
+.new-project header b { flex: 1; font-size: 17px; }
+.new-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 14px; display: flex; flex-direction: column; gap: 10px; }
+.new-body > * { flex: none; }
+.new-body > input { min-height: 44px; font-size: 16px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text); }
+.new-body .touch-hint { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.45; }
+.new-body .ideas { flex-wrap: wrap; overflow: visible; }
+.new-parts { display: flex; flex-wrap: wrap; gap: 6px; }
+.new-parts > span { flex: 1 0 100%; font-size: 13px; color: var(--muted); }
+.new-part { display: flex; align-items: center; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.mobile .new-part button { border: 0; border-radius: 0; background: transparent; padding: 0 10px; }
+.new-part.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.new-part.on .name::before { content: "✓ "; color: var(--accent); }
+.new-project footer { flex: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 14px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); }
+.mobile .new-project footer button { flex: 1; min-height: 48px; }
+.mobile .new-project footer button.primary { flex: 2; background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.new-project footer button:disabled { opacity: 0.5; }
+.new-pins { flex: 1 0 100%; margin: 0; display: flex; gap: 4px 12px; flex-wrap: wrap; font-size: 13px; max-height: 5em; overflow-y: auto; }
+
+/* ---- pieces of code, and one line of it */
+.mobile .overlay.snippets { align-items: flex-end; padding: 0; }
+.mobile .snippets .overlay-box { width: 100%; max-width: 640px; max-height: 78dvh; border-radius: 14px 14px 0 0; padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+.snippets header .dim { flex: 1; font-size: 13px; }
+.snippet-list { overflow-y: auto; padding: 4px 12px calc(12px + env(safe-area-inset-bottom)); }
+.snippet-list h4 { margin: 12px 0 4px; font-size: 13px; color: var(--muted); }
+.snippet-list section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.mobile .snippet-list button { display: flex; align-items: center; gap: 10px; text-align: left; min-height: 44px; padding: 4px 10px; }
+.snippet-list b { flex: none; font-size: 14.5px; }
+.snippet-list code { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; color: var(--muted); }
+.line-bar { display: flex; flex-direction: column; gap: 6px; padding: 6px 8px; border: 1px solid var(--accent); border-radius: 10px; }
+.line-edit, .line-do { display: flex; align-items: center; gap: 6px; }
+.mobile .line-edit textarea { flex: 1; min-width: 0; min-height: 40px; font: 14px/1.4 ui-monospace, Menlo, monospace; padding: 9px 8px; resize: none; word-break: break-all; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); }
+.mobile .line-do button { flex: 1 1 auto; padding: 0 6px; }
+.phone-start button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.phone-start button.primary:disabled { opacity: 0.5; }
+.auto-wire { display: flex; align-items: center; gap: 8px; min-height: 36px; font-size: 14px; }
+.mobile .part-list .auto-wire input { flex: none; width: 20px; height: 20px; min-height: 0; }
+/* (Beside the tools, not under them.) */
+.bench-status { max-width: calc(100% - 200px); }
+.schematic .pin-end.aimed .pin-hit { fill: #f59e0b66; stroke: #d97706; stroke-width: 2; r: 11px; }
+/* One line is being changed: room for it. */
+.phone-code:has(.line-bar):has(.phone-problems) > .chips { display: none; }
+.phone-code:has(.line-bar) > .phone-problems { max-height: 58px; }
+.phone-code:has(.line-bar) > .code-editor { flex-basis: 60px; min-height: 60px; }
+/* Held sideways, one line is being changed: the code and that line. */
+@media (orientation: landscape) and (max-height: 480px) {
+  .phone-code:has(.line-bar) > :is(.chips, .phone-code-status) { display: none; }
+  .mobile .line-do button { min-width: 0; min-height: 36px; padding: 0 2px; font-size: 14px; }
+  .mobile .line-edit textarea { min-height: 36px; }
+  .line-bar { padding: 4px 6px; gap: 4px; }
+}

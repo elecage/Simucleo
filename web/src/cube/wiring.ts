@@ -16,14 +16,16 @@ export interface WiredPart {
   pin: string;
   /** Display name (`LED`). */
   name: string;
+  /** Its settings, where the code depends on them (a relay's trigger). */
+  props?: Record<string, string | number>;
 }
 
 /** MCU pin (`PB3`) → the parts on its net. */
 export type WiredPins = Record<string, WiredPart[]>;
 
-type Role = "output" | "input" | "analog" | "pwm";
+export type Role = "output" | "input" | "analog" | "pwm";
 
-const ROLE: Record<string, Role> = {
+export const ROLE: Record<string, Role> = {
   "led-5mm": "output",
   "rgb-led": "output",
   relay: "output",

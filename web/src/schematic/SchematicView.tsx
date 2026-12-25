@@ -7,11 +7,12 @@
 // pins. A click on a pin end pins its net and selects the pin, which
 // "연결 끊기" or Delete disconnects. The project stays the only source of
 // truth: App turns both into wires, and the schematic is drawn again.
-import { useEffect, useRef, useState, type JSX, type PointerEvent as RPointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type JSX, type PointerEvent as RPointerEvent, type RefObject } from "react";
 import type { PinFrame } from "../sim/protocol";
 import type { VisualState } from "../parts/types";
 import { G, STUB, type SchNet, type SchPin, type SchSymbol, type Schematic } from "./layout";
 import { t } from "../i18n";
+import { typingIn } from "../editor/typing";
 
 const LED_HEX: Record<string, string> = {
   red: "#ef4444",
@@ -236,6 +237,65 @@ interface Drag {
 const DRAG_START = 4;
 /** How near (drawing units) a drop must be to a pin end to land on it. */
 const SNAP = 14;
+const ZOOM_MAX = 3;
+/** On a phone the whole circuit at first, but no smaller than can be made out. */
+const ZOOM_PHONE = 0.5;
+/** The row of buttons over the lower edge on a phone, px. */
+const TOOLS = 48;
+
+/** The net whose name is within a finger's width of a tap. */
+function nearName(svg: SVGSVGElement, e: { clientX: number; clientY: number }): string | null {
+  let best = 14;
+  let name: string | null = null;
+  for (const g of svg.querySelectorAll("[data-net]")) {
+    const b = g.getBoundingClientRect();
+    const d = Math.hypot(Math.max(b.left - e.clientX, 0, e.clientX - b.right), Math.max(b.top - e.clientY, 0, e.clientY - b.bottom));
+    if (d < best) [best, name] = [d, g.getAttribute("data-net")];
+  }
+  return name;
+}
+
+/** Two fingers zoom about the point between them (one scrolls, as anywhere). */
+function usePinch(box: RefObject<HTMLDivElement | null>, zoom: number, setZoom: (z: number) => void, on: boolean) {
+  const now = useRef(zoom);
+  now.current = zoom;
+  /** What stays between the fingers: a point of the drawing, and where it is in the box. */
+  const keep = useRef<{ x: number; y: number; cx: number; cy: number } | null>(null);
+  useEffect(() => {
+    const el = box.current;
+    if (!on || !el) return;
+    let start: { gap: number; zoom: number } | null = null;
+    const gap = ([a, b]: TouchList | Touch[]) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    const move = (e: TouchEvent) => {
+      if (e.touches.length !== 2) {
+        start = null;
+        return;
+      }
+      e.preventDefault();
+      start ??= { gap: gap(e.touches), zoom: now.current };
+      const r = el.getBoundingClientRect();
+      const [a, b] = e.touches;
+      const cx = (a.clientX + b.clientX) / 2 - r.left;
+      const cy = (a.clientY + b.clientY) / 2 - r.top;
+      keep.current = { x: (el.scrollLeft + cx) / now.current, y: (el.scrollTop + cy) / now.current, cx, cy };
+      setZoom(Math.min(ZOOM_MAX, Math.max(ZOOM_PHONE / 4, (start.zoom * gap(e.touches)) / start.gap)));
+    };
+    const end = () => (start = null);
+    el.addEventListener("touchstart", move, { passive: false });
+    el.addEventListener("touchmove", move, { passive: false });
+    el.addEventListener("touchend", end);
+    return () => {
+      el.removeEventListener("touchstart", move);
+      el.removeEventListener("touchmove", move);
+      el.removeEventListener("touchend", end);
+    };
+  }, [box, on, setZoom]);
+  useLayoutEffect(() => {
+    const k = keep.current;
+    keep.current = null;
+    if (k && box.current) box.current.scrollTo(k.x * zoom - k.cx, k.y * zoom - k.cy);
+  }, [box, zoom]);
+}
 
 export function SchematicView({
   schematic,
@@ -250,6 +310,7 @@ export function SchematicView({
   onConnect,
   onDisconnect,
   marks,
+  phone,
 }: {
   schematic: Schematic;
   pins?: PinFrame[];
@@ -268,6 +329,11 @@ export function SchematicView({
   onDisconnect?: (end: SchEnd) => void;
   /** Pins (`part:pin`) of wiring checks that failed at grading (M24). */
   marks?: Set<string>;
+  /**
+   * On the phone screen: a new number shows all of it again. `onEnd`: it is
+   * wired by taps on pin ends (`marks`: those aimed at), not by dragging.
+   */
+  phone?: { fitKey: number; onEnd?: (end: SchEnd) => void; aimed?: { part: string; pin: string }[] };
 }) {
   const [hover, setHover] = useState<string | null>(null);
   const [pinned, setPinned] = useState<string | null>(null);
@@ -275,6 +341,7 @@ export function SchematicView({
   const [selKey, setSelKey] = useState<string | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   // The click that follows a press handled here (it would deselect).
   const swallow = useRef(false);
   const lit = hover ?? pinned;
@@ -283,6 +350,21 @@ export function SchematicView({
   };
   const { width, height, symbols, nets } = schematic;
   const net = lit ? nets[lit] : undefined;
+  const fitKey = phone?.fitKey;
+  const fitted = useRef(false);
+  useLayoutEffect(() => {
+    const box = scrollRef.current;
+    if (fitKey === undefined || !box) return;
+    // (A low window: under the buttons too, it can be scrolled.)
+    const high = box.clientHeight - (box.clientHeight > 5 * TOOLS ? TOOLS : 0);
+    const fit = Math.min(box.clientWidth / width, high / height);
+    // At first no smaller than can be read; all of it when asked for.
+    setZoom(Math.min(ZOOM_MAX, Math.max(fitted.current ? ZOOM_PHONE / 4 : ZOOM_PHONE, fit)));
+    fitted.current = true;
+    box.scrollTo(0, 0);
+    // (Not when the drawing changes: a wire more should not move the view.)
+  }, [fitKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  usePinch(scrollRef, zoom, setZoom, !!phone);
 
   const ends: End[] = symbols.flatMap((s) =>
     s.pins.map((p) => ({
@@ -337,7 +419,19 @@ export function SchematicView({
     return true;
   };
 
+  /** The pin end a finger means: a tap is wider than a stub. */
+  const tapped = (e: { clientX: number; clientY: number }): End | null => {
+    const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-end]");
+    if (hit) return ends.find((x) => x.key === hit.getAttribute("data-end")) ?? null;
+    const p = toDrawing(e);
+    const near = ends.map((x) => ({ x, d: Math.hypot(x.x - p.x, x.y - p.y) * zoom })).sort((a, b) => a.d - b.d)[0];
+    const s = symbols.find((q) => p.x > q.x && p.x < q.x + q.w && p.y > q.y && p.y < q.y + q.h);
+    return near && near.d < (s ? 12 : 26) ? near.x : null;
+  };
+  const aimed = (end: End) => !!phone?.aimed?.some((a) => a.part === end.part && end.ids.includes(a.pin));
+
   const press = (e: RPointerEvent, end: End) => {
+    if (phone?.onEnd) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
     e.stopPropagation();
     if (drag) return; // a second finger
@@ -350,9 +444,10 @@ export function SchematicView({
   };
   const move = (e: RPointerEvent) => {
     if (!drag || e.pointerId !== drag.pointer) return;
+    // Nothing to wire here: a press that moves is no click either.
     const moved = drag.moved || Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > DRAG_START;
     if (moved && !drag.moved) setHover(null);
-    const over = moved ? endAt(e) : null;
+    const over = moved && onConnect ? endAt(e) : null;
     setDrag({ ...drag, moved, at: toDrawing(e), over: over && over.key !== drag.from.key ? over : null });
   };
   const release = (e: RPointerEvent) => {
@@ -383,7 +478,7 @@ export function SchematicView({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+      if (typingIn(e.target)) return;
       if (e.key === "Escape") {
         if (drag) setDrag(null);
         else if (selKey) {
@@ -401,7 +496,8 @@ export function SchematicView({
     return () => window.removeEventListener("keydown", onKey, true);
   });
 
-  const target = drag?.moved ? drag.over : null;
+  const wiring = !!onConnect && !!drag?.moved;
+  const target = wiring ? drag.over : null;
   return (
     <div
       className="schematic-wrap"
@@ -412,16 +508,16 @@ export function SchematicView({
       }}
     >
       <div className="schematic-bar" onClick={(e) => e.stopPropagation()}>
-        <button onClick={() => setZoom((z) => Math.max(0.4, z / 1.25))} aria-label={t("회로도 축소")}>
+        <button onClick={() => setZoom((z) => Math.max(phone ? ZOOM_PHONE / 4 : 0.4, z / 1.25))} aria-label={t("회로도 축소")}>
           −
         </button>
         <span>{Math.round(zoom * 100)}%</span>
-        <button onClick={() => setZoom((z) => Math.min(3, z * 1.25))} aria-label={t("회로도 확대")}>
+        <button onClick={() => setZoom((z) => Math.min(ZOOM_MAX, z * 1.25))} aria-label={t("회로도 확대")}>
           +
         </button>
-        <label className="all-pins" title={t("쓰지 않는 MCU 핀과 전원 핀(3V3, 5V, GND, …)도 보여, 그 핀에 배선할 수 있습니다")}>
-          <input type="checkbox" checked={allPins} onChange={(e) => onAllPins?.(e.target.checked)} /> {t("모든 MCU 핀")}
-        </label>
+        {onAllPins && <label className="all-pins" title={t("쓰지 않는 MCU 핀과 전원 핀(3V3, 5V, GND, …)도 보여, 그 핀에 배선할 수 있습니다")}>
+          <input type="checkbox" checked={allPins} onChange={(e) => onAllPins(e.target.checked)} /> {t("모든 MCU 핀")}
+        </label>}
         {!!marks?.size && (
           <span className="sch-marks" data-testid="sch-marks">
             {t("🔴 채점: 틀린 배선 검사의 핀·넷")}
@@ -431,29 +527,46 @@ export function SchematicView({
           <span className="pin-selection" data-testid="pin-selection">
             {t("선택:")} <b>{selEnd.label}</b>
             {selEnd.net ? ` (${selEnd.net})` : ` (${t("연결 안 됨")})`}{" "}
-            <button onClick={() => onDisconnect?.({ part: selEnd.part, ids: selEnd.ids })}>{t("연결 끊기")}</button>
+            {onDisconnect && <button onClick={() => onDisconnect({ part: selEnd.part, ids: selEnd.ids })}>{t("연결 끊기")}</button>}
           </span>
         )}
         <span className="hint" data-testid="net-info">
-          {drag?.moved
+          {wiring
             ? target
               ? t("{from} → {to}: 놓으면 와이어가 생깁니다", { from: drag.from.label, to: target.label })
               : t("{from}에서 배선 중: 다른 핀 끝에 놓으세요 (Esc 또는 빈 곳에 놓으면 취소)", { from: drag.from.label })
             : net
               ? `${net.name}: ${net.members.join(", ") || t("보드")}`
+              : phone
+                ? phone.onEnd
+                  ? t("이을 핀 끝을 차례로 누르세요. 두 손가락으로 확대합니다.")
+                  : t("넷 이름을 누르면 이어진 핀이 모두 표시됩니다. 두 손가락으로 확대합니다.")
               : t("넷 이름에 마우스를 올리면 같은 넷이 강조됩니다. 핀 끝을 클릭하면 넷 고정 + 핀 선택(연결 끊기·Delete), 핀 끝에서 다른 핀 끝으로 끌면 배선.")}
         </span>
       </div>
-      <div className="schematic-scroll">
+      <div className="schematic-scroll" ref={scrollRef}>
         <svg
           ref={svgRef}
-          className={drag?.moved ? "schematic wiring" : "schematic"}
+          className={wiring ? "schematic wiring" : "schematic"}
           width={width * zoom}
           height={height * zoom}
           viewBox={`0 0 ${width} ${height}`}
           onClick={() => {
             if (swallow.current) return; // the wrap's handler takes it
             onSelect(null);
+          }}
+          onClickCapture={(e) => {
+            const end = phone?.onEnd && tapped(e);
+            if (!end) {
+              // A net's name is small: the one next to the finger is meant.
+              const name = phone && !(e.target as Element).closest("[data-net], [data-action]") && nearName(e.currentTarget, e);
+              if (!name) return;
+              e.stopPropagation();
+              return setPinned(name);
+            }
+            e.stopPropagation();
+            setPinned(end.net);
+            phone!.onEnd!({ part: end.part, ids: end.ids });
           }}
           onPointerMove={move}
           onPointerUp={release}
@@ -508,7 +621,7 @@ export function SchematicView({
                         </text>
                       )}
                       <g
-                        className={`pin-end${selKey === key ? " sel" : ""}${target?.key === key ? " target" : ""}`}
+                        className={`pin-end${selKey === key ? " sel" : ""}${aimed(end) ? " aimed" : ""}${target?.key === key ? " target" : ""}`}
                         data-end={key}
                         onPointerDown={(e) => press(e, end)}
                       >
@@ -523,7 +636,7 @@ export function SchematicView({
               </g>
             );
           })}
-          {drag?.moved && (
+          {wiring && (
             <line
               className="sch-rubber"
               x1={drag.from.x}

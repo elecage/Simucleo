@@ -76,6 +76,38 @@ export async function idbSet(key: string, value: unknown): Promise<void> {
   }
 }
 
+export async function idbDelete(key: string): Promise<void> {
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE, "readwrite");
+      tx.objectStore(STORE).delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // As above.
+  }
+}
+
+/** Everything kept under a key that starts with `prefix`. */
+export async function idbEntries<T>(prefix: string): Promise<[string, T][]> {
+  try {
+    const db = await openDb();
+    return await new Promise((resolve, reject) => {
+      const store = db.transaction(STORE).objectStore(STORE);
+      const range = IDBKeyRange.bound(prefix, `${prefix}\uffff`);
+      const keys = store.getAllKeys(range);
+      const values = store.getAll(range);
+      // (Requests of one transaction finish in order.)
+      values.onsuccess = () => resolve(keys.result.map((k, i) => [String(k), values.result[i] as T]));
+      values.onerror = () => reject(values.error);
+    });
+  } catch {
+    return [];
+  }
+}
+
 // ------------------------------------------------------- image export
 
 /** The canvas drawing as a standalone SVG (styles inlined, cropped to the parts). */

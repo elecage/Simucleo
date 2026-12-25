@@ -28,6 +28,7 @@ import { readZip } from "../upload/zip.ts";
 import { decodeSource } from "../upload/folder.ts";
 import { download } from "../editor/project.ts";
 import { t } from "../i18n/index.ts";
+import { canStart, devicesOf, starterCode } from "../phone/snippets.ts";
 import { PhoneCode } from "./PhoneCode.tsx";
 import "./code.css";
 
@@ -91,7 +92,7 @@ export interface CodePanelProps {
   restored?: boolean;
   /** M36: MCU pin → parts wired to it on the canvas, for the configuration tool's wiring check. */
   wired?: WiredPins;
-  /** The phone screen: the editor and the build, without the configuration tool and files; told when typing goes on and off. */
+  /** The phone screen: one column, without the headers and the exports; told when typing goes on and off. */
   phone?: { onTyping: (on: boolean) => void };
 }
 
@@ -151,9 +152,14 @@ export default function CodePanel({ runner, code, onCode, examples, codeSeq, aut
     (path: string, text: string) => {
       filesRef.current = filesRef.current.map((f) => (f.path === path ? { ...f, text } : f));
       if (emit.current) clearTimeout(emit.current);
-      emit.current = setTimeout(() => {
+      const tell = () => {
         const c = codeRef.current;
         if (c) onCode({ ...c, files: filesRef.current, active: path });
+      };
+      // (The phone's back button may be next: nothing waits to be kept.)
+      if (isPhone) tell();
+      emit.current = setTimeout(() => {
+        if (!isPhone) tell();
         refreshTable();
         relint();
       }, 300);
@@ -341,6 +347,12 @@ export default function CodePanel({ runner, code, onCode, examples, codeSeq, aut
     setLocalSeq((k) => k + 1);
     return true;
   };
+  const devices = useMemo(() => (phone && !code && wired ? devicesOf(wired) : []), [!phone, !code, wired]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** A program for the parts that are wired. */
+  const startForParts = () => {
+    onCode({ template: "hal", files: [{ path: MAIN_C, text: starterCode(devices, t("내 프로젝트")) }], active: MAIN_C });
+    setLocalSeq((k) => k + 1);
+  };
   const addFile = async () => {
     const name = window.prompt(t("새 파일 이름 (.c 또는 .h, 예: led.c, led.h, main.h)"), "");
     if (!name || !codeRef.current) return;
@@ -411,6 +423,7 @@ export default function CodePanel({ runner, code, onCode, examples, codeSeq, aut
   const applyConfig = (p: CodeProject) => {
     onCode(p);
     setLocalSeq((k) => k + 1);
+    if (phone) setNotice(t("코드를 만들었습니다. ▶ 빌드를 누르면 실행됩니다."));
   };
   const exportProjectZip = async () => {
     const c = codeRef.current;
@@ -453,7 +466,7 @@ export default function CodePanel({ runner, code, onCode, examples, codeSeq, aut
       <input ref={importDir} type="file" hidden data-testid="cubeide-import-dir" {...{ webkitdirectory: "" }} onChange={(e) => void importProject(e.target.files)} />
     </>
   );
-  const configPanel = config && <ConfigPanel code={code} start={config.start} notes={config.notes} wired={wired} onApply={applyConfig} onClose={() => setConfig(null)} />;
+  const configPanel = config && <ConfigPanel code={code} start={config.start} notes={config.notes} wired={wired} onApply={applyConfig} onClose={() => setConfig(null)} phone={isPhone} />;
 
   const removeCode = () => {
     if (!window.confirm(t("이 프로젝트의 코드를 모두 지울까요? (회로와 펌웨어는 그대로)"))) return;
@@ -497,16 +510,47 @@ export default function CodePanel({ runner, code, onCode, examples, codeSeq, aut
   else if (loadedIsCode) status = stale ? t("고친 뒤 아직 빌드하지 않았습니다") : t("이 코드로 빌드한 펌웨어가 실행 중입니다");
   else status = code?.built && !loadedIsCode ? t("지금 펌웨어는 이 코드로 빌드한 것이 아닙니다") : t("‘빌드’를 누르면 브라우저 안에서 컴파일합니다");
 
+  if (phone && !code && !runner.firmwareExample) {
+    // Where code can come from: an example, the configuration tool, a CubeIDE project.
+    return (
+      <>
+        {configPanel}
+        {importInputs}
+        <div className="phone-start" data-testid="code-panel">
+          <p>{t("이 회로에는 아직 코드가 없습니다. 하나를 골라 시작하세요.")}</p>
+          <button className="primary" disabled={!canStart(devices)} onClick={startForParts}>{t("✨ 부품에 맞는 시작 코드")}</button>
+          {!canStart(devices) && <p className="hint">{t("먼저 배선 탭에서 부품을 놓고 보드 핀에 이으세요.")}</p>}
+          <button onClick={() => setConfig({ start: nucleoDefaults() })} data-testid="new-cube">{t("⚙ 새 프로젝트(설정 도구)")}</button>
+          <label>
+            {t("예제에서 시작")}{" "}
+            <select aria-label={t("코드를 시작할 예제")} value="" onChange={(e) => e.target.value && void startFrom(e.target.value)}>
+              <option value="">{t("고르세요…")}</option>
+              {groupExamples(editable).map(([label, list]) => (
+                <optgroup key={label} label={label}>
+                  {list.map((e) => <option key={e.file} value={e.file}>{exampleText(e).title}</option>)}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+          <button onClick={() => importInput.current?.click()}>{t("📁 CubeIDE 프로젝트 가져오기 (zip)")}</button>
+          {notice && <p className="error">{notice}</p>}
+        </div>
+      </>
+    );
+  }
   if (phone && !code) {
     const why = runner.firmwareExample && !editable.some((e) => e.file === runner.firmwareExample);
     return (
       <p className="hint" data-testid="code-panel">
-        {notice ?? (why ? t("이 예제는 소스 파일이 여럿이라 폰에서 고칠 수 없습니다. PC 화면의 디버그 탭에서 소스를 볼 수 있습니다.") : t("불러오는 중…"))}
+        {notice ?? (why ? t("이 예제는 소스 파일이 여럿이라 고칠 수 없습니다. 소스는 디버그 탭에서 볼 수 있습니다.") : t("불러오는 중…"))}
       </p>
     );
   }
   if (phone && code) {
     return (
+      <>
+      {configPanel}
+      {importInputs}
       <PhoneCode
         host={host}
         view={view}
@@ -525,8 +569,11 @@ export default function CodePanel({ runner, code, onCode, examples, codeSeq, aut
         onGoto={goto}
         onBuild={() => void build()}
         onReset={code.base ? () => void resetToExample() : undefined}
+        onConfig={isCube ? () => setConfig({}) : undefined}
         onTyping={phone.onTyping}
+        wired={wired}
       />
+      </>
     );
   }
 

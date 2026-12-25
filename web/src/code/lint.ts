@@ -271,7 +271,8 @@ function assignInIf(s: Scanned): LintIssue[] {
 
 function printfRules(all: Scanned[]): LintIssue[] {
   const out: LintIssue[] = [];
-  const uartInit = all.some((s) => /\bHAL_UART_Init\s*\(\s*&\s*huart2\s*\)/.test(s.masked));
+  // (kit_init() of kit.h does it too.)
+  const uartInit = all.some((s) => /\bHAL_UART_Init\s*\(\s*&\s*huart2\s*\)|\bkit_init\s*\(/.test(s.masked));
   let first = true;
   for (const s of all) {
     for (const c of calls(s.masked, "printf")) {

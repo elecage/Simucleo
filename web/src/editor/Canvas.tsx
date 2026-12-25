@@ -7,6 +7,7 @@ import { usePerfLite } from "../sim/perfStore";
 import { countRender } from "../sim/renderCount";
 import { sameJson } from "../sim/sameJson";
 import { t } from "../i18n";
+import { typingIn } from "./typing";
 
 interface Props {
   project: Project;
@@ -269,12 +270,20 @@ export function Canvas({
   useEffect(() => {
     const el = svgRef.current;
     if (!el) return;
+    let settled = 0;
     const ro = new ResizeObserver(() => {
       setBox(`${el.clientWidth}x${el.clientHeight}`);
-      if (operate && !viewMoved.current) fitRef.current();
+      if (!operate || viewMoved.current) return;
+      fitRef.current();
+      // Once more when the size has settled (a phone's keyboard going away).
+      clearTimeout(settled);
+      settled = window.setTimeout(() => !viewMoved.current && fitRef.current(), 250);
     });
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => {
+      clearTimeout(settled);
+      ro.disconnect();
+    };
   }, [operate]);
   /** The view was moved or zoomed since the last fit. */
   const viewMoved = useRef(false);
@@ -677,7 +686,7 @@ export function Canvas({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+      if (typingIn(e.target)) return;
       if (e.key === "Escape") setPending(null);
       else if (e.key === "Backspace" && pending?.points.length) {
         // Undo the last bend point (and keep the wire going).

@@ -304,7 +304,7 @@ JSON 파일을 나눠 주고 학생이 **레슨 파일 불러오기**를 하게 
 | `title`, `level`, `goal` | ✔ | 제목, 수준(입문·초급·중급 등 자유), 한두 문장의 목표 |
 | `start` | ✔ | 시작 회로: `"empty"`(보드 + 빈 브레드보드), `{ "example": "hal-adc-servo.simucleo.json" }`(`web/examples`의 예제 프로젝트), `{ "project": { "parts": [...], "wires": [...] } }`(직접 적은 회로, `.simucleo.json` 파일의 `parts`·`wires`와 같은 형식) |
 | `finished` | | 완성 회로 파일(`"lesson-led-on.simucleo.json"`, `web/examples/`나 `web/e2e/solutions/`에 있는 것). [폰 화면](phone.md#실습)은 이 회로에서 보드로 가는 선만 빼고 열어 학생이 핀을 고르게 하고, 자동 테스트는 모범 답안으로 쓴다. 없으면 폰에서도 시작 회로를 열고 학생이 직접 배선한다 |
-| `pcOnly` | | `true`면 폰 화면에서 열지 않는다(회로도나 레지스터 탭처럼 PC 화면에만 있는 것이 필요한 실습). 지금 내장 레슨에는 없다 |
+| `pcOnly` | | `true`면 폰 화면에서 열지 않는다(회로도에서 배선하기처럼 PC 화면에만 있는 것이 필요한 실습). 지금 내장 레슨에는 없다 |
 | `firmware` | | `{ "example": "hal-blinky.elf" }`(사이트에 들어 있는 예제 ELF, `web/scripts/examples.mjs` 목록), 또는 `"upload"`(학생이 직접 빌드해 올림). 없으면 펌웨어를 바꾸지 않음 |
 | `code` | | 코드 탭의 시작 코드(M33, "코드 쓰기" 실습): `{ "example": "hal-blinky.elf" }`이면 그 예제의 `main.c`로, `"main": ["줄", …]`(또는 문자열)을 주면 그 글로 시작한다. 예제는 코드 탭에서 고칠 수 있는 것(HAL 공통 틀)이어야 한다. 보통 `"firmware": "upload"`와 함께 쓴다 — 학생이 **▶ 빌드**한 펌웨어로 채점한다([editor.md](editor.md)) |
 | `grade.ms` | | 채점할 때 실행할 시뮬레이션 시간(ms). 없으면 검사마다 필요한 시간 중 가장 긴 것 |

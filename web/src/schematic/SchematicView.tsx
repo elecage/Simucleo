@@ -355,7 +355,9 @@ export function SchematicView({
   useLayoutEffect(() => {
     const box = scrollRef.current;
     if (fitKey === undefined || !box) return;
-    const fit = Math.min(box.clientWidth / width, (box.clientHeight - TOOLS) / height);
+    // (A low window: under the buttons too, it can be scrolled.)
+    const high = box.clientHeight - (box.clientHeight > 5 * TOOLS ? TOOLS : 0);
+    const fit = Math.min(box.clientWidth / width, high / height);
     // At first no smaller than can be read; all of it when asked for.
     setZoom(Math.min(ZOOM_MAX, Math.max(fitted.current ? ZOOM_PHONE / 4 : ZOOM_PHONE, fit)));
     fitted.current = true;

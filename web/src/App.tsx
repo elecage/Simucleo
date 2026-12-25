@@ -16,7 +16,7 @@ import { RunControls, useExamples, type Example } from "./run/RunControls";
 import { exampleText } from "./run/examples";
 import { circuitKey, useCircuitHistory } from "./editor/history";
 import { ProjectMenu, saveProjectFile } from "./run/ProjectMenu";
-import { fromBase64, idbGet, idbSet, parse, serialize, toBase64, type Loaded } from "./editor/project";
+import { fromBase64, idbGet, idbSet, idbUpdate, parse, serialize, toBase64, type Loaded } from "./editor/project";
 import { createSimulator, type Netlist, type SimHandle } from "./sim/simulator";
 import { useRunner } from "./sim/useRunner";
 import { PwaStatus, UpdateBanner } from "./PwaUi";
@@ -31,7 +31,7 @@ import { LessonEditor } from "./lessons/LessonEditor";
 import { TeacherView } from "./lessons/TeacherView";
 import type { Involved } from "./lessons/fromWiring";
 import { blankLesson, DRAFT_KEY, MINE_KEY, normalizeLesson, removeLesson, stamped, upsertLesson, placeLesson } from "./lessons/mine";
-import { ACTIVE_KEY, BACKUP_KEY, lessonFingerprint, PROGRESS_KEY, type Progress } from "./lessons/progress";
+import { ACTIVE_KEY, BACKUP_KEY, begin, lessonFingerprint, PROGRESS_KEY, startsOtherwise, type Progress } from "./lessons/progress";
 import type { LoadedResult } from "./lessons/teacher";
 import type { Lesson } from "./lessons/types";
 import type { WiringContext } from "./lessons/wiring";
@@ -367,14 +367,14 @@ export function App() {
   const [activeLesson, setActiveLesson] = useState<{ id: string; title: string } | null>(null);
   const [lessonKey, setLessonKey] = useState(0);
   // A link opened (#s1=…): asked about once the autosave is back.
-  const [incoming, setIncoming] = useState<{ received?: Received; error?: string; /** The work a reply is about: a lesson, or a task of the phone screen. */ about?: "lesson" | "phone" } | null>(null);
+  const [incoming, setIncoming] = useState<{ received?: Received; error?: string; /** The work a reply is about: a lesson, or a task of the phone screen. */ about?: "lesson" | "phone"; /** The lessons begun here. */ begun?: string[] } | null>(null);
   useEffect(() => {
     const read = () => {
       if (!findFragment(location.hash)) return;
       decodeShare(location.hash, PART_BY_KIND).then(
         async (received) => {
           const { reply } = received;
-          if (!reply) return setIncoming({ received });
+          if (!reply) return setIncoming({ received, begun: Object.keys((await idbGet<Progress>(PROGRESS_KEY)) ?? {}) });
           const task = (await listMine()).some((c) => c.task?.id === reply.to && c.task.startedAt === reply.startedAt);
           const lesson = !task && (await idbGet<Progress>(PROGRESS_KEY))?.[reply.to]?.startedAt === reply.startedAt;
           if (lesson) await got.add(reply);
@@ -410,6 +410,11 @@ export function App() {
     await idbSet(ACTIVE_KEY, id);
     setLessonKey((k) => k + 1);
     setLessonOpen(true);
+  };
+  /** …begun, with its circuit. */
+  const beginLesson = async (l: Lesson) => {
+    if (await startLesson(l)) await idbUpdate<Progress>(PROGRESS_KEY, (all: Progress = {}) => ({ ...all, [l.id]: begin(l, all[l.id]) }));
+    await showLesson(l.id);
   };
   const cancelIncoming = () => {
     clearHash();
@@ -1011,15 +1016,22 @@ export function App() {
       {incoming?.received?.made && mineLoaded && (() => {
         const { lesson, is } = placeLesson(myLessons, incoming.received.made, (id) => LESSONS.some((e) => e.lesson.id === id));
         const old = myLessons.find((l) => l.id === lesson.id);
+        const begun = incoming.begun!.includes(lesson.id);
         return (
           <ReceiveLesson
             lesson={lesson}
             is={is}
             afresh={!!old && lessonFingerprint(old) !== lessonFingerprint(lesson)}
+            onAgain={is === "changed" && begun && startsOtherwise(old!, lesson) ? () => {
+              saveMine([lesson]);
+              cancelIncoming();
+              void beginLesson(lesson);
+            } : undefined}
             onOpen={() => {
               if (is === "new" || is === "changed") saveMine([lesson]);
               cancelIncoming();
-              void showLesson(lesson.id);
+              // (Not begun: its circuit is not here yet.)
+              void (begun ? showLesson(lesson.id) : beginLesson(lesson));
             }}
             onCancel={cancelIncoming}
           />

@@ -595,3 +595,8 @@ li[data-pass=true] { color: #15803d; }
 .answer { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
 .answer p { margin: 0; overflow-wrap: anywhere; }
 .mobile .answer > button { align-self: flex-start; }
+
+/* Held sideways, a goal being made has the room to itself. */
+@media (max-height: 480px) {
+  .task-maker:has(.goal-form) footer { display: none; }
+}

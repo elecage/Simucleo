@@ -385,8 +385,11 @@ function blink(c: Extract<BehaviourCheck, { type: "blink" }>, rec: Recording, id
   if (!ids.length) return { pass: false, hint: t("{name|이/가} 회로에 없습니다.", { name }) };
   const tol = c.tolerance ?? 0.1;
   const s = (ms: number) => +(ms / 1000).toFixed(2);
-  /** (Measured: no more digits than are known.) */
-  const about = (ms: number) => (ms < 995 ? s(ms) : +(ms / 1000).toFixed(1));
+  /** Measured over `n` blinks, said no finer than it is known. */
+  const about = (ms: number, n: number) => {
+    const step = ms >= 975 ? 100 : BLUR_MS / n <= 4 ? 10 : 50;
+    return s(Math.max(10, Math.round(ms / step) * step));
+  };
   let worst: CheckResult | null = null;
   for (const id of ids) {
     const starts: number[] = [];
@@ -409,10 +412,10 @@ function blink(c: Extract<BehaviourCheck, { type: "blink" }>, rec: Recording, id
     }
     const measured = (used[used.length - 1] - used[0]) / (used.length - 1);
     const steady = used.slice(1).every((x, i) => Math.abs(x - used[i] - measured) <= 0.25 * measured + 2 * BLUR_MS);
-    const detail = t("{s}초마다 한 번", { s: about(measured) });
+    const detail = t("{s}초마다 한 번", { s: about(measured, used.length - 1) });
     // A frame is about 17 ms: the start of a blink is known that well.
     if (steady && Math.abs(measured - c.ms) <= tol * c.ms + BLUR_MS / (used.length - 1)) return { pass: true, detail };
-    worst = { pass: false, detail, hint: steady ? t("{name|이/가} {got}초마다 한 번 켜졌습니다. {s}초마다 한 번이어야 합니다.", { name, got: about(measured), s: s(c.ms) }) : t("{name|이/가} 켜지는 간격이 고르지 않았습니다. {s}초마다 한 번이어야 합니다.", { name, s: s(c.ms) }) };
+    worst = { pass: false, detail, hint: steady ? t("{name|이/가} {got}초마다 한 번 켜졌습니다. {s}초마다 한 번이어야 합니다.", { name, got: about(measured, used.length - 1), s: s(c.ms) }) : t("{name|이/가} 켜지는 간격이 고르지 않았습니다. {s}초마다 한 번이어야 합니다.", { name, s: s(c.ms) }) };
   }
   return worst!;
 }

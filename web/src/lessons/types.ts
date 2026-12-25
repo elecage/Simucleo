@@ -289,6 +289,8 @@ export interface Lesson {
   code?: LessonCode;
   grade?: GradeSettings;
   steps: LessonStep[];
+  /** When it was last changed (ISO): tells an old link from a new one. */
+  changed?: string;
 }
 
 /** The outcome of one check. */

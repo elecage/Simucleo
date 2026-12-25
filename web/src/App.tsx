@@ -30,7 +30,7 @@ import { LessonPanel } from "./lessons/LessonPanel";
 import { LessonEditor } from "./lessons/LessonEditor";
 import { TeacherView } from "./lessons/TeacherView";
 import type { Involved } from "./lessons/fromWiring";
-import { blankLesson, DRAFT_KEY, MINE_KEY, normalizeLesson, removeLesson, upsertLesson, placeLesson } from "./lessons/mine";
+import { blankLesson, DRAFT_KEY, MINE_KEY, normalizeLesson, removeLesson, stamped, upsertLesson, placeLesson } from "./lessons/mine";
 import { ACTIVE_KEY, BACKUP_KEY, lessonFingerprint, PROGRESS_KEY, type Progress } from "./lessons/progress";
 import type { LoadedResult } from "./lessons/teacher";
 import type { Lesson } from "./lessons/types";
@@ -975,13 +975,13 @@ export function App() {
           examples={examples}
           project={project}
           wiring={wiringCtx}
-          onSaveMine={(l) => saveMine([l])}
+          onSaveMine={(l) => saveMine([stamped(myLessons, l)])}
           onPreview={(l) => {
             setPreview((p) => ({ lesson: l, seq: (p?.seq ?? 0) + 1 }));
             setEditorOpen(false);
             setLessonOpen(true);
           }}
-          onShare={(made) => setShare({ mode: "share", made })}
+          onShare={(made) => setShare({ mode: "share", made: stamped(myLessons, made) })}
           onNew={() => changeDraft(blankLesson(myLessons.map((m) => m.id)))}
           onClose={() => setEditorOpen(false)}
         />
@@ -1030,9 +1030,9 @@ export function App() {
             is={is}
             afresh={!!old && lessonFingerprint(old) !== lessonFingerprint(lesson)}
             onOpen={() => {
-              saveMine([lesson]);
+              if (is === "new" || is === "changed") saveMine([lesson]);
               cancelIncoming();
-              void showLesson(is === "same" ? lesson.id : "");
+              void showLesson(lesson.id);
             }}
             onCancel={cancelIncoming}
           />

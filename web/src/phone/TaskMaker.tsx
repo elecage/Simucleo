@@ -58,7 +58,12 @@ export function TaskMaker({ id, title, project, devices, done, onSend, onTry, on
     void idbGet<Draft>(draftKey(id)).then((old) => setD(old ?? { title, note: "", start: "whole", code: false, goals: done.filter((g) => all.some((c) => c.id === g)), wiring: true }));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (!d) return null;
-  const set = (x: Partial<Draft>) => setD({ ...d, ...x });
+  // (Kept as it is typed, like a lesson.)
+  const set = (x: Partial<Draft>) => {
+    const next = { ...d, ...x };
+    setD(next);
+    void idbSet(draftKey(id), next);
+  };
   const own = d.own ?? [];
   const canTry = !!project.code?.built;
   const chosen = all.filter((c) => d.goals.includes(c.id));
@@ -66,7 +71,6 @@ export function TaskMaker({ id, title, project, devices, done, onSend, onTry, on
   const checks = d.start !== "whole" && d.wiring ? wiring : [];
   const { code } = project;
   const send = () => {
-    void idbSet(draftKey(id), d);
     const goals = [...own.map((g) => ownGoal(g.check!)), ...chosen.map(({ id, title, goal }) => ({ id, title, goal }))];
     const name = d.title.trim() || title;
     const given = d.start === "empty" ? defaultProject() : { ...project, wires: d.start === "parts" ? [] : project.wires };
@@ -120,21 +124,14 @@ export function TaskMaker({ id, title, project, devices, done, onSend, onTry, on
                 <b>{sayGoal(g.check!)}</b>
                 {done.includes(g.id) && <em>{t("✔ 이 회로로 이룸")}</em>}
                 <span className="own-do">
-                  {canTry && (
-                    <button
-                      onClick={() => {
-                        void idbSet(draftKey(id), d);
-                        onTry(own, g.id);
-                      }}
-                    >
-                      {t("내 회로로 해 보기")}
-                    </button>
-                  )}
+                  <button disabled={!canTry} onClick={() => onTry(own, g.id)}>{t("내 회로로 해 보기")}</button>
                   <button onClick={() => setMaking(g.id)}>{t("고치기")}</button>
                   <ConfirmButton label={t("빼기")} question={t("이 목표를 뺄까요?")} yes={t("빼기")} onYes={() => set({ own: own.filter((x) => x !== g) })} />
                 </span>
               </div>
             ))}
+            {own.length > 0 && !canTry && <p className="touch-hint">{t("코드 탭에서 빌드하면 ‘내 회로로 해 보기’를 쓸 수 있습니다.")}</p>}
+            {own.length > 0 && !(d.code && code) && <p className="touch-hint">{t("학생은 시작 코드에서 시작합니다. 버튼을 누르면 켜지는 것처럼 시작 코드만으로 이루어지는 목표도 있으니, 다른 목표도 함께 넣으세요.")}</p>}
             {making !== null ? (
               <GoalForm
                 key={making}

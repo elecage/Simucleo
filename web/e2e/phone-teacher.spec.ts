@@ -55,6 +55,15 @@ test("a goal of the teacher's own: worded, tried, sent, reached; and a word back
   const form = await goal(page, { 무엇이: "LED 5mm", 어떻게: "켜져 있다", 언제: "스위치를 누르고 있을 때" });
   await expect(form.locator(".goal-made")).toHaveText("스위치를 누르고 있을 때 LED가 켜져 있음");
   await expect(button(page, "링크·QR 만들기")).toBeDisabled();
+  // "Back" closes the form, not what is under it; and what was written is there after that is closed.
+  await maker.getByLabel("학생에게 할 말").fill("천천히 하세요");
+  await page.goBack();
+  await expect(form).toHaveCount(0);
+  await maker.getByRole("button", { name: "닫기" }).tap();
+  await menu(page, "📝 과제로 내기 (선생님)");
+  await expect(maker.getByLabel("학생에게 할 말")).toHaveValue("천천히 하세요");
+  await button(page, "＋ 목표 직접 만들기").tap();
+  await goal(page, { 무엇이: "LED 5mm", 어떻게: "켜져 있다", 언제: "스위치를 누르고 있을 때" });
   await fits(page);
   await button(page, "목표 넣기").tap();
   await button(page, "내 회로로 해 보기").tap();
@@ -153,11 +162,17 @@ test("a lesson of two steps: made, tried, sent, done", async ({ page, browser })
   await maker.getByLabel("단계 제목").fill("켜기");
   await button(page, "＋ 동작 확인").tap();
   await goal(page, { 무엇이: "LED 5mm", 어떻게: "켜져 있다", 언제: "스위치를 누르고 있을 때" });
+  await button(page, "링크·QR 만들기").tap();
+  await expect(maker.getByRole("alert")).toContainText("넣거나 취소");
   await button(page, "목표 넣기").tap();
   await fits(page);
   await button(page, "해 보기").tap();
   await expect(page.getByTestId("trying")).toBeVisible();
   await expect(page.locator(".lesson-step")).toHaveCount(2);
+  // The author's own wires go in for the student's.
+  await expect(page.locator(".lesson-check[data-status=pass]")).toHaveCount(0);
+  await button(page, "완성한 내 회로와 코드 넣기").tap();
+  await expect(page.locator(".lesson-check[data-status=pass]").first()).toBeVisible();
   await button(page, "레슨 고치기로 돌아가기").tap();
   await expect(maker.getByLabel("레슨 이름")).toHaveValue("전등 켜기");
   await button(page, "링크·QR 만들기").tap();
@@ -167,6 +182,10 @@ test("a lesson of two steps: made, tried, sent, done", async ({ page, browser })
   const saved = page.waitForEvent("download");
   await button(page, /레슨 파일로 저장/).tap();
   expect(JSON.parse(readFileSync(await (await saved).path(), "utf8"))).toMatchObject({ title: "전등 켜기", steps: [{ title: "잇기" }, { title: "켜기" }] });
+  await maker.getByLabel("레슨 소개").fill("버튼으로 LED를 켜 봅니다.");
+  await button(page, "링크·QR 만들기").tap();
+  const newer = await link(page);
+  await button(page, "공유 닫기").tap();
   await maker.getByRole("button", { name: "닫기" }).tap();
 
   const student = await another(browser);
@@ -181,11 +200,21 @@ test("a lesson of two steps: made, tried, sent, done", async ({ page, browser })
   await button(student, "이어서 하기").tap();
   await expect(student.locator(".lesson-step")).toHaveCount(2);
 
-  // On the PC screen: into its list.
+  // The changed one; and the old link after that changes nothing.
+  await student.goto("/");
+  await student.goto(newer);
+  await button(student, "고친 레슨 열기").tap();
+  await expect(student.locator(".lesson-panel, .bench-lesson").first()).toContainText("켜 봅니다");
+  await student.goto("/");
+  await student.goto(url);
+  await button(student, "내 레슨에 있는 것 열기").tap();
+  await expect(student.locator(".lesson-panel, .bench-lesson").first()).toContainText("켜 봅니다");
+
+  // On the PC screen: into its list, and open.
   const pc = await (await browser.newContext({ viewport: { width: 1400, height: 820 }, locale: "ko-KR", baseURL: test.info().project.use.baseURL })).newPage();
   await pc.goto(url);
   await button(pc, "내 레슨에 담고 열기").click();
-  await expect(pc.getByRole("region", { name: "내 레슨" })).toContainText("전등 켜기");
+  await expect(pc.locator(".lesson-step")).toHaveCount(2);
 });
 
 test("the circuit as an SVG picture", async ({ page }) => {

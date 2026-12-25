@@ -273,6 +273,31 @@ describe("built with the shipped compiler", { skip, timeout: 240_000 }, () => {
       assert.ok(after.includes(ok), bad);
       assert.ok((await build(after)).ok, bad);
     }
+    // Never a ; or ) in the middle of a line: that can build and do something else.
+    for (const [bad, say] of [["wait_ms 10;", /괄호/], ["pin_write(D7 on);", /쉼표/], ["on = pressed 1;", /빠진 기호|괄호/]] as const) {
+      const [h] = await fixes([["pin_write(D7, on);", bad]]);
+      assert.ok(!h.fix, bad);
+      assert.match(h.say!, say, bad);
+    }
+    for (const [from, bad, ok] of [["pin_write(D7, on);", "if (on) wait_ms(1);\n    else (!on) { wait_ms(2); }", "else if (!on) {"], ["bool on = pressed;", "bool on = pressed and !pin_read(BUTTON);", "pressed && !pin"], ["pin_write(D7, on);", "if (pressed =< 1) wait_ms(2);", "pressed <= 1"], ["pin_write(D7, on);", "if (pressed { wait_ms(2); }", "pressed ){"]]) {
+      const got = (await fixes([[from, bad]])).filter((h) => h.fix);
+      assert.equal(got.length, 1, bad);
+      const { fix, text } = got[0];
+      const after = text.slice(0, fix!.from) + fix!.insert + text.slice(fix!.to);
+      assert.ok(after.includes(ok), after.slice(fix!.from - 30, fix!.to + 30));
+      assert.ok((await build(after)).ok, bad);
+    }
+    // An inner } that is missing: its line is named, and none is put at the end.
+    for (const bad of ["if (on)\n    {\n      pin_toggle(LED);", "if (on) {\n      pin_toggle(LED);"]) {
+      const got = await fixes([["pin_write(D7, on);", `${bad}\n    pin_write(D7, on);`]]);
+      assert.ok(got.every((h) => !h.fix), bad);
+      const lines = got[0].text.split("\n");
+      const line = Number(/(\d+)번째 줄/.exec(got.find((h) => /번째 줄/.test(h.say ?? ""))!.say!)![1]);
+      assert.match(lines[line - 1], /\{/);
+      assert.match(lines.slice(line - 2, line).join(), /if \(on\)/);
+    }
+    assert.match((await slip([["pin_write(D7, on);", "if (on); { wait_ms(2); }"]])).say, /;를 지우세요/);
+    assert.match((await slip([["pin_write(D7, on);", "Serial.println(1);"]])).say, /printf/);
     assert.ok((await fixes([[/printf\("button[^"]*"/, 'printf("button']])).every((h) => !h.fix), "no } for a \"");
     assert.match((await slip([["bool on = pressed;", "float cm = 5;\n    bool on = millis() / (cm * 20) % 2;"]])).say, /정수/);
     assert.match((await slip([["int main(void)", "int start(void)"]])).say, /main\(\)/);

@@ -30,9 +30,12 @@ function read(name: string) {
   const words = s.replace(/\d+\s*(학년|반|번|호|grade|class|no\.?)?/g, " ").split(/[^\p{L}]+/u).filter(Boolean);
   // The school class is not the student's number.
   const of = (what: string) => Number(s.match(new RegExp(`(\\d+)\\s*${what}`))?.[1]) || undefined;
-  const numbers = (s.replace(/\d+\s*(학년|반)/g, " ").match(/\d+/g) ?? []).map(Number);
+  const numbers = (s.replace(/\d+\s*(학년|반)/g, " ").match(/\d+/g) ?? []).map((n) => Number(schoolNumber(n)?.[3] ?? n));
   return { words: words.join(" "), glued: words.join(""), numbers, places: placesIn(s, of("학년"), of("반")) }; // i18n-ok: words looked for
 }
+
+/** A student's number of the school: 2 03 01, or 2 3 01. */
+const schoolNumber = (n: string) => n.match(/^([1-9])(0[1-9]|[1-9]\d?)(\d{2})$/);
 
 interface Place {
   grade?: number;
@@ -47,11 +50,13 @@ function placesIn(s: string, grade?: number, room?: number): Place[] {
     // "2-3-1" is a class and a number; "2-3" may be a class, or a number in class 2.
     return parts[0].split("-").length === 3 ? [{ grade: a, room: b }] : [{ grade: a, room: b }, { room: a }];
   }
-  // A student's number of the school: 2 03 01, or 2 3 01.
-  const code = s.match(/(?<!\d)(\d)(\d{1,2})\d{2}(?!\d)/);
+  const code = s.match(/\d+/g)?.map(schoolNumber).find((m) => m);
   return code ? [{ grade: Number(code[1]), room: Number(code[2]) }] : [];
 }
 const clash = (a?: number, b?: number) => a !== undefined && b !== undefined && a !== b;
+
+/** The class a list is of, by its name: only where it says so ("2026 로봇반" and "3-4교시" do not). */
+const placeOf = (list: string): Place | undefined => (/\d\s*(학년|반)|^\s*\d{1,2}\s*-\s*\d{1,2}\s*$/.test(list) ? read(list).places[0] : undefined);
 
 /** Whose of the class a result is: undefined if it cannot be told. */
 export function whose(name: string, r: Roster): string | undefined {
@@ -60,7 +65,7 @@ export function whose(name: string, r: Roster): string | undefined {
   if (r.students.includes(name)) return name;
   const a = read(name);
   if (!a.glued) return undefined;
-  const [here] = read(r.name).places;
+  const here = placeOf(r.name);
   /** Written with another class than the student's: somebody else of that name. */
   const elsewhere = (b: ReturnType<typeof read>) => {
     const [own] = b.places.length === 1 ? b.places : [];

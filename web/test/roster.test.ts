@@ -38,6 +38,11 @@ test("several classes: another class's student of the same name", () => {
   assert.equal(m.whose("2반 김하나", { id: "c", name: "2반", students: ["1 김하나"] }), "1 김하나", "the class is no number of a student");
   for (const n of ["2-1 김하나", "20201 김하나", "1-3-4 김하나"]) assert.equal(m.whose(n, three), undefined, n);
   for (const n of ["3-1 김하나", "2-3 김하나", "2-3-1 김하나", "20301 김하나", "2301 김하나"]) assert.equal(m.whose(n, three), "김하나", n);
+  for (const name of ["2026 로봇반", "2026년 1학기", "3-4교시", "20301"]) assert.equal(m.whose("2반 1번 김하나", { ...three, name }), "김하나", name);
+  assert.equal(m.whose("2-1 김하나", { ...three, name: "2-3" }), undefined);
+  const numbered = { ...three, students: ["20301 김하나", "20302 김하나"] };
+  for (const n of ["2-3-1 김하나", "2학년 3반 1번 김하나", "20301 김하나"]) assert.equal(m.whose(n, numbered), "20301 김하나", n);
+  assert.equal(m.whose("20401 김하나", numbered), undefined);
   const mixed = { id: "m", name: "화요일 수업", students: ["2반 1번 김하나"] };
   assert.equal(m.whose("3반 1번 김하나", mixed), undefined);
   assert.equal(m.whose("2반 1번 김하나", mixed), "2반 1번 김하나");

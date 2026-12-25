@@ -1,7 +1,7 @@
 // "수업 묶음 만들기" (선생님): lessons and tasks put in an order. Kept as it is
 // typed, like a lesson.
 import { useEffect, useState } from "react";
-import { t } from "../i18n";
+import { lang, t } from "../i18n";
 import type { Lesson } from "../lessons/types";
 import { itemTitle, MAX_ITEMS, type Course, type CourseItem } from "../share/course";
 import { Back } from "./back";
@@ -82,7 +82,7 @@ export function CourseMaker({ course, bundled, mine, onChange, onSend, onClose }
             <b>{t("보낸 과제")}</b>
             {!sent.length && <p className="touch-hint">{t("‘과제로 내기’에서 링크를 한 번 만든 과제가 여기에 나옵니다.")}</p>}
             {sent.length > 0 && !tasks.length && <p className="touch-hint">{t("모두 넣었습니다.")}</p>}
-            {tasks.map((s) => <button key={s.task.id} onClick={() => add({ task: s.task, project: JSON.parse(s.project) })}>＋ {s.task.title}</button>)}
+            {tasks.map((s) => <button key={s.task.id} onClick={() => add({ task: s.task, project: JSON.parse(s.project) })}>＋ {s.task.title}{sent.some((x) => x !== s && x.task.title === s.task.title) && <small> {new Date(s.at).toLocaleString(lang() === "ko" ? "ko-KR" : "en-US", { dateStyle: "short", timeStyle: "short" })}</small>}</button>)}
             <b>{t("내 레슨")}</b>
             {!mine.length && <p className="touch-hint">{t("‘내 것’에서 만든 레슨이 여기에 나옵니다.")}</p>}
             {mine.length > 0 && !own.length && <p className="touch-hint">{t("모두 넣었습니다.")}</p>}

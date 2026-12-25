@@ -228,3 +228,18 @@ test("the circuit as an SVG picture", async ({ page }) => {
   const svg = readFileSync(await file.path(), "utf8");
   expect(svg).toMatch(/^<svg[^>]*viewBox/);
 });
+
+test("a box closed on the list, then a circuit chosen: it opens and stays", async ({ page }) => {
+  await page.goto("/");
+  await button(page, "내 것").tap();
+  await button(page, "👩‍🏫 결과 모아 보기").tap();
+  await page.getByRole("dialog", { name: "결과 모아 보기" }).getByRole("button", { name: "닫기" }).tap();
+  await button(page, "실습").tap();
+  await page.locator("[data-lesson]:not([disabled])").first().tap();
+  await expect(page.locator(".lesson-step").first()).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(/#lesson=/);
+  await page.goBack();
+  await expect(page.locator(".lesson-step")).toHaveCount(0);
+  await expect(page.locator("[data-lesson]").first()).toBeVisible();
+});

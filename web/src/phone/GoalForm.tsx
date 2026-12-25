@@ -133,14 +133,14 @@ export function GoalForm({ check, parts, onDone, onCancel }: Props) {
     : way === "text" && !value.trim() ? t("나와야 할 글자를 쓰세요.")
     : way === "text" && target === CONSOLE && !(Number(count) >= 1 && Number(count) <= 30) ? t("횟수는 1에서 30 사이로 쓰세요.")
     : way === "text" && cannotShow(target, value) ? cannotShow(target, value)
-    : when && whenError(when) ? [t("언제의 값이 그 부품이 가질 수 있는 값이 아닙니다."), whenRange(when)].join(" ")
+    : when && whenError(when) ? [t("‘언제’에 쓴 값이 그 부품의 범위를 벗어났습니다."), whenRange(when)].join(" ")
     : null;
   const made = make(target, way, value, count, { ...check, when } as BehaviourCheck);
   const [kind, color] = target.split(":");
   const same = LEVELS.has(kind) && kind !== "servo" ? parts.filter((p) => p.kind === kind && (!color || p.props.color === color)).length : 1;
   const notes = [
     watched(made),
-    same > 1 ? (way === "off" ? t("같은 부품이 {n}개라 모두 꺼져 있어야 합니다.", { n: same }) : t("같은 부품 {n}개 가운데 하나만 그래도 이룬 것으로 봅니다.", { n: same })) : "",
+    same > 1 ? (way === "off" ? t("같은 부품이 {n}개라 모두 꺼져 있어야 합니다.", { n: same }) : t("같은 부품이 {n}개라 그중 하나만 맞아도 통과입니다.", { n: same })) : "",
     way === "text" ? lcdInCode(target, value) : "",
   ].filter(Boolean);
   const unit = way === "blink" ? t("초마다 한 번") : way === "bright" ? t("%쯤 (±10)") : way === "angle" ? t("°쯤 (±10)") : "°";

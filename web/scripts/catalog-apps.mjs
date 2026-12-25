@@ -174,7 +174,7 @@ export const APPS = {
     ["수평을 지키는 짐벌", "센서가 기울면 서보가 반대로 돌아 카메라를 수평으로 지킵니다.", "모션 센서를 끌어 기울여 보세요.", "B1을 누르면 지금 자세를 수평으로 삼습니다."],
     ["Levelling gimbal", "When the sensor tilts, the servos turn the other way to keep a camera level.", "Drag the motion sensor to tilt it.", "B1 takes the present position as level."]),
   "app-conveyor": e("robot", 3,
-    ["무게로 나누는 컨베이어", "벨트 위 상자를 멈춰 세우고 무게를 재서 무거운 것을 밀어냅니다.", "적외선 센서의 물체를 5 cm로 하면 상자가 온 것입니다.", "무게를 1500 g으로 하고 다시 해 보세요."],
+    ["무게로 나누는 컨베이어", "벨트 위 상자를 멈춰 세우고 무게를 재서 무거운 것을 밀어냅니다.", "적외선 센서의 물체를 5 cm까지 옮기면 상자가 온 것으로 봅니다.", "무게를 1500 g으로 하고 다시 해 보세요."],
     ["Sorting conveyor", "Stops each parcel, weighs it and pushes the heavy ones off.", "Bring the IR sensor's object to 5 cm: a parcel has arrived.", "Set the weight to 1500 g and try again."]),
   "app-elevator": e("robot", 3,
     ["4층 엘리베이터", "호출한 층을 가는 방향대로 들르는 4층 승강기입니다.", "네 버튼을 섞어 눌러 어떤 순서로 가는지 보세요.", "올라가는 동안 1층을 부르면 언제 들르나요?"],

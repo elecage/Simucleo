@@ -67,6 +67,6 @@
     "`HAL_Delay`를 태스크에서 씀 — 다른 태스크에 CPU를 넘기지 않습니다. `osDelay`를 쓰세요."
   ],
   "challenges": [
-    "`freertos-two-tasks` 예제를 열어 세마포어(B1 → Button 태스크)와 비교해 보세요. 큐와 세마포어는 언제 각각 쓰나요?"
+    "`freertos-two-tasks` 예제를 열어 세마포어(B1 → Button 태스크)와 비교해 보세요. 큐와 세마포어는 각각 언제 쓰나요?"
   ]
 }

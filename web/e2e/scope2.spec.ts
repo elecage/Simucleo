@@ -95,7 +95,7 @@ test("I2C decoder shows the BMP280's address 0x76 with W and ACK", async ({ page
   await expect(table).toContainText("STOP");
   // Mem_Read: a repeated START, then the address with R.
   await expect(table).toContainText("0x76 R ACK");
-  await expect(table).toContainText("재START");
+  await expect(table).toContainText("반복 START");
 });
 
 test("analog channel on the pot wiper: the mean voltage follows the knob", async ({ page }) => {

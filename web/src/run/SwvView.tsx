@@ -80,7 +80,7 @@ export function SwvView({ runner, on, setOn, settings, setSettings, state, clear
             </label>
           ))}
         </span>
-        <label title={t("DWT가 이만큼의 사이클마다 PC를 하나 샘플링합니다 (통계 프로파일)")}>
+        <label title={t("DWT가 이 사이클 수마다 PC를 한 번씩 샘플링합니다 (통계 프로파일)")}>
           {t("PC 샘플링")}{" "}
           <select
             value={sampling}

@@ -236,7 +236,7 @@ export const RUN: Record<string, string> = {
   "줄 번호를 클릭하면 중단점이 생깁니다. 조건을 적으면 그 식이 참일 때만 멈춥니다.":
     "Click a line number to set a breakpoint. With a condition, it stops only when the expression is true.",
   "호출 스택": "Call stack",
-  "{fn}에서 멈췄지만 그 소스가 없어, 그것을 부른 곳을 보여 줍니다.": "Stopped in {fn}, which has no source; showing where it was called from.",
+  "{fn}에서 멈췄지만 소스가 없어, 이 함수를 부른 곳을 보여 줍니다.": "Stopped in {fn}, which has no source; showing where it was called from.",
   "실행 중인 코드": "Running code",
   "지역 변수": "Local variables",
   "전역 변수 (이 파일)": "Global variables (this file)",
@@ -281,13 +281,13 @@ export const RUN: Record<string, string> = {
 
   // Waveform.tsx
   "데이터": "Data",
-  "재START": "Re-START",
+  "반복 START": "Re-START",
   "리셋": "Reset",
   "탐색": "Search",
   "픽셀": "Pixel",
   "바이트": "Byte",
   "텍스트": "Text",
-  "트리거 소스 핀이 프로브되지 않았습니다 — 핀을 추가하세요": "The trigger source pin is not probed — add the pin",
+  "트리거 소스 핀을 프로브하지 않았습니다. 핀을 추가하세요": "The trigger source pin is not probed — add the pin",
   "트리거 대기 중…": "Waiting for trigger…",
   "트리거됨 — 수집 중…": "Triggered — collecting…",
   "정지 (단일 캡처 완료)": "Stopped (single capture done)",
@@ -420,7 +420,7 @@ export const RUN: Record<string, string> = {
   // SWV (SwvView.tsx)
   "(잠자기: WFI/WFE)": "(asleep: WFI/WFE)",
   "CPU 점유": "CPU share",
-  "DWT가 이만큼의 사이클마다 PC를 하나 샘플링합니다 (통계 프로파일)": "The DWT samples the PC once every this many cycles (statistical profile)",
+  "DWT가 이 사이클 수마다 PC를 한 번씩 샘플링합니다 (통계 프로파일)": "The DWT samples the PC once every this many cycles (statistical profile)",
   "ITM 자극 포트: 펌웨어가 이 포트에 쓴 값만 지나갑니다 (ITM_TER)": "ITM stimulus ports: only what the firmware writes to these ports gets through (ITM_TER)",
   "ITM 콘솔": "ITM console",
   "ITM 포트": "ITM ports",

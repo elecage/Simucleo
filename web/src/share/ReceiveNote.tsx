@@ -65,7 +65,7 @@ export function ReceiveReply({ reply, onOpen, onCancel }: ReplyProps) {
         {reply.student && ` · ${reply.student}`}
       </p>
       <p className="share-text reply-note" data-testid="receive-reply">{reply.text}</p>
-      <p className="hint">{onOpen ? t("하던 것을 열면 맨 위에 이 답장이 있습니다. 고친 뒤 다시 보낼 수 있습니다.") : t("이 답장이 가리키는 과제나 실습이 이 브라우저에 없습니다. 하던 기기와 브라우저에서 여세요.")}</p>
+      <p className="hint">{onOpen ? t("하던 것을 열면 맨 위에 이 답장이 있습니다. 고친 뒤 다시 보낼 수 있습니다.") : t("이 답장이 달린 과제나 실습이 이 브라우저에 없습니다. 그것을 하던 기기와 브라우저에서 여세요.")}</p>
       <div className="share-row">
         {onOpen && <button className="primary" onClick={onOpen}>{t("하던 것 열기")}</button>}
         <button onClick={onCancel}>{t("닫기")}</button>

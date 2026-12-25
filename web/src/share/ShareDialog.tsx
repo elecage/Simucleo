@@ -120,7 +120,7 @@ export function ShareDialog({ project, name, firmware, lesson, result, mode = "s
             {reply && <p className="hint">{t("이 링크를 {name}에게 보내세요. 과제를 하던 폰에서 열면 그 과제의 맨 위에 답장이 나옵니다.", { name: reply.student || t("학생") })}</p>}
             {!made && !reply && <p className="hint">
               {t("링크를 연 사람의 브라우저에서 이 회로가 그대로 열립니다. 내용은 주소의")} <code>#</code>{" "}
-              {t("뒤에 들어 있어 어느 서버에도 보내지지 않지만, 링크를 가진 사람은 누구나 볼 수 있습니다.")}
+              {t("뒤에 들어 있어 어느 서버로도 전송되지 않지만, 링크가 있는 사람은 누구나 볼 수 있습니다.")}
             </p>}
             <ul className="share-summary" data-testid="share-summary">
               {made && <li>{t("레슨:")} <b>{made.title}</b> · {t("{n}단계", { n: made.steps.length })}</li>}

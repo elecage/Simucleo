@@ -248,7 +248,7 @@ export async function decodeShare(text: string, catalog: Record<string, CatalogE
   if (Number(ver) !== SHARE_VERSION) {
     throw new ShareError(
       Number(ver) > SHARE_VERSION
-        ? t("이 링크는 더 새 버전의 Simucleo에서 만들었습니다 (형식 {ver}). 페이지를 새로 고쳐 최신 버전으로 여세요.", { ver })
+        ? t("이 링크는 지금보다 높은 버전의 Simucleo에서 만들었습니다 (형식 {ver}). 페이지를 새로 고쳐 최신 버전으로 여세요.", { ver })
         : t("알 수 없는 링크 형식입니다 (형식 {ver}).", { ver }),
     );
   }

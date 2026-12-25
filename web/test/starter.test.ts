@@ -146,6 +146,7 @@ test("HAL code gets the HAL's calls, and its pin set up if it was not", () => {
   const out = apply(text, m.insertSnippet(text, s, null)!);
   assert.match(out, /MX_\w+_Init\(\);\n {2}HAL_GPIO_Init\(GPIOA, &\(GPIO_InitTypeDef\)\{\.Pin = GPIO_PIN_8/);
   assert.ok(!groups.some((g) => g.snippets.some((x) => /pin_write|wait_ms/.test(x.code))));
+  assert.ok(groups.some((g) => g.snippets.some((x) => x.code.includes("B1_Pin"))), "the button it uses");
 });
 
 // ------------------------------------------------------------- built and run

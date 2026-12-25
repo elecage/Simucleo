@@ -699,7 +699,7 @@ interface BenchProps {
 function Bench({ runner, opened, project, examples, error, setProject, setPicks, onFree, onAgain, onOwn, onBack, onRename, onCopy, onDelete, onElf }: BenchProps) {
   const { tryIt, lesson, asks, picks } = opened;
   const own = !!opened.saveAs?.startsWith(MY);
-  const [tab, setTab] = useState<Tab>(lesson ? "lesson" : own && project.parts.length <= 2 && !project.wires.length && !project.code ? "edit" : opened.unbuilt && opened.code ? "code" : "operate");
+  const [tab, setTab] = useState<Tab>(lesson ? "lesson" : own && project.parts.length <= 2 && !project.wires.length && !project.code && opened.unbuilt ? "edit" : opened.unbuilt && opened.code ? "code" : "operate");
   /** Loaded when first looked at, then kept: a build and the cursor survive another tab. */
   const [seen, setSeen] = useState<ReadonlySet<Tab>>(() => new Set([tab]));
   const [typing, setTyping] = useState(false);

@@ -326,6 +326,16 @@ test("'back' closes what is on top, and nothing done is lost on the way out", as
   const code = page.getByTestId("code-editor");
   await code.locator(".cm-line", { hasText: "wait_ms(10);" }).tap({ position: { x: 60, y: 8 } });
   await page.getByLabel(/번째 줄 고치기/).fill("wait_ms(12);");
+  // The keys that zoom the circuit do not, when they are typed.
+  await button(page, "줄 고치기 닫기").tap();
+  const width = async () => Math.round((await page.locator('.bench-circuit [data-id="nucleo"]').boundingBox())!.width);
+  await page.waitForTimeout(400);
+  const wide = await width();
+  await button(page, "⌨ 편집").tap();
+  await page.keyboard.type("/*__--*/");
+  await button(page, "✓ 편집 끝").tap();
+  await page.waitForTimeout(400);
+  expect(await width()).toBe(wide);
   await page.getByRole("button", { name: "예제 목록으로" }).tap();
   await expect(page.locator(".bench")).toHaveCount(0);
   await page.locator("[data-mine]", { hasText: "버튼 전등" }).tap();

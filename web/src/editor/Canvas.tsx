@@ -7,6 +7,7 @@ import { usePerfLite } from "../sim/perfStore";
 import { countRender } from "../sim/renderCount";
 import { sameJson } from "../sim/sameJson";
 import { t } from "../i18n";
+import { typingIn } from "./typing";
 
 interface Props {
   project: Project;
@@ -685,7 +686,7 @@ export function Canvas({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+      if (typingIn(e.target)) return;
       if (e.key === "Escape") setPending(null);
       else if (e.key === "Backspace" && pending?.points.length) {
         // Undo the last bend point (and keep the wire going).

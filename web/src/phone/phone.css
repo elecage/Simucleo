@@ -200,16 +200,16 @@
 
 /* The keyboard is up on a small screen: the text field and what it answers matter. */
 @media (max-height: 480px) {
-  .bench:has(.bench-panel input:not([type=range]):focus) { grid-template: auto 0 minmax(0, 1fr) / minmax(0, 1fr); }
-  .bench:has(.bench-panel input:not([type=range]):focus) :is(.bench-circuit, .tip-row) { display: none; }
-  .bench:has(.bench-panel input:not([type=range]):focus) .bench-panel { grid-row: 3; grid-column: 1; }
+  .bench:has(.bench-panel :is(input:not([type=range]), textarea):focus) { grid-template: auto 0 minmax(0, 1fr) / minmax(0, 1fr); }
+  .bench:has(.bench-panel :is(input:not([type=range]), textarea):focus) :is(.bench-circuit, .tip-row) { display: none; }
+  .bench:has(.bench-panel :is(input:not([type=range]), textarea):focus) .bench-panel { grid-row: 3; grid-column: 1; }
   /* A number of the code: the code and the number are enough. */
-  .bench:has(:is(.number-bar, .line-edit) input:focus) .bench-tabs,
+  .bench:has(:is(.number-bar input, .line-edit textarea):focus) .bench-tabs,
   .phone-code:has(.number-bar input:focus) > :not(.code-editor, .number-bar),
-  .phone-code:has(.line-edit input:focus) > :not(.code-editor, .line-bar) { display: none; }
+  .phone-code:has(.line-edit textarea:focus) > :not(.code-editor, .line-bar) { display: none; }
 }
 @media (max-height: 260px) {
-  .bench:has(.bench-panel input:not([type=range]):focus) :is(header, .bench-tabs) { display: none; }
+  .bench:has(.bench-panel :is(input:not([type=range]), textarea):focus) :is(header, .bench-tabs) { display: none; }
 }
 
 @media (prefers-color-scheme: dark) {
@@ -328,7 +328,7 @@
 .bench .schematic-bar button { flex: none; min-width: 40px; }
 .bench .schematic-bar .pin-selection { display: none; }
 .bench .schematic-bar .hint { height: 2.6em; }
-.bench .schematic-scroll { background: #fff; touch-action: pan-x pan-y; -webkit-overflow-scrolling: touch; }
+.bench .schematic-scroll { padding-bottom: 48px; background: #fff; touch-action: pan-x pan-y; -webkit-overflow-scrolling: touch; }
 /* Its last rows come out from under the buttons in the corner. */
 .bench .schematic { margin-bottom: 52px; }
 .bench .schematic .pin-end { touch-action: inherit; cursor: pointer; }
@@ -465,7 +465,7 @@
 .snippet-list code { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; color: var(--muted); }
 .line-bar { display: flex; flex-direction: column; gap: 6px; padding: 6px 8px; border: 1px solid var(--accent); border-radius: 10px; }
 .line-edit, .line-do { display: flex; align-items: center; gap: 6px; }
-.mobile .line-edit input { flex: 1; min-width: 0; min-height: 40px; font: 14px ui-monospace, Menlo, monospace; padding: 0 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); }
+.mobile .line-edit textarea { flex: 1; min-width: 0; min-height: 40px; font: 14px/1.4 ui-monospace, Menlo, monospace; padding: 9px 8px; resize: none; word-break: break-all; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); }
 .mobile .line-do button { flex: 1 1 auto; padding: 0 6px; }
 .phone-start button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
 .phone-start button.primary:disabled { opacity: 0.5; }
@@ -474,10 +474,14 @@
 /* (Beside the tools, not under them.) */
 .bench-status { max-width: calc(100% - 200px); }
 .schematic .pin-end.aimed .pin-hit { fill: #f59e0b66; stroke: #d97706; stroke-width: 2; r: 11px; }
+/* One line is being changed: room for it. */
+.phone-code:has(.line-bar):has(.phone-problems) > .chips { display: none; }
+.phone-code:has(.line-bar) > .phone-problems { max-height: 58px; }
+.phone-code:has(.line-bar) > .code-editor { flex-basis: 60px; min-height: 60px; }
 /* Held sideways, one line is being changed: the code and that line. */
 @media (orientation: landscape) and (max-height: 480px) {
   .phone-code:has(.line-bar) > :is(.chips, .phone-code-status) { display: none; }
   .mobile .line-do button { min-width: 0; min-height: 36px; padding: 0 2px; font-size: 14px; }
-  .mobile .line-edit input { min-height: 36px; }
+  .mobile .line-edit textarea { min-height: 36px; }
   .line-bar { padding: 4px 6px; gap: 4px; }
 }

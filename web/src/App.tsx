@@ -1,3 +1,4 @@
+import { typingIn } from "./editor/typing";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { LangSelect } from "./i18n/LangSelect";
 import { t, tr } from "./i18n";
@@ -661,8 +662,7 @@ export function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // Typing (the code editor is contenteditable) is not for the circuit.
-      const el = e.target;
-      if (el instanceof HTMLElement && (el.isContentEditable || el.closest("input, textarea, select, [role=dialog]"))) return;
+      if (typingIn(e.target) || (e.target instanceof Element && e.target.closest("[role=dialog]"))) return;
       if (e.key === "Delete" || e.key === "Backspace") deleteSelected();
       const z = (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase();
       if (z === "z" || z === "y") {

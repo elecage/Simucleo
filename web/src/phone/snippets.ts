@@ -149,7 +149,7 @@ const USES: Record<string, Use> = {
     print: () => [`%.0f cm`, `cm`],
     snippets: () => [
       { label: t("거리 보여 주기"), code: `printf("%.0f cm\\r\\n", sonar_read());` },
-      { label: t("가까우면"), code: `if (sonar_read() < 20)\n{\n  |\n}` },
+      { label: t("가까우면"), code: `float {cm} = sonar_read();  /* ${t("못 재면 -1")} */\nif ({cm} > 0 && {cm} < 20)\n{\n  |\n}` },
     ],
   },
   joystick: {
@@ -286,7 +286,7 @@ ${lines(all.map((x) => x.use.init?.(x.d.pins, x.d)), "  ")}
   while (1)
   {
 ${inputs.length ? `    /* ${t("1. 읽기")} */\n${lines(inputs.map((x) => x.use.read!(x.d.pins, x.n)), "    ")}
-    /* ${t("2. 정하기: 언제 켤지 바꿔 보세요")} */\n    bool on = ${inputs.map((x) => x.use.when!(x.n)).join(" || ")};\n` : `    /* ${t("0.5초마다 켜졌다 꺼진다")} */\n    bool on = millis() / 500 % 2;\n`}${level ? `    float level = ${by.use.level!(by.n)};\n` : ""}
+    /* ${t("2. 정하기: 언제 켤지 바꿔 보세요 (또는 ||, 그리고 &&, 아닐 때 !)")} */\n    bool on = ${inputs.map((x) => x.use.when!(x.n)).join(" || ")};\n` : `    /* ${t("0.5초마다 켜졌다 꺼진다")} */\n    bool on = millis() / 500 % 2;\n`}${level ? `    float level = ${by.use.level!(by.n)};\n` : ""}
 ${outputs.length ? `    /* ${t("3. 움직이기")} */\n${lines(outputs.map((x) => x.use.act!(x.d.pins, x.d, !!level)), "    ")}\n` : ""}    /* ${t("0.3초마다 값을 보여 준다")} */
     static uint32_t shown;
     if (every(&shown, 300))
@@ -361,7 +361,10 @@ export function snippetGroups(text: string, wired: WiredPins): SnippetGroup[] {
           : [make("if", t("LOW이면"), block(`if (HAL_GPIO_ReadPin(${port}, ${pin}) == GPIO_PIN_RESET)`))],
       });
     }
-    if (/\bLD2_Pin\b/.test(code)) groups.push({ name: t("보드의 버튼과 LED"), snippets: [{ id: "ld2", label: t("LD2 켜고 끄기"), code: `HAL_GPIO_TogglePin(LD2_GPIO_Port, LD2_Pin);` }] });
+    const board: Snippet[] = [];
+    if (/\bLD2_Pin\b/.test(code)) board.push({ id: "ld2", label: t("LD2 켜고 끄기"), code: `HAL_GPIO_TogglePin(LD2_GPIO_Port, LD2_Pin);` });
+    if (/\bB1_Pin\b/.test(code)) board.push({ id: "b1", label: t("B1을 누르는 동안"), code: block(`if (HAL_GPIO_ReadPin(B1_GPIO_Port, B1_Pin) == GPIO_PIN_RESET)`) });
+    if (board.length) groups.push({ name: t("보드의 버튼과 LED"), snippets: board });
   }
   groups.push({
     name: t("시간"),
@@ -453,7 +456,7 @@ export function insertSnippet(text: string, s: Snippet, line: number | null): In
 
   // Names of its own.
   let code = s.code;
-  for (const word of ["timer", "count"]) {
+  for (const word of ["timer", "count", "cm"]) {
     if (!code.includes(`{${word}}`)) continue;
     let n = 1;
     while (new RegExp(String.raw`\b${word}${n}\b`).test(text)) n++;

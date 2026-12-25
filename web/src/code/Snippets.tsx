@@ -29,7 +29,7 @@ export function Snippets({ groups, under, onPick, onClose }: Props) {
               {g.snippets.map((s) => (
                 <button key={s.id} data-snippet={s.id} onClick={() => onPick(s)}>
                   <b>{s.label}</b>
-                  <code>{s.code.replace(/\{(timer|count)\}/g, "$1").replace(/\n?[ ]*\|/, "").split("\n").map((l) => l.trim()).join(" ")}</code>
+                  <code>{s.code.replace(/\{(timer|count|cm)\}/g, "$1").replace(/\n?[ ]*\|/, "").split("\n").map((l) => l.trim()).join(" ")}</code>
                 </button>
               ))}
             </section>

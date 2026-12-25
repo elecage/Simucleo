@@ -257,8 +257,9 @@ export function PhoneCode({ host, view, doc, text, files, active, onFile, comp, 
         <div className="line-bar" data-testid="line-bar">
           <div className="line-edit">
             <span className="dim">{chosen.number}</span>
-            <input
-              type="text"
+            <textarea
+              // A long line is seen whole.
+              rows={Math.min(3, Math.ceil(chosen.text.trimStart().length / 28) || 1)}
               value={chosen.text.trimStart()}
               aria-label={t("{n}번째 줄 고치기", { n: chosen.number })}
               autoCapitalize="off"
@@ -267,10 +268,14 @@ export function PhoneCode({ host, view, doc, text, files, active, onFile, comp, 
               spellCheck={false}
               onChange={(e) => {
                 const from = chosen.from + (chosen.text.length - chosen.text.trimStart().length);
-                view.current?.dispatch({ changes: { from, to: chosen.to, insert: e.target.value }, userEvent: "input.type" });
+                view.current?.dispatch({ changes: { from, to: chosen.to, insert: e.target.value.replace(/\n/g, " ") }, userEvent: "input.type" });
                 redraw((n) => n + 1);
               }}
-              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter") return;
+                e.preventDefault();
+                e.currentTarget.blur();
+              }}
               enterKeyHint="done"
             />
             <button className="icon" onClick={() => setLine(null)} aria-label={t("줄 고치기 닫기")}>×</button>

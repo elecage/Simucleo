@@ -234,7 +234,7 @@ export const PHONE: Record<string, string> = {
   "숫자 보여 주기": "Show a number",
   "초 세기": "Count seconds",
   "1. 읽기": "1. Read",
-  "2. 정하기: 언제 켤지 바꿔 보세요": "2. Decide: change when it turns on",
+  "2. 정하기: 언제 켤지 바꿔 보세요 (또는 ||, 그리고 &&, 아닐 때 !)": "2. Decide: change when it turns on (or ||, and &&, not !)",
   "0.5초마다 켜졌다 꺼진다": "on and off every 0.5 s",
   "3. 움직이기": "3. Act",
   "0.3초마다 값을 보여 준다": "show the values every 0.3 s",

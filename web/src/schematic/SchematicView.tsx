@@ -12,6 +12,7 @@ import type { PinFrame } from "../sim/protocol";
 import type { VisualState } from "../parts/types";
 import { G, STUB, type SchNet, type SchPin, type SchSymbol, type Schematic } from "./layout";
 import { t } from "../i18n";
+import { typingIn } from "../editor/typing";
 
 const LED_HEX: Record<string, string> = {
   red: "#ef4444",
@@ -239,6 +240,8 @@ const SNAP = 14;
 const ZOOM_MAX = 3;
 /** On a phone the whole circuit at first, but no smaller than can be made out. */
 const ZOOM_PHONE = 0.5;
+/** The row of buttons over the lower edge on a phone, px. */
+const TOOLS = 48;
 
 /** The net whose name is within a finger's width of a tap. */
 function nearName(svg: SVGSVGElement, e: { clientX: number; clientY: number }): string | null {
@@ -352,7 +355,7 @@ export function SchematicView({
   useLayoutEffect(() => {
     const box = scrollRef.current;
     if (fitKey === undefined || !box) return;
-    const fit = Math.min(box.clientWidth / width, box.clientHeight / height);
+    const fit = Math.min(box.clientWidth / width, (box.clientHeight - TOOLS) / height);
     // At first no smaller than can be read; all of it when asked for.
     setZoom(Math.min(ZOOM_MAX, Math.max(fitted.current ? ZOOM_PHONE / 4 : ZOOM_PHONE, fit)));
     fitted.current = true;
@@ -473,7 +476,7 @@ export function SchematicView({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+      if (typingIn(e.target)) return;
       if (e.key === "Escape") {
         if (drag) setDrag(null);
         else if (selKey) {

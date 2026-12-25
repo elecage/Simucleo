@@ -6,6 +6,7 @@ import type { ResultsFile } from "../lessons/progress";
 import { CHAT_SAFE_CHARS, encodeShare, fmtBytes, MAX_LINK_CHARS, shareUrl, type Encoded } from "./link";
 import { encodeQr, qrPath, QR_MAX_BYTES } from "./qr";
 import type { Strip } from "./elf";
+import type { Task } from "./task";
 import { t } from "../i18n";
 
 export interface ShareFirmware {
@@ -24,13 +25,22 @@ interface Props {
   result?: ResultsFile;
   /** "teacher": opened from the lesson panel, the result in by default. */
   mode?: "share" | "teacher";
-  onSaveFile(): void;
+  /** Sent as a task ("과제 내기"). */
+  task?: Task;
+  /** Not for a task: a project file does not hold it. */
+  onSaveFile?(): void;
   onClose(): void;
 }
 
+/** Whoever opens the link gets the screen of their own device. */
+function anyScreen(href: string): string {
+  const url = new URL(href);
+  url.searchParams.delete("view");
+  return url.href;
+}
 const num = (n: number) => n.toLocaleString("ko-KR");
 
-export function ShareDialog({ project, name, firmware, lesson, result, mode = "share", onSaveFile, onClose }: Props) {
+export function ShareDialog({ project, name, firmware, lesson, result, mode = "share", task, onSaveFile, onClose }: Props) {
   const uploaded = !!firmware && !firmware.example && !!firmware.bytes;
   const [withFirmware, setWithFirmware] = useState(true);
   const [stripDebug, setStripDebug] = useState(true);
@@ -53,10 +63,11 @@ export function ShareDialog({ project, name, firmware, lesson, result, mode = "s
       strip,
       lesson: lesson && withLesson ? lesson.id : undefined,
       result: result && withResult ? result : undefined,
+      task,
     }).then(
       (enc) => {
         if (!live) return;
-        setBuilt({ url: shareUrl(location.href, enc.fragment), enc });
+        setBuilt({ url: shareUrl(anyScreen(location.href), enc.fragment), enc });
         setError(null);
       },
       (e: Error) => live && (setBuilt(null), setError(e.message)),
@@ -64,7 +75,7 @@ export function ShareDialog({ project, name, firmware, lesson, result, mode = "s
     return () => {
       live = false;
     };
-  }, [project, name, firmware, uploaded, withFirmware, strip, lesson, withLesson, result, withResult]);
+  }, [project, name, firmware, uploaded, withFirmware, strip, lesson, withLesson, result, withResult, task]);
 
   const url = built?.url ?? "";
   const tooLong = url.length > MAX_LINK_CHARS;
@@ -81,7 +92,7 @@ export function ShareDialog({ project, name, firmware, lesson, result, mode = "s
   };
   const parts = project.parts.length;
   const wires = project.wires.length;
-  const title = mode === "teacher" ? t("📤 선생님께 보내기") : t("🔗 링크·QR로 공유");
+  const title = task ? t("📝 과제 보내기") : mode === "teacher" ? t("📤 선생님께 보내기") : t("🔗 링크·QR로 공유");
 
   return (
     <div className="overlay" role="dialog" aria-label={mode === "teacher" ? t("선생님께 보내기") : t("공유")} onClick={(e) => e.target === e.currentTarget && onClose()}>
@@ -94,11 +105,13 @@ export function ShareDialog({ project, name, firmware, lesson, result, mode = "s
         </header>
         <div className="share-body">
           <div className="share-main">
+            {task && <p className="hint">{t("학생이 링크를 열거나 QR을 찍으면 과제가 열립니다. 학생이 ‘선생님께 보내기’로 돌려준 링크를 열면 결과가 모입니다.")}</p>}
             <p className="hint">
               {t("링크를 연 사람의 브라우저에서 이 회로가 그대로 열립니다. 내용은 주소의")} <code>#</code>{" "}
               {t("뒤에 들어 있어 어느 서버에도 보내지지 않지만, 링크를 가진 사람은 누구나 볼 수 있습니다.")}
             </p>
             <ul className="share-summary" data-testid="share-summary">
+              {task && <li>{t("과제:")} <b>{task.title}</b> · {t("확인할 것 {n}개", { n: task.goals.length + task.wiring.length })}</li>}
               <li>
                 {t("프로젝트")} <b>{name || t("(이름 없음)")}</b> · {t("부품 {parts}개 · 와이어 {wires}개", { parts, wires })}
               </li>
@@ -162,6 +175,9 @@ export function ShareDialog({ project, name, firmware, lesson, result, mode = "s
                   <button onClick={() => void copy()} className="primary">
                     {copied ? t("✓ 복사됨") : t("링크 복사")}
                   </button>
+                  {navigator.canShare?.({ url }) && window.matchMedia("(pointer: coarse)").matches && (
+                    <button onClick={() => void navigator.share({ title: name, url }).catch(() => {})}>{t("메신저로 보내기")}</button>
+                  )}
                   <span className="dim" data-testid="share-size" data-chars={url.length}>
                     {t("링크 {n}자 · 내용 {size}", { n: num(url.length), size: fmtBytes(built.enc.rawBytes) })}
                     {built.enc.compressed ? ` → ${t("압축 {size}", { size: fmtBytes(built.enc.packedBytes) })}` : ` ${t("(압축 안 함: 이 브라우저에 압축 기능이 없음)")}`}
@@ -185,11 +201,13 @@ export function ShareDialog({ project, name, firmware, lesson, result, mode = "s
                 })}
               </p>
             )}
-            <div className="share-row">
-              <button onClick={onSaveFile} title={t("프로젝트 파일(.simucleo.json)로 저장해 메일·드라이브로 보냅니다")}>
-                {t("💾 파일로 저장")}
-              </button>
-            </div>
+            {onSaveFile && (
+              <div className="share-row">
+                <button onClick={onSaveFile} title={t("프로젝트 파일(.simucleo.json)로 저장해 메일·드라이브로 보냅니다")}>
+                  {t("💾 파일로 저장")}
+                </button>
+              </div>
+            )}
           </div>
           <div className="share-qr-box">
             {qr ? (

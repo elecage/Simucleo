@@ -3,6 +3,7 @@
 // ("내 회로"). IndexedDB, next to the lessons' progress.
 import { idbDelete, idbEntries, idbGet, idbUpdate, serialize, type FirmwareRef } from "../editor/project";
 import type { Project } from "../editor/model";
+import type { TaskWork } from "../share/task";
 import type { Picks } from "./wires";
 
 export interface Work {
@@ -22,6 +23,8 @@ export interface Work {
   at?: number;
   /** The goals reached with it ("도전"). */
   done?: string[];
+  /** The task it is for ("과제"). */
+  task?: TaskWork;
 }
 
 const key = (id: string) => `phone:${id}`;
@@ -76,10 +79,12 @@ export interface MyCircuit {
   id: string;
   name: string;
   at: number;
+  /** The id of the task it is for. */
+  task?: string;
 }
 /** The last changed first. */
 export const listMine = async (): Promise<MyCircuit[]> =>
   (await idbEntries<Work>(key(MY)))
-    .map(([k, w]) => ({ id: k.slice(key(MY).length), name: w.name ?? "", at: w.at ?? 0 }))
+    .map(([k, w]) => ({ id: k.slice(key(MY).length), name: w.name ?? "", at: w.at ?? 0, ...(w.task ? { task: w.task.task.id } : {}) }))
     .sort((a, b) => b.at - a.at);
 export const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;

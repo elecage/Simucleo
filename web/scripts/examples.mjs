@@ -217,7 +217,7 @@ function copySources(rel) {
 // With the libraries the examples are built from (HAL drivers, FreeRTOS,
 // FatFs, CMSIS core): a stop inside HAL_Delay or a FreeRTOS call shows
 // that code, as CubeIDE does, instead of "no source".
-const LIBRARIES = ["vendor/stm32f4xx_hal_driver/Src", "vendor/freertos", "vendor/fatfs", "vendor/CMSIS/Include"];
+const LIBRARIES = ["vendor/stm32f4xx_hal_driver/Src", "vendor/freertos", "vendor/fatfs", "vendor/CMSIS/Include", "vendor/CMSIS/RTOS2/Include"];
 for (const project of new Set([...projectDirs(), "hal-common", "freertos-common", ...LIBRARIES])) copySources(project);
 // (Their licences go with them, next to the sources.)
 for (const l of ["vendor/stm32f4xx_hal_driver/LICENSE.md", "vendor/freertos/LICENSE.md", "vendor/fatfs/LICENSE.md", "vendor/CMSIS/LICENSE.txt"]) {

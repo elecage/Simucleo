@@ -1,0 +1,147 @@
+// "결과 모아 보기" for the teacher: who has done what, per task or lesson.
+import { useEffect, useMemo, useRef, useState } from "react";
+import { t } from "../i18n";
+import { entryKey, INTEGRITY_KO, lessonCell, mergeResults, parseResults, tableCsv, tableRows, type LoadedResult } from "../lessons/teacher";
+import { PART_BY_KIND } from "../parts";
+import { slug } from "../run/ProjectMenu";
+import { decodeShare, findFragments } from "../share/link";
+import { Back } from "./back";
+import { ConfirmButton } from "./ConfirmButton";
+import { handOver } from "./handOver";
+import { addResults, dropResults, linkOf, loadResults, timesSent, type Kept } from "./results";
+
+interface Props {
+  /** Open a student's circuit. */
+  onOpen: (link: string, student: string) => void;
+  onClose: () => void;
+}
+
+export function PhoneResults({ onOpen, onClose }: Props) {
+  const [all, setAll] = useState<Kept[] | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [text, setText] = useState("");
+  const [said, setSaid] = useState<string[]>([]);
+  const file = useRef<HTMLInputElement>(null);
+  const refresh = async () => setAll(await loadResults());
+  useEffect(() => void refresh(), []);
+  const merged = useMemo(() => mergeResults((all ?? []).map((k) => k.result)), [all]);
+  /** The last that came first. */
+  const lessons = [...merged.lessons].reverse();
+  const lesson = lessons.find((l) => l.id === picked) ?? lessons[0];
+  const rows = lesson ? tableRows(merged, { lesson: lesson.id }).filter((r) => r.cells[lesson.id]) : [];
+  const finished = rows.filter((r) => r.cells[lesson!.id]!.completed).length;
+
+  const add = async (found: { link?: string; result: LoadedResult }[]) => {
+    const good = found.filter((f): f is Kept => !!f.result.file);
+    const before = (await loadResults()).length;
+    await addResults(good);
+    const now = await loadResults();
+    setAll(now);
+    const last = good.at(-1)?.result.file.lessons.at(-1);
+    if (last) setPicked(last.id);
+    setSaid([
+      ...(good.length ? [now.length > before ? t("결과 {n}개를 더했습니다.", { n: now.length - before }) : t("이미 있는 결과입니다.")] : []),
+      ...found.filter((f) => !f.result.file).map((f) => `${f.result.source}: ${f.result.error}`),
+    ]);
+  };
+  const paste = async () => {
+    const links = findFragments(text);
+    if (!links.length) return setSaid([t("붙여 넣은 글에 Simucleo 링크가 없습니다.")]);
+    const bad = (i: number, error: string): LoadedResult => ({ source: t("링크 {n}", { n: i + 1 }), kind: "json", integrity: "unverified", error });
+    await add(
+      await Promise.all(
+        links.map((link, i) =>
+          decodeShare(link, PART_BY_KIND).then(
+            (r) => ({ link, result: r.result ?? bad(i, t("이 링크에는 실습 결과가 없습니다 (회로만 든 공유 링크)")) }),
+            (e: Error) => ({ link, result: bad(i, e.message) }),
+          ),
+        ),
+      ),
+    );
+    setText("");
+  };
+  const files = async (list: File[]) => {
+    const read = await Promise.all(list.map(async (f) => parseResults(f.name, await f.text())));
+    await add(read.flat().map((result) => ({ result })));
+  };
+
+  return (
+    <div className="overlay new-project phone-results" role="dialog" aria-label={t("결과 모아 보기")}>
+      <Back to={onClose} />
+      <div className="overlay-box">
+        <header>
+          <b>{t("결과 모아 보기")}</b>
+          <button className="icon" onClick={onClose} aria-label={t("닫기")}>×</button>
+        </header>
+        <div className="new-body">
+          {said.length > 0 && <div role="status">{said.map((s, i) => <p key={i} className="touch-hint">{s}</p>)}</div>}
+          {all?.length === 0 && (
+            <p className="touch-hint">{t("학생이 ‘선생님께 보내기’로 보낸 링크를 이 폰에서 열면 여기에 모입니다. 링크가 든 글을 아래에 붙여 넣어도 됩니다. 결과는 이 폰에만 있습니다.")}</p>
+          )}
+          {lessons.length > 1 && (
+            <div className="chips ideas" role="group" aria-label={t("과제와 실습")}>
+              {lessons.map((l) => <button key={l.id} className={l === lesson ? "on" : ""} aria-pressed={l === lesson} onClick={() => setPicked(l.id)}>{l.title}</button>)}
+            </div>
+          )}
+          {lesson && (
+            <>
+              <p className="results-sum" data-testid="results-sum">
+                <b>{lesson.title}</b> {t("{n}명 중 {k}명이 모두 했습니다.", { n: rows.length, k: finished })}
+              </p>
+              {rows.map((r) => {
+                const e = merged.entries[entryKey(r.student, lesson.id)];
+                const cell = lessonCell(e);
+                const link = linkOf(all!, e);
+                const times = timesSent(merged, r.student, lesson.id);
+                return (
+                  <details key={r.student} className="result-card" data-student={r.student}>
+                    <summary>
+                      <span className="goal-mark" data-done={cell.completed}>{cell.completed ? "✔" : ""}</span>
+                      <b>{r.student}</b>
+                      <span>{cell.passed}/{cell.total}</span>
+                      {e.integrity !== "verified" && <span className={`badge ${e.integrity}`}>{INTEGRITY_KO[e.integrity]}</span>}
+                    </summary>
+                    <ul>
+                      {e.lesson.checks.map((c, i) => <li key={i} data-pass={c.pass && !c.pending}>{c.pass && !c.pending ? "✔" : "✘"} {String(c.label ?? "")}</li>)}
+                    </ul>
+                    <p className="touch-hint">
+                      {[Number.isNaN(Date.parse(e.exportedAt)) ? "" : new Date(e.exportedAt).toLocaleString(), times > 1 ? t("{n}번 냈고 마지막 것입니다.", { n: times }) : "", e.lesson.attempts ? t("확인 {n}번", { n: e.lesson.attempts }) : ""].filter(Boolean).join(" · ")}
+                    </p>
+                    <div className="result-do">
+                      {link && <button onClick={() => onOpen(link, r.student)}>{t("회로와 코드 보기")}</button>}
+                      <ConfirmButton label={t("지우기")} question={t("{name}의 결과를 이 폰에서 지울까요?", { name: r.student })} yes={t("지우기")} onYes={() => void dropResults(lesson.id, r.student).then(refresh)} />
+                    </div>
+                  </details>
+                );
+              })}
+              <div className="result-do">
+                <button onClick={() => void handOver(`${slug(lesson.title)}.csv`, new Blob([tableCsv(merged, rows, lesson.id)], { type: "text/csv" }))}>{t("표로 저장 (CSV)")}</button>
+                <ConfirmButton label={t("모두 지우기")} question={t("‘{title}’의 결과를 모두 지울까요?", { title: lesson.title })} yes={t("모두 지우기")} onYes={() => void dropResults(lesson.id).then(refresh)} />
+              </div>
+            </>
+          )}
+          <details open={all?.length === 0} className="result-more">
+            <summary>{t("결과 더하기")}</summary>
+            <textarea value={text} rows={3} placeholder={t("학생들이 보낸 링크를 붙여 넣으세요. 여러 개도 됩니다.")} onChange={(e) => setText(e.target.value)} aria-label={t("결과 링크")} />
+            <div className="result-do">
+              <button disabled={!text.trim()} onClick={() => void paste()}>{t("링크에서 더하기")}</button>
+              <button onClick={() => file.current?.click()}>{t("결과 파일 열기")}</button>
+            </div>
+            <input
+              ref={file}
+              type="file"
+              multiple
+              hidden
+              data-testid="results-input"
+              onChange={(e) => {
+                const list = [...(e.target.files ?? [])];
+                e.target.value = "";
+                if (list.length) void files(list);
+              }}
+            />
+          </details>
+        </div>
+      </div>
+    </div>
+  );
+}

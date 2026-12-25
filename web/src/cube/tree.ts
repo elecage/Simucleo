@@ -179,8 +179,8 @@ export function dotProject(name: string): string {
 const INCLUDES = ["../Core/Inc", "../Drivers/STM32F4xx_HAL_Driver/Inc", "../Drivers/STM32F4xx_HAL_Driver/Inc/Legacy", "../Drivers/CMSIS/Device/ST/STM32F4xx/Include", "../Drivers/CMSIS/Include"];
 const DEFINES = ["DEBUG", "USE_HAL_DRIVER", "STM32F401xE"];
 
-/** A minimal managed-build .cproject (Debug, MCU ARM GCC, the Nucleo-F401RE). */
-export function dotCproject(name: string): string {
+/** A minimal managed-build .cproject (Debug, MCU ARM GCC, the Nucleo-F401RE). `middleware`: its header folders, under Middlewares/. */
+export function dotCproject(name: string, middleware: string[] = []): string {
   const id = "com.st.stm32cube.ide.mcu.gnu.managedbuild";
   const cfg = `${id}.config.exe.debug.1336`;
   const opt = (sup: string, value: string, n: number) => `\t\t\t\t\t\t\t\t<option id="${sup}.${n}" superClass="${sup}" useByScannerDiscovery="false" value="${xml(value)}" valueType="string"/>`;
@@ -221,7 +221,7 @@ ${opt(`${id}.option.target_board`, "NUCLEO-F401RE", 15)}
 								<option id="${id}.tool.c.compiler.option.debuglevel.1" superClass="${id}.tool.c.compiler.option.debuglevel" value="${id}.tool.c.compiler.option.debuglevel.value.g3" valueType="enumerated"/>
 								<option id="${id}.tool.c.compiler.option.optimization.level.1" superClass="${id}.tool.c.compiler.option.optimization.level" useByScannerDiscovery="false"/>
 ${list(`${id}.tool.c.compiler.option.definedsymbols`, "definedSymbols", DEFINES, 2)}
-${list(`${id}.tool.c.compiler.option.includepaths`, "includePath", INCLUDES, 3)}
+${list(`${id}.tool.c.compiler.option.includepaths`, "includePath", [...INCLUDES, ...middleware.map((d) => `../${d}`)], 3)}
 								<inputType id="${id}.tool.c.compiler.input.c.1" superClass="${id}.tool.c.compiler.input.c"/>
 							</tool>
 							<tool id="${id}.tool.c.linker.1" name="MCU GCC Linker" superClass="${id}.tool.c.linker">
@@ -239,7 +239,7 @@ ${list(`${id}.tool.c.compiler.option.includepaths`, "includePath", INCLUDES, 3)}
 					<sourceEntries>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="Core"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="Drivers"/>
-					</sourceEntries>
+${middleware.length ? `\t\t\t\t\t\t<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="Middlewares"/>\n` : ""}					</sourceEntries>
 				</configuration>
 			</storageModule>
 			<storageModule moduleId="org.eclipse.cdt.core.externalSettings"/>

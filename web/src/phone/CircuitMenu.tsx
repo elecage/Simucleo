@@ -9,7 +9,12 @@ interface Props {
   /** A circuit of the user's own: it has a name to change, and can be deleted. */
   own?: { onRename: (name: string) => void; onDelete: () => void };
   onShare: () => void;
+  /** Send it as a task ("과제"). */
+  onTask?: () => void;
   onSave: () => void;
+  onPicture: () => void;
+  /** The code as a project for STM32CubeIDE. */
+  onIde?: () => void;
   /** The circuit as it was at earlier builds. */
   onHistory?: () => void;
   /** Not offered for one's own. */
@@ -18,7 +23,7 @@ interface Props {
   onClose: () => void;
 }
 
-export function CircuitMenu({ title, own, onShare, onSave, onHistory, onCopy, onElf, onClose }: Props) {
+export function CircuitMenu({ title, own, onShare, onTask, onSave, onPicture, onIde, onHistory, onCopy, onElf, onClose }: Props) {
   const elf = useRef<HTMLInputElement>(null);
   const then = (f: () => void) => () => {
     onClose();
@@ -35,7 +40,10 @@ export function CircuitMenu({ title, own, onShare, onSave, onHistory, onCopy, on
           </label>
         ) : <b>{title}</b>}
         <button onClick={then(onShare)}>{t("🔗 링크·QR로 공유")}</button>
+        {onTask && <button onClick={then(onTask)}>{t("📝 과제로 내기 (선생님)")}</button>}
         <button onClick={then(onSave)}>{t("💾 파일로 저장")}</button>
+        <button onClick={then(onPicture)}>{t("🖼 그림으로 저장")}</button>
+        {onIde && <button onClick={then(onIde)}>{t("⬇ CubeIDE 프로젝트로 저장")}</button>}
         {onHistory && <button onClick={then(onHistory)}>{t("🕘 이전 상태로 돌아가기")}</button>}
         {onCopy && <button onClick={then(onCopy)}>{t("📋 내 회로로 복사")}</button>}
         {onElf && (

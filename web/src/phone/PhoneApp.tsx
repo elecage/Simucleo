@@ -7,7 +7,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import { Canvas } from "../editor/Canvas";
 import { defaultProject, pinKey, toCircuit, type PinRef, type PlacedPart, type Project } from "../editor/model";
 import { projectNets } from "../editor/nets";
-import { fromBase64, idbGet, idbSet, parse, toBase64, type FirmwareRef, type Loaded } from "../editor/project";
+import { fromBase64, idbDelete, idbGet, idbSet, parse, toBase64, type FirmwareRef, type Loaded } from "../editor/project";
 import { useCircuitHistory } from "../editor/history";
 import { CODE_ELF, isStale, lessonStarter, type CodeProject } from "../code/project";
 import { useCodeSources } from "../code/sources";
@@ -17,6 +17,7 @@ import { LESSONS, type LessonEntry } from "../lessons";
 import { CircuitMenu } from "./CircuitMenu";
 import { Challenges } from "./Challenges";
 import { ConfirmButton } from "./ConfirmButton";
+import { handOver } from "./handOver";
 import { HistoryBox } from "./HistoryBox";
 import { LessonPanel } from "../lessons/LessonPanel";
 import { MINE_KEY, normalizeLesson, removeLesson, upsertLesson } from "../lessons/mine";
@@ -29,7 +30,7 @@ import { PITCH, type VisualState } from "../parts/types";
 import { PwaStatus, startPwa, UpdateBanner } from "../PwaUi";
 import { ExampleGallery } from "../run/ExampleGallery";
 import { exampleText, type Example } from "../run/examples";
-import { saveProjectFile } from "../run/ProjectMenu";
+import { pictureOf, saveProjectFile, slug } from "../run/ProjectMenu";
 import { useExamples } from "../run/RunControls";
 import { defaultScope, type ScopeSettings } from "../run/scopeSettings";
 import { XmodemSend, type SendFile, type UploadedFile } from "../run/XmodemSend";
@@ -38,6 +39,7 @@ import { buildSchematic } from "../schematic/layout";
 import { SchematicView } from "../schematic/SchematicView";
 import { decodeShare, findFragment, type Received } from "../share/link";
 import { ReceiveDialog } from "../share/ReceiveDialog";
+import type { Task, TaskWork } from "../share/task";
 import { ShareDialog } from "../share/ShareDialog";
 import { unlockAudio, useBuzzerAudio } from "../sim/audio";
 import { partAction, partVisuals } from "../sim/partState";
@@ -57,6 +59,10 @@ import { enlargeable, operable, touchHints } from "./operable";
 import { Settings } from "./Settings";
 import { devicesOf, type Device } from "./snippets";
 import { pinCheck } from "./pinCheck";
+import { PhoneResults } from "./PhoneResults";
+import { addResults, type Kept } from "./results";
+import { draftKey, TaskMaker } from "./TaskMaker";
+import { TaskPanel } from "./TaskPanel";
 import { switchView } from "./view";
 import { useWiring, WiringPanel } from "./WiringPanel";
 import { WirePicker } from "./WirePicker";
@@ -83,7 +89,7 @@ const checked = (lesson: Lesson): LessonEntry => ({
   errors: [...validateLesson(lesson, KINDS), ...(bundled(lesson.id) ? [t("id '{id}'가 기본 실습과 같습니다", { id: lesson.id })] : [])],
 });
 /** The part of a `Work` an own circuit begins with. */
-type Start = Pick<Work, "elf" | "firmware">;
+type Start = Pick<Work, "elf" | "firmware" | "task">;
 
 interface Tip {
   text: string;
@@ -133,6 +139,7 @@ interface Opened {
   behind: boolean;
   /** The goals reached ("도전"). */
   done: string[];
+  task?: TaskWork;
 }
 
 interface OpenOptions {
@@ -148,6 +155,7 @@ interface OpenOptions {
   restored?: boolean;
   /** What was kept when it was opened, used or not. */
   work?: Work;
+  task?: TaskWork;
 }
 
 export function PhoneApp() {
@@ -155,7 +163,9 @@ export function PhoneApp() {
   const examples = useExamples();
   const [opened, setOpened] = useState<Opened | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [incoming, setIncoming] = useState<{ received?: Received; error?: string } | null>(null);
+  const [incoming, setIncoming] = useState<{ received?: Received; error?: string; started?: string } | null>(null);
+  /** "결과 모아 보기" is open (behind a circuit opened from it). */
+  const [results, setResults] = useState(false);
   const { load, halt, unload, run, setWiring, ready, loadGen } = runner;
 
   /** Numbers what is opened: a slower load must not land on a newer one. */
@@ -195,6 +205,7 @@ export function PhoneApp() {
       ...(firmware === CODE_ELF && bytes && o.project.code?.built ? { elf: bytes } : {}),
       ...(o.lesson ? { def: lessonFingerprint(o.lesson) } : {}),
       ...(o.done.length ? { done: o.done } : {}),
+      ...(o.task ? { task: o.task } : {}),
     });
   };
   useEffect(() => {
@@ -213,7 +224,7 @@ export function PhoneApp() {
   }, [keep]);
 
   const open = useCallback(
-    async (l: Loaded, title: string, { ex, lesson, asks = [], picks = {}, free = false, elf, saveAs, guest = false, restored = false, work }: OpenOptions = {}) => {
+    async (l: Loaded, title: string, { ex, lesson, asks = [], picks = {}, free = false, elf, saveAs, guest = false, restored = false, work, task }: OpenOptions = {}) => {
       const mine = ++gen.current;
       keep();
       // The last program goes out now: it must not run on this circuit while its own is on the way.
@@ -244,6 +255,7 @@ export function PhoneApp() {
         known: { mark: mark(work) },
         behind: false,
         done: work?.done ?? [],
+        task,
       });
       lastState.current = null;
       if (elf) {
@@ -314,14 +326,14 @@ export function PhoneApp() {
       }
       const l = given ?? { ...parse(work!.project), firmware: work!.firmware, name: work!.name };
       const elf = l.project.code?.built ? (given?.elf ?? work?.elf) : undefined;
-      void open(l, l.name || t("(이름 없음)"), { saveAs, elf, work });
+      void open(l, l.name || t("(이름 없음)"), { saveAs, elf, work, task: given ? given.task : work?.task });
     },
     [open, keep],
   );
   /** A new circuit of the user's own, opened under its own address. */
   const addMine = async (l: Loaded & Start) => {
     const id = newId();
-    const work = toWork(l.project, { picks: {}, name: l.name, at: Date.now(), elf: l.elf, firmware: l.firmware });
+    const work = toWork(l.project, { picks: {}, name: l.name, at: Date.now(), elf: l.elf, firmware: l.firmware, task: l.task });
     await saveWork(MY + id, work, {});
     setListSeq((n) => n + 1);
     showList("mine");
@@ -457,7 +469,7 @@ export function PhoneApp() {
     leave();
     await addState(o.saveAs, now, true);
     // (The name is the circuit's, not the state's.)
-    await saveWork(o.saveAs, { ...s.work, name: now.name, at: now.at, done: now.done }, o.known);
+    await saveWork(o.saveAs, { ...s.work, name: now.name, at: now.at, done: now.done, task: now.task }, o.known);
     await reopen(o);
   };
   /** What is kept of it, afresh. */
@@ -498,7 +510,10 @@ export function PhoneApp() {
     const read = () => {
       if (!findFragment(location.hash)) return;
       decodeShare(location.hash, PART_BY_KIND).then(
-        (received) => setIncoming({ received }),
+        async (received) => {
+          const id = received.task?.id;
+          setIncoming({ received, started: id && (await listMine()).find((c) => c.task === id)?.id });
+        },
         (e: Error) => setIncoming({ error: e.message }),
       );
     };
@@ -588,6 +603,7 @@ export function PhoneApp() {
                 seq={listSeq}
                 lessons={myLessons ?? []}
                 onFile={(f) => void openFile(f)}
+                onResults={() => setResults(true)}
                 onPick={(id) => {
                   cameFromList.current = true;
                   location.hash = `my=${id}`;
@@ -650,12 +666,14 @@ export function PhoneApp() {
             setOpened((o) => (o?.id === opened.id ? { ...o, known: { mark: mark(other) }, behind: false, edited: true } : o));
           }}
           onDone={(id) => setOpened((o) => (o?.id === opened.id && !o.done.includes(id) ? { ...o, done: [...o.done, id], edited: true } : o))}
+          onTry={() => setOpened((o) => (o?.id === opened.id && o.task ? { ...o, task: { ...o.task, attempts: o.task.attempts + 1 }, edited: true } : o))}
           onRename={(title) => setOpened((o) => (o?.id === opened.id ? { ...o, title, edited: true } : o))}
           onCopy={(l) => void addMine(l)}
           onDelete={() => {
             const id = opened.saveAs!;
             latest.current = { ...latest.current, opened: null };
             void dropStates(id);
+            void idbDelete(draftKey(id));
             void dropWork(id).then(() => setListSeq((n) => n + 1));
             setOpened(null);
             back();
@@ -688,16 +706,45 @@ export function PhoneApp() {
           }}
         />
       )}
+      {results && !opened && !incoming && (
+        <PhoneResults
+          onClose={() => setResults(false)}
+          onOpen={(link, student) =>
+            void unguard()
+              .then(() => decodeShare(link, PART_BY_KIND))
+              .then((r) => open(r.loaded, `${student} · ${r.loaded.name ?? t("프로젝트")}`), (e: Error) => setError(e.message))
+          }
+        />
+      )}
       <UpdateBanner running={runner.running} />
       {incoming && (
         <ReceiveDialog
           incoming={incoming}
           current={{ name: "", parts: 0, wires: 0, dirty: false }}
           lessonTitle={(incoming.received?.lesson && lessonById(incoming.received.lesson)?.title) || null}
-          onOpen={() => {
-            const r = incoming.received;
-            void clearHash();
+          task={{ started: !!incoming.started }}
+          onAddResult={async () => {
+            const { result } = incoming.received!;
+            const link = findFragment(location.hash) ?? undefined;
+            await addResults([{ link, result: result as Kept["result"] }]);
+            await clearHash();
+            showList("mine");
+            close();
             setIncoming(null);
+            setResults(true);
+          }}
+          onOpen={async () => {
+            const r = incoming.received;
+            await clearHash();
+            setIncoming(null);
+            if (r?.task) {
+              cameFromList.current = true;
+              if (incoming.started) {
+                showList("mine");
+                location.hash = `my=${incoming.started}`;
+              } else await addMine({ ...r.loaded, name: r.task.title, task: { task: r.task, startedAt: new Date().toISOString(), attempts: 0 } });
+              return;
+            }
             const lesson = r?.lesson && lessonById(r.lesson);
             if (r && lesson) void openLesson(lesson, r.loaded);
             else if (r) void open(r.loaded, r.loaded.name ?? t("프로젝트"));
@@ -771,6 +818,8 @@ interface BenchProps {
   onKeepThis: () => Promise<void>;
   /** A goal is reached. */
   onDone: (id: string) => void;
+  /** A goal of a task is tried. */
+  onTry: () => void;
   onRename: (title: string) => void;
   /** Keep the circuit as it is now as the user's own. */
   onCopy: (l: Loaded & Start) => void;
@@ -779,10 +828,10 @@ interface BenchProps {
 }
 
 /** An open circuit: the whole of it on top, what to operate below (beside it when held sideways). */
-function Bench({ runner, opened, project, examples, error, setProject, setPicks, onFree, onAgain, onOwn, onBack, onState, onReload, onKeepThis, onDone, onRename, onCopy, onDelete, onElf }: BenchProps) {
+function Bench({ runner, opened, project, examples, error, setProject, setPicks, onFree, onAgain, onOwn, onBack, onState, onReload, onKeepThis, onDone, onTry, onRename, onCopy, onDelete, onElf }: BenchProps) {
   const { tryIt, lesson, asks, picks } = opened;
   const own = !!opened.saveAs?.startsWith(MY);
-  const [tab, setTab] = useState<Tab>(lesson ? "lesson" : own && project.parts.length <= 2 && !project.wires.length && !project.code && opened.unbuilt ? "edit" : opened.unbuilt && opened.code ? "code" : "operate");
+  const [tab, setTab] = useState<Tab>(lesson ? "lesson" : opened.task ? "goals" : own && project.parts.length <= 2 && !project.wires.length && !project.code && opened.unbuilt ? "edit" : opened.unbuilt && opened.code ? "code" : "operate");
   /** Loaded when first looked at, then kept: a build and the cursor survive another tab. */
   const [seen, setSeen] = useState<ReadonlySet<Tab>>(() => new Set([tab]));
   const [typing, setTyping] = useState(false);
@@ -790,11 +839,13 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
   const [said, setSaid] = useState(false);
   const [menu, setMenu] = useState(false);
   const [past, setPast] = useState(false);
+  /** "과제로 내기" is open. */
+  const [asking, setAsking] = useState(false);
   /** The circuit is shown as its schematic (but wired on the breadboard). */
   const [drawn, setDrawn] = useState(false);
   const schematicOn = drawn && !["wires", "wave", "inside"].includes(tab);
   /** The share dialog; with `result`: "선생님께 보내기". */
-  const [sharing, setSharing] = useState<{ result?: ResultsFile; lesson: { id: string; title: string } | null } | null>(null);
+  const [sharing, setSharing] = useState<{ result?: ResultsFile; lesson: { id: string; title: string } | null; task?: Task; project?: Project } | null>(null);
   const [folded, setFolded] = useState(false);
   const [dark, setDark] = useState(false);
   const [sound, setSound] = useState(false);
@@ -832,7 +883,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
   // A wire moved in the wiring tab: the code may still name the old pin.
   const mainText = tab === "edit" && project.code?.files.length === 1 ? project.code.files[0].text : "";
   const moved = /"kit\.h"/.test(mainText);
-  const wantsNets = !!lesson || schematicOn || seen.has("code") || seen.has("goals") || moved;
+  const wantsNets = !!lesson || schematicOn || seen.has("code") || seen.has("goals") || asking || moved;
   const netlist = useMemo(
     () => ({ nets: wantsNets ? projectNets({ parts: project.parts, wires: project.wires }).map((pins) => ({ pins })) : [] }),
     [wantsNets, project.parts, project.wires],
@@ -846,7 +897,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
   }, [schematicOn, project, netlist]);
   const terminal = useCallback((r: PinRef) => schematic?.symbols.find((s) => s.part === r.part)?.pins.find((p) => p.ids.includes(r.pin))?.ids ?? [r.pin], [schematic]);
   const wiring = useWiring(project, editProject, schematicOn ? terminal : undefined);
-  const wiredPins = useMemo(() => (seen.has("code") || seen.has("goals") || moved ? wiredPinsOf(project.parts, netlist.nets) : undefined), [seen, moved, project.parts, netlist]);
+  const wiredPins = useMemo(() => (seen.has("code") || seen.has("goals") || asking || moved ? wiredPinsOf(project.parts, netlist.nets) : undefined), [seen, asking, moved, project.parts, netlist]);
   const devices = useDevices(wiredPins);
   const apart = useMemo(() => (mainText && devices.length ? pinCheck(mainText, devices).find((i) => i.fix) : undefined), [mainText, devices]);
   const onSetProp = (kind: string, prop: string, value: number | string) =>
@@ -892,7 +943,9 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
   const panel = tapped ?? panels[0];
   const f = runner.frame;
   const loaded = runner.firmware !== null;
-  const alerts = [error, f?.stopped && `${t("펌웨어가 멈췄습니다.")} ${f.stopped}`, ...opened.notes, ...(f?.circuitWarnings ?? [])].filter(Boolean) as string[];
+  /** What went wrong with a file asked for in the menu. */
+  const [failed, setFailed] = useState<string | null>(null);
+  const alerts = [error, failed, f?.stopped && `${t("펌웨어가 멈췄습니다.")} ${f.stopped}`, ...opened.notes, ...(f?.circuitWarnings ?? [])].filter(Boolean) as string[];
   // The keyboard has come up: keep what is typed in sight.
   useEffect(() => {
     const show = () => {
@@ -911,17 +964,33 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
     () => (firmware ? { name: firmware, example: firmwareExample ?? undefined, bytes: firmwareBytes ?? undefined } : undefined),
     [firmware, firmwareExample, firmwareBytes],
   );
+  const saving = (make: () => Promise<{ name: string; data: Blob } | null>) => {
+    setFailed(null);
+    void make().then((f) => f && handOver(f.name, f.data)).catch((e: Error) => setFailed(t("파일을 만들지 못했습니다: {error}", { error: e.message })));
+  };
+  const savePicture = () =>
+    saving(async () => {
+      const png = await pictureOf(bench.current!);
+      return png && { name: `${slug(opened.title)}.png`, data: png };
+    });
+  const saveIde = () =>
+    saving(async () => {
+      const { ideZip } = await import("../code/ideDownload");
+      const zip = await ideZip(project.code!, opened.title);
+      return { name: zip.name, data: new Blob([zip.data], { type: "application/zip" }) };
+    });
+  const bench = useRef<HTMLDivElement>(null);
   const saveFile = () => saveProjectFile(project, opened.title, runner, true);
   /** For the lesson panel, which knows the bundled ones itself. */
   const myLesson = useMemo(() => (lesson && !bundled(lesson.id) ? [lesson] : undefined), [lesson]);
   const tabs: [Tab, string][] = [
-    ...(lesson ? [["lesson", t("실습")] as [Tab, string]] : []),
+    ...(lesson ? [["lesson", t("실습")] as [Tab, string]] : opened.task ? [["goals", t("과제")] as [Tab, string]] : []),
     ...(asks.length ? [["wires", left ? t("선 꽂기 {n}", { n: left }) : t("선 꽂기")] as [Tab, string]] : opened.lesson ? [["edit", t("배선")] as [Tab, string]] : []),
     ["operate", t("조작")],
     ["console", t("콘솔")],
     ...phones.map((id): [Tab, string] => [`bt:${id}`, phones.length > 1 ? t("블루투스 {id}", { id }) : t("블루투스")]),
     ...(opened.code ? [["code", t("코드")] as [Tab, string]] : []),
-    ...(own ? [["goals", t("도전")] as [Tab, string]] : []),
+    ...(own && !opened.task ? [["goals", t("도전")] as [Tab, string]] : []),
     ...(lesson ? [] : [["edit", t("배선")] as [Tab, string]]),
     ["wave", t("파형")],
     ["debug", t("디버그")],
@@ -935,10 +1004,21 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
     setTab("operate");
     return true;
   };
+  const goals = {
+    runner,
+    project,
+    devices,
+    done: opened.done,
+    onDone,
+    onTry,
+    onProps: (id: string, props: Record<string, string | number>) => setProject((p) => ({ ...p, parts: p.parts.map((q) => (q.id === id ? { ...q, props: { ...q.props, ...props } } : q)) })),
+    onCode: () => show("code"),
+    onWiring: () => show("edit"),
+  };
   const marked = held ?? (tab === "operate" && !folded ? (panel?.id ?? null) : null);
 
   return (
-    <div className={`bench${typing && tab === "code" && !folded ? " typing" : ""}${folded ? " folded" : tab === "operate" && !panels.length ? " short" : tab === "wave" || tab === "debug" || tab === "inside" ? " tall" : tab === "edit" ? " editing" : ""}`} data-testid="bench">
+    <div className={`bench${typing && tab === "code" && !folded ? " typing" : ""}${folded ? " folded" : tab === "operate" && !panels.length ? " short" : tab === "wave" || tab === "debug" || tab === "inside" ? " tall" : tab === "edit" ? " editing" : ""}`} data-testid="bench" ref={bench}>
       <header>
         <button className="icon" onClick={onBack} aria-label={t("예제 목록으로")}>‹</button>
         <b className="bench-title">{opened.title}</b>
@@ -1127,16 +1207,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
         )}
         {seen.has("goals") && (
           <div className="bench-code" hidden={folded || tab !== "goals"}>
-            <Challenges
-              runner={runner}
-              project={project}
-              devices={devices}
-              done={opened.done}
-              onDone={onDone}
-              onProps={(id, props) => setProject((p) => ({ ...p, parts: p.parts.map((q) => (q.id === id ? { ...q, props: { ...q.props, ...props } } : q)) }))}
-              onCode={() => show("code")}
-              onWiring={() => show("edit")}
-            />
+            {opened.task ? <TaskPanel {...goals} work={opened.task} onSend={(result) => setSharing({ result, lesson: null })} /> : <Challenges {...goals} />}
           </div>
         )}
         {seen.has("code") && (
@@ -1215,7 +1286,10 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
           title={opened.title}
           own={own ? { onRename, onDelete } : undefined}
           onShare={() => setSharing({ lesson: lesson && bundled(lesson.id) ? { id: lesson.id, title: lesson.title } : null })}
+          onTask={own && !opened.task ? () => setAsking(true) : undefined}
           onSave={saveFile}
+          onPicture={savePicture}
+          onIde={project.code ? saveIde : undefined}
           onHistory={opened.saveAs && opened.code ? () => setPast(true) : undefined}
           onCopy={own ? undefined : () => {
             const built = project.code?.built && firmware === CODE_ELF && firmwareBytes;
@@ -1242,16 +1316,29 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
           onClose={() => setPast(false)}
         />
       )}
+      {asking && (
+        <TaskMaker
+          id={opened.saveAs!}
+          title={opened.title}
+          project={project}
+          devices={devices}
+          done={opened.done}
+          onSend={(task, given) => setSharing({ lesson: null, task, project: given })}
+          onClose={() => setAsking(false)}
+        />
+      )}
       {sharing && <Back to={() => setSharing(null)} />}
       {sharing && (
         <ShareDialog
-          project={project}
-          name={opened.title}
-          firmware={shareFirmware}
+          project={sharing.project ?? project}
+          name={sharing.task?.title ?? opened.title}
+          // (A task is for building; its results have the code.)
+          firmware={sharing.task || opened.task ? undefined : shareFirmware}
+          task={sharing.task}
           lesson={sharing.lesson ?? undefined}
           result={sharing.result}
           mode={sharing.result ? "teacher" : "share"}
-          onSaveFile={saveFile}
+          onSaveFile={sharing.task || (opened.task && sharing.result) ? undefined : saveFile}
           onClose={() => setSharing(null)}
         />
       )}

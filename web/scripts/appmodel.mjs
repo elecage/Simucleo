@@ -13,7 +13,9 @@ const entry = `
 export { PART_BY_KIND, busCatalog, boardSignals } from "./src/parts/index.ts";
 export { toCircuit } from "./src/editor/model.ts";
 export { projectNets } from "./src/editor/nets.ts";
-export { askLabels, BOARD_PINS, failingChecks, lessonAsks } from "./src/phone/lessons.ts";
+export { checksFromWiring } from "./src/lessons/fromWiring.ts";
+export { evaluateWiring } from "./src/lessons/wiring.ts";
+export { askLabels, BOARD_PINS, context, failingChecks, lessonAsks } from "./src/phone/lessons.ts";
 export { addWired, RECIPES } from "./src/phone/autowire.ts";
 export { canStart, devicesOf, insertSnippet, insertUnder, snippetGroups, starterCode } from "./src/phone/snippets.ts";
 export { challengesFor } from "./src/phone/challenges.ts";

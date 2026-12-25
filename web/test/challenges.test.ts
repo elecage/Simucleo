@@ -35,7 +35,7 @@ test("goals fit the parts; none for parts there are not", () => {
   assert.deepEqual(ids(), []);
   assert.deepEqual(ids("led-5mm"), ["b1"]);
   assert.deepEqual(ids("tact-switch", "led-5mm"), ["calm", "b1", "invert", "blink", "hold", "toggle"]);
-  assert.deepEqual(ids("servo", "potentiometer"), ["calm", "reverse"]);
+  assert.deepEqual(ids("servo", "potentiometer"), ["calm", "reverse", "gate"]);
   assert.ok(ids("hc-sr04", "buzzer-passive", "tact-switch").includes("mute"));
   // Whatever two parts: every goal says all it has to.
   for (const [a, b] of PAIRS)
@@ -199,6 +199,43 @@ describe("built with the shipped compiler", { skip, timeout: 240_000 }, () => {
         clock: [["tm1637_number(touched);", "tm1637_number(millis() / 1000);"]],
       },
     ],
+    // Two or three parts together.
+    [
+      ["ldr", "tact-switch", "led-5mm"],
+      { both: [[ON, "bool on = dark > DARK && pressed;"]] },
+    ],
+    [["tact-switch", "touch-ttp223", "led-5mm"], { both: [[ON, "bool on = pressed && touched;"]] }],
+    [["potentiometer", "led-5mm"], { latch: [[ON, "static bool state;\n    if (knob > 3000) state = 1;\n    if (knob < 1000) state = 0;\n    bool on = state;"]] }],
+    [["temp-sensor", "fan-5v"], { latch: [[ON, "static bool state;\n    if (temp > 32) state = 1;\n    if (temp < 24) state = 0;\n    bool on = state;"]] }],
+    [
+      ["hc-sr04", "servo"],
+      { gate: [[ON, "static uint32_t last;\n    if (cm > 0 && cm < NEAR_CM) last = millis();\n    bool on = last && millis() - last < 2000;"]] },
+    ],
+    [["potentiometer", "servo"], { gate: [["level * 180", "gate ? 120 : 0"], [ON, "static uint32_t last;\n    if (knob > KNOB_ON) last = millis();\n    bool gate = last && millis() - last < 2000;\n    bool on = gate;"]] }],
+    [
+      ["hc-sr04", "led-5mm", "buzzer-passive"],
+      { escalate: [[ON, "bool on = cm > 0 && cm < NEAR_CM;\n    static uint32_t since;\n    if (!on) since = millis();"], ["on ? 1000 : 0", "on && millis() - since > 2000 ? 1000 : 0"]] },
+    ],
+    [["led-5mm", "led-5mm", "led-5mm"], { traffic: [[ON, "int step = millis() / 1000 % 3;\n    bool on = step == 0;"], ["pin_write(D8, on);", "pin_write(D8, step == 1);"], ["pin_write(D2, on);", "pin_write(D2, step == 2);"]] }],
+    [["tact-switch", "tm1637"], { count: [[ON, "static int count;\n    if (button_pressed(&button)) count++;\n    bool on = pressed;"], ["tm1637_number(pressed);", "tm1637_number(count);"]] }],
+    [["touch-ttp223", "lcd-i2c"], { count: [[ON, "static int count;\n    static bool before;\n    if (touched && !before) count++;\n    before = touched;\n    bool on = touched;"], ['lcd_print(1, "on %d", on);', 'lcd_print(1, "%d", count);']] }],
+    [
+      ["potentiometer", "oled-ssd1306"],
+      {
+        alarm: [["oled_show();", "if (on) oled_rect(0, 0, 128, 64, true);\n      oled_show();"]],
+        bar: [["oled_show();", "oled_bar(0, 48, 128, 16, adc_read(A0) / 4095.0f);\n      oled_show();"]],
+      },
+    ],
+    [
+      ["dht", "led-5mm", "oled-ssd1306"],
+      {
+        b1: [[ON, "bool on = humidity > HUMID || !pin_read(BUTTON);"]],
+        invert: [[ON, "bool on = !(humidity > HUMID);"]],
+        blink: [[ON, "bool on = humidity > HUMID && (millis() / 250 % 2);"]],
+        alarm: [["oled_show();", "if (on) oled_rect(0, 0, 128, 64, true);\n      oled_show();"]],
+      },
+    ],
+    [["joystick", "led-5mm"], { invert: [[ON, "bool on = !(joy_x > 3000);"]], hold: [[ON, "static uint32_t last;\n    if (joy_x > 3000) last = millis();\n    bool on = last && millis() - last < 2000;"]] }],
     ...["ldr", "temp-sensor", "soil-moisture", "ir-obstacle"].map((k): (typeof CASES)[number] => [[k, "led-5mm"], { blink: [[ON, "bool cond = (" + "COND" + ");\n    bool on = cond && (millis() / 250 % 2);"]] }]),
   ];
   const elfOf = async (text: string) => {
@@ -218,6 +255,7 @@ describe("built with the shipped compiler", { skip, timeout: 240_000 }, () => {
         assert.notEqual(attempt(elf, p, c, 20), null, `${id}: not yet`);
         const cond = /bool on = (.*);/.exec(start)![1];
         const done = await elfOf(change(start, edits).replace("COND", cond));
+        if (id === "both") for (const one of kinds.map((_, i) => i).slice(0, 2)) assert.notEqual(attempt(await elfOf(change(start, [[ON, `bool on = ${cond.split(" || ")[one]};`]])), p, c, 20), null, "one alone is not enough");
         for (const step of [16, 60]) assert.equal(attempt(done, p, c, step), null, `${id}, ${step} ms a frame`);
       }
       // What is asked and has no answer above still is not done from the start.

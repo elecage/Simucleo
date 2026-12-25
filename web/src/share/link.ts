@@ -22,6 +22,7 @@ import { parseResults, type LoadedResult } from "../lessons/teacher.ts";
 import type { ResultsFile } from "../lessons/progress.ts";
 import { ElfError, readElf, stripElf, type Strip } from "./elf.ts";
 import { forShare } from "../code/project.ts";
+import { readTask, type Task } from "./task.ts";
 import { t } from "../i18n/index.ts";
 
 export const SHARE_FORMAT = "simucleo-share";
@@ -52,6 +53,8 @@ export interface ShareDoc {
   lesson?: string;
   /** A sealed lesson results file ("선생님께 보내기"). */
   result?: ResultsFile;
+  /** What is asked of the one who opens it ("과제"). */
+  task?: Task;
 }
 
 export interface ShareInput {
@@ -62,6 +65,7 @@ export interface ShareInput {
   strip?: Strip;
   lesson?: string;
   result?: ResultsFile;
+  task?: Task;
 }
 
 export interface Encoded {
@@ -83,6 +87,7 @@ export interface Received {
   lesson?: string;
   /** The lesson result, read and verified like a dropped results file. */
   result?: LoadedResult;
+  task?: Task;
   /** Characters of the fragment. */
   chars: number;
 }
@@ -175,6 +180,7 @@ export async function encodeShare(input: ShareInput, opts: { compress?: boolean 
     ...(elf && original ? { elf: { size: elf.length, originalSize: original.length, strip: input.strip ?? "none" } } : {}),
     ...(input.lesson ? { lesson: input.lesson } : {}),
     ...(input.result ? { result: input.result } : {}),
+    ...(input.task ? { task: input.task } : {}),
   };
   const json = new TextEncoder().encode(JSON.stringify(doc));
   const body = new Uint8Array(4 + json.length + (elf?.length ?? 0));
@@ -296,7 +302,9 @@ export async function decodeShare(text: string, catalog: Record<string, CatalogE
     const source = t("링크: {name}", { name: typeof student === "string" && student.trim() ? student.trim().slice(0, 60) : t("(이름 없음)") });
     [result] = await parseResults(source, JSON.stringify(doc.result));
   }
-  return { loaded, elf, lesson, result, chars: frag.length };
+  const task = readTask(doc.task, new Set(Object.keys(catalog)));
+  if (doc.task !== undefined && !task) loaded.notes.push(t("링크에 든 과제를 읽지 못해 회로만 엽니다."));
+  return { loaded, elf, lesson, result, ...(task ? { task } : {}), chars: frag.length };
 }
 
 /** "12.3 KB". */

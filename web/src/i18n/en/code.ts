@@ -186,5 +186,5 @@ export const CODE: Record<string, string> = {
   "지원하지 않는 압축 방식({method})입니다: {name}": "Unsupported compression method ({method}): {name}",
   "zip 안의 파일 크기가 맞지 않습니다(손상): {name}": "A file in the zip has the wrong size (damaged): {name}",
   "zip 안의 파일이 손상되었습니다(CRC 불일치): {name}": "A file in the zip is damaged (CRC mismatch): {name}",
-  "지금 불러온 예제({name})는 FreeRTOS나 따로 만든 링커 설정이 필요해 여기서 빌드할 수 없습니다. 소스는 디버그 탭에서 볼 수 있습니다.": "The example that is loaded ({name}) needs FreeRTOS or a linker script of its own, so it cannot be built here. Its source is in the debug tab.",
+  "지금 불러온 예제({name})는 따로 만든 링커 설정이나 라이브러리가 필요해 여기서 빌드할 수 없습니다. 소스는 디버그 탭에서 볼 수 있습니다.": "The example that is loaded ({name}) needs a linker script or a library of its own, so it cannot be built here. Its source is in the debug tab.",
 };

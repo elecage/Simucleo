@@ -40,6 +40,7 @@ import type { ResultsFile } from "./lessons/progress";
 import { ShareDialog, type ShareFirmware } from "./share/ShareDialog";
 import { useSourceUpload } from "./upload/useSourceUpload";
 import { fromDataTransfer } from "./upload/folder";
+import { switchView } from "./phone/view";
 import { ReceiveDialog } from "./share/ReceiveDialog";
 import { Splitter } from "./layout/Splitter";
 import { parseSizes, sizeVars, SIZES_KEY, type PanelKey, type PanelSizes } from "./layout/panelSizes";
@@ -986,6 +987,7 @@ export function App() {
           onOpen={() => void openIncoming()}
           onCancel={cancelIncoming}
           onSaveCurrent={() => saveProjectFile(project, projectName, runner, true)}
+          task={incoming.received?.task && { onPhone: () => switchView("phone", true) }}
           onAddResult={() => {
             const r = incoming.received?.result;
             if (r) setTeacherFiles((f) => [...f, r]);

@@ -7,6 +7,7 @@ import { STUDENT_KEY, type ResultsFile } from "../lessons/progress";
 import { evaluateWiring, wiringLabel } from "../lessons/wiring";
 import { changedSince, taskResults, type TaskWork } from "../share/task";
 import { Challenges } from "./Challenges";
+import { challengesFor } from "./challenges";
 import { context, onBoard } from "./lessons";
 
 type Props = Omit<ComponentProps<typeof Challenges>, "only" | "changed" | "head" | "foot"> & {
@@ -29,7 +30,7 @@ export function TaskPanel({ work, onSend, ...rest }: Props) {
   useEffect(() => void idbGet<string>(STUDENT_KEY).then((s) => typeof s === "string" && setStudent((x) => x || s)), []);
   const passed = wiring.filter((c) => c.pass).length + task.goals.filter((g) => rest.done.includes(g.id)).length;
   const total = wiring.length + task.goals.length;
-  const changed = useMemo(() => changedSince(work, rest.done, rest.project), [work, rest.done, rest.project]);
+  const changed = useMemo(() => changedSince(work, rest.done, rest.project, challengesFor(rest.devices).map((c) => c.id)), [work, rest.done, rest.project, rest.devices]);
   const next = wiring.find((c) => !c.pass);
   return (
     <Challenges

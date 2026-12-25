@@ -93,14 +93,16 @@ test("a goal reached with other code than now is said to be so", () => {
   const then = { ...lamp, code: code("a") };
   const work = { task: TASK, startedAt: "", attempts: 1, reached: { [TASK.goals[0].id]: stateOf(then) } };
   const done = [TASK.goals[0].id];
-  assert.deepEqual(changedSince(work, done, then), []);
+  assert.deepEqual(changedSince(work, done, then, done), []);
   // A knob that is turned or a part that is moved is no change.
-  assert.deepEqual(changedSince(work, done, { ...then, parts: then.parts.map((p) => ({ ...p, x: p.x + 1, props: { ...p.props, position: 1 } })) }), []);
-  assert.deepEqual(changedSince(work, done, { ...then, code: code("b") }), done);
-  assert.deepEqual(changedSince(work, done, { ...then, wires: then.wires.slice(1) }), done);
+  assert.deepEqual(changedSince(work, done, { ...then, parts: then.parts.map((p) => ({ ...p, x: p.x + 1, props: { ...p.props, position: 1 } })) }, done), []);
+  assert.deepEqual(changedSince(work, done, { ...then, code: code("b") }, done), done);
+  assert.deepEqual(changedSince(work, done, { ...then, wires: then.wires.slice(1) }, done), done);
   // A resistor of another value is; and trying again in vain is told whatever the cause.
-  assert.deepEqual(changedSince(work, done, { ...then, parts: then.parts.map((p) => (p.kind === "resistor" ? { ...p, props: { ohms: "1000000" } } : p)) }), done);
-  assert.deepEqual(changedSince({ ...work, reached: { [done[0]]: "" } }, done, then), done);
+  assert.deepEqual(changedSince(work, done, { ...then, parts: then.parts.map((p) => (p.kind === "resistor" ? { ...p, props: { ohms: "1000000" } } : p)) }, done), done);
+  assert.deepEqual(changedSince({ ...work, reached: { [done[0]]: "" } }, done, then, done), done);
+  // A part that has come off its wires.
+  assert.deepEqual(changedSince(work, done, then, []), done);
   const goal = taskResults(work, [], done, done, "a", "").lessons[0].checks[0];
   assert.ok(goal.pass && goal.changed);
   const table = mergeResults([{ source: "x", kind: "json", integrity: "verified", file: taskResults(work, [], TASK.goals.map((g) => g.id), done, "a", "") }]);

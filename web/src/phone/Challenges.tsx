@@ -173,7 +173,8 @@ export function Challenges({ runner, project, devices, done, onDone, onProps, on
       {waiting.map((g) => (
         <section key={g.id} className="goal on" data-goal={g.id} data-done={done.includes(g.id)}>
           <div className="goal-body waiting">
-            <b>{g.title}</b>
+            <b>{done.includes(g.id) && "✔ "}{g.title}</b>
+            {changed?.includes(g.id) && <p className="goal-say no">{t("고친 뒤 다시 확인하세요")}</p>}
             <p>{g.goal}</p>
             <p className="goal-say">{t("이 목표에 쓰는 부품을 먼저 이으세요. 다 이으면 확인할 수 있습니다.")} <button onClick={onWiring}>{t("배선하러 가기")}</button></p>
           </div>

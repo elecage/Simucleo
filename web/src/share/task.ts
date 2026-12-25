@@ -37,10 +37,11 @@ export interface TaskWork {
 export const stateOf = (p: Pick<Project, "parts" | "wires" | "code">): string =>
   fnv1a(JSON.stringify([p.parts.map(({ id, kind, props }) => [id, kind, Object.entries(props).filter(([, v]) => typeof v === "string").sort(([a], [b]) => (a < b ? -1 : 1))]), p.wires.map(({ a, b }) => [a.part, a.pin, b.part, b.pin]), p.code?.files.map(({ path, text }) => [path, text]) ?? []]));
 
-/** Goals reached with another circuit or code than now. */
-export function changedSince(work: TaskWork, done: string[], project: Pick<Project, "parts" | "wires" | "code">): string[] {
+/** Goals reached with another circuit or code than now. `offered`: those the circuit as it is wired can be tried for. */
+export function changedSince(work: TaskWork, done: string[], project: Pick<Project, "parts" | "wires" | "code">, offered: string[]): string[] {
   const now = stateOf(project);
-  return done.filter((id) => work.reached?.[id] !== undefined && work.reached[id] !== now);
+  // (A part put elsewhere may have come off its wires: then its goal is not offered.)
+  return done.filter((id) => !offered.includes(id) || (work.reached?.[id] !== undefined && work.reached[id] !== now));
 }
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;

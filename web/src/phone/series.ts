@@ -3,14 +3,15 @@
 import { t } from "../i18n/index.ts";
 
 /** What stands behind a number and says what it is of. ("W-" and "V+" are names of wires.) */
-const UNIT = /^\s*(%|°C|°F|°|degrees|deg\/s|deg|℃|C|F|lux|lx|km\/h|m\/s2|m\/s²|m\/s|cm\/s|cm|mm|km|m|mV|V|uA|µA|mA|A|mW|W|kHz|MHz|Hz|ms|us|µs|s|kg|g|ppm|kPa|hPa|Pa|dB|rpm|RPM|N)(?![A-Za-z\d_/+-])/u;
+const UNIT = /^\s*(%RH|%|°C|°F|°|degrees|deg\/s|deg|℃|C|F|lux|lx|km\/h|m\/s2|m\/s²|m\/s|cm\/s|cm|mm|km|m|mV|V|uA|µA|mAh|mA|A|mWh|Wh|mW|W|kHz|MHz|Hz|ms|us|µs|s|kg|g|ppm|kPa|hPa|Pa|dB|rpm|RPM|bpm|N)(?![A-Za-z\d_/+-])/u;
 /** Said in Korean it stands right behind: "25.3도", "3번". */
 const COUNTED = /^\s?(도|퍼센트|럭스|센티미터|밀리미터|미터|밀리초|초|분|번|회|개|명|점|단계|그램|볼트|데시벨)(?![가-힣])/u; // i18n-ok: words looked for in what a program prints
 /** Dates and times of day are no measurements. */
 const CLOCK = /\d+([-/:.])\d+\1\d+|\d+:\d+/g;
 const NUMBER = /(?<![\p{L}\d_.])(?:(?<![^\s=:,;|(])[-+])?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][-+]?\d+)?(?![\d_]|\.\d)/gu;
-/** Which one it is, not how much: "#2", a sensor's address, a card's number. */
-const ID = /#\d+(?![\d.])|(?<![\p{L}\d_.])(?:[0-9A-Fa-f]{2}-[0-9A-Fa-f]{8,}|(?=[0-9]*[A-Fa-f])(?=[A-Fa-f]*[0-9])[0-9A-Fa-f]{8,})(?![\p{L}\d_])/gu;
+/** Which one it is, not how much: a sensor's address, a card's number, with its "#2". ("#2" alone may count the lines.) */
+const COUNT = /#\d+(?![\d.])/g;
+const ID = /(?:#\d+\s+)?(?<![\p{L}\d_.])(?:[0-9A-Fa-f]{2}-[0-9A-Fa-f]{8,}|(?=[0-9]*[A-Fa-f])(?=[A-Fa-f]*[0-9])[0-9A-Fa-f]{8,})(?![\p{L}\d_])/gu;
 /** A word of a name; "D7 (PA8)" are two. */
 const WORD = /^(?:[\p{L}_][\p{L}\d_.]*|\([\p{L}\d_ ]+\))$/u;
 
@@ -21,7 +22,8 @@ export interface Reading {
 
 /** The words right before a number, at most two: what is before a colon or a sign says something else. */
 function nameIn(before: string): string {
-  const part = before.split(/[,;|]|->|\s{3,}/).at(-1)!.replace(/^[\s\-=:>)\]]+|[\s\-=:>([]+$/g, "");
+  // (Spaces right before it only fill it up: "%4d".)
+  const part = before.trimEnd().split(/[,;|]|->|\s{3,}/).at(-1)!.replace(/^[\s\-=:>)\]]+|[\s\-=:>([]+$/g, "");
   const words = part.split(/:\s/).at(-1)!.split(/\s+/).map((w) => (/^[([]/.test(w) && !/[)\]]$/.test(w) ? w.slice(1) : w));
   const out: string[] = [];
   while (words.length && out.length < 2 && WORD.test(words.at(-1)!)) out.unshift(words.pop()!);
@@ -31,7 +33,7 @@ function nameIn(before: string): string {
 /** The numbers of a line, each with the words before it and its unit: "room 320 lx" is "room (lx)". */
 export function readLine(line: string): Reading[] {
   const ids: string[] = [];
-  const text = line.replace(CLOCK, ";").replace(ID, (id) => `_${ids.push(id.length > 6 ? `…${id.slice(-4)}` : id) - 1}_`);
+  const text = line.replace(CLOCK, ";").replace(ID, (id) => `_${ids.push(`${/^#\d+ /.exec(id)?.[0] ?? ""}…${id.slice(-4)}`) - 1}_`).replace(COUNT, ";");
   const out: Reading[] = [];
   const times = new Map<string, number>();
   let from = 0;

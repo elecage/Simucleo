@@ -1,7 +1,7 @@
 // Phase 9 of the phone screen: its microphone, camera and vibration, and the
 // console's numbers over time.
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { reword } from "../src/lessons/words.ts";
 import type { Lesson } from "../src/lessons/types.ts";
@@ -88,6 +88,7 @@ test("as they are printed in Korean, and what is no name", () => {
   assert.deepEqual(read("온도는 25.3도입니다"), { 온도는: 25.3 });
   assert.deepEqual(read("온도는 25도이고 습도는 40%입니다"), { 온도는: 25, "습도는 (%)": 40 });
   assert.deepEqual(read("#2 28-000018DB98E2 80.00 C"), { "#2 …98E2 (°C)": 80 });
+  for (const n of [1, 2, 30]) assert.deepEqual(read(`#${n} 25.00 C 50 %`), { "°C": 25, "%": 50 }, "a line's own number is no name");
   assert.deepEqual(read("card 04A1B2C3D4 seen"), {});
   assert.deepEqual(read("steps 12345678"), { steps: 12345678 });
   for (const pair of ["U+ V-", "V+ W-", "W+ U-"]) assert.equal(read(`halls ABC 101  ${pair}  rpm 300`).rpm, 300);
@@ -95,6 +96,37 @@ test("as they are printed in Korean, and what is no name", () => {
   for (const way of ["CW ", "CCW"]) assert.deepEqual(read(`rev 1 ${way}: position 800 microsteps = 45.0 deg`), { rev: 1, position: 800, "microsteps (deg)": 45 });
   assert.deepEqual(read("lamp (target 40 %)"), { "lamp target (%)": 40 });
   assert.deepEqual(read("speed 30 km/h, a 9.8 m/s2, i 1e-3, x .5"), { "speed (km/h)": 30, "a (m/s2)": 9.8, i: 0.001, x: 0.5 });
+});
+
+test("what the examples print has the same names whatever the numbers are", () => {
+  const firmware = new URL("../../firmware/", import.meta.url);
+  const moved: string[] = [];
+  let lines = 0;
+  for (const dir of readdirSync(firmware)) {
+    const file = new URL(`${dir}/main.c`, firmware);
+    if (!existsSync(file)) continue;
+    for (const call of readFileSync(file, "utf8").matchAll(/printf\(\s*((?:"(?:[^"\\]|\\.)*"\s*)+)/g)) {
+      const format = [...call[1].matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]).join("").replace(/\\[rn]/g, "");
+      // (A version is part of the name: "app v3".)
+      if (!/%[-+ 0-9.]*l*[dufi]/.test(format) || /v%l?u/.test(format)) continue;
+      lines++;
+      const names = [3, 47, 512, 4095].map((n) => {
+        let i = 0;
+        const line = format.replace(/%([-+ 0#]*)(\d*)(?:\.(\d+))?[lh]*([a-zA-Z%])/g, (_, flags: string, width: string, places: string | undefined, kind: string) => {
+          i++;
+          if (kind === "%") return "%";
+          if (kind === "s" || kind === "c") return "a";
+          if (/[xX]/.test(kind)) return (n * 7 + i).toString(16).toUpperCase().padStart(+width, "0");
+          const v = kind === "f" ? (n + i + 0.5).toFixed(+(places ?? 6)) : String(n + i);
+          return v.padStart(+width, flags.includes("0") ? "0" : " ");
+        });
+        return readLine(line).map((r) => r.name).join(" | ");
+      });
+      if (new Set(names).size > 1) moved.push(`${dir}: ${format} → ${[...new Set(names)].join(" // ")}`);
+    }
+  }
+  assert.ok(lines > 150);
+  assert.deepEqual(moved, []);
 });
 
 test("a table with a head; a word that comes once makes way", () => {

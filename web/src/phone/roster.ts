@@ -13,20 +13,25 @@ export interface Roster {
 }
 const MAX = { rosters: 50, students: 200, name: 60 };
 
+/** The first line of a table: what its columns are. */
+const HEAD = /^(\s*(번호|이름|성명|학번|학년|반|no\.?|number|name|class|grade))+\s*$/iu; // i18n-ok: words looked for
+
 /** Names from a pasted list: one a line, or a table's cells (a number of its own goes with its name). */
 export function namesIn(text: string): string[] {
   const lines = text.includes("\n") ? text.split(/\r?\n/) : text.split(/[,;，、\t]/);
-  const names = lines.map((l) => l.replace(/[\t,;，、]+/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX.name)).filter((l) => /\p{L}/u.test(l));
+  const names = lines.map((l) => l.replace(/[\t,;，、]+/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX.name)).filter((l) => /\p{L}/u.test(l) && !HEAD.test(l));
   return [...new Set(names)].slice(0, MAX.students);
 }
 
 /** The words of a name, without the class and the numbers; and the numbers. */
 function read(name: string) {
   const s = name.normalize("NFC").toLowerCase().replace(/\(\d+\)$/, "");
-  const numbers = (s.match(/\d+/g) ?? []).map(Number);
+  // The school class is not the student's number.
+  const of = (what: string) => Number(s.match(new RegExp(`(\\d+)\\s*${what}`))?.[1]) || undefined;
+  const numbers = (s.replace(/\d+\s*(학년|반)/g, " ").match(/\d+/g) ?? []).map(Number);
   // ("하나반", a class with a name, stays: only what a number stands before goes.)
   const words = s.replace(/\d+\s*(학년|반|번|호|grade|class|no\.?)?/g, " ").split(/[^\p{L}]+/u).filter(Boolean);
-  return { words: words.join(" "), glued: words.join(""), numbers };
+  return { words: words.join(" "), glued: words.join(""), numbers, grade: of("학년"), room: of("반") }; // i18n-ok: words looked for
 }
 
 /** Whose of the class a result is: undefined if it cannot be told. */
@@ -36,6 +41,9 @@ export function whose(name: string, r: Roster): string | undefined {
   if (r.students.includes(name)) return name;
   const a = read(name);
   if (!a.glued) return undefined;
+  // Written with another class than this one: somebody else of that name.
+  const here = read(r.name);
+  if ((a.room && here.room && a.room !== here.room) || (a.grade && here.grade && a.grade !== here.grade)) return undefined;
   const all = r.students.map((s) => ({ s, ...read(s) }));
   const found = all.filter((b) => b.glued === a.glued);
   if (found.length === 1) {
@@ -54,16 +62,20 @@ export interface Sorted {
   of: Map<string, string[]>;
   /** Results that are nobody's. */
   others: string[];
+  /** Results of students of another class kept here. */
+  elsewhere: string[];
 }
-export function sortOut(names: string[], r: Roster): Sorted {
+export function sortOut(names: string[], r: Roster, all: Roster[] = []): Sorted {
   const of = new Map<string, string[]>(r.students.map((s) => [s, []]));
   const others: string[] = [];
+  const elsewhere: string[] = [];
   for (const n of names) {
     const s = whose(n, r);
     if (s) of.get(s)!.push(n);
+    else if (all.some((x) => x.id !== r.id && whose(n, x))) elsewhere.push(n);
     else if (r.as?.[n] !== "") others.push(n);
   }
-  return { of, others };
+  return { of, others, elsewhere };
 }
 
 /** Rosters from the storage or a backup. */

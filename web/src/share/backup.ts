@@ -226,6 +226,7 @@ export function counts(e: Entries) {
     lessons: ((e.get(LESSONS) as Lesson[] | undefined) ?? []).length,
     courses: ((e.get(COURSES) as unknown[] | undefined) ?? []).length,
     results: ((e.get(RESULTS) as Kept[] | undefined) ?? []).length,
+    rosters: ((e.get(ROSTERS) as unknown[] | undefined) ?? []).length,
   };
 }
 
@@ -236,6 +237,9 @@ const union = <T>(here: T[], more: T[], id: (x: T) => string) => {
   return [...here, ...more.filter((x) => !have.has(id(x)) && have.add(id(x)))];
 };
 const last = (p: LessonProgress) => [p.startedAt, p.gradedAt ?? "", p.completedAt ?? "", ...Object.values(p.checks).map((c) => c.at)].sort().at(-1)!;
+
+/** A lesson that was completed counts over one only begun again, however late that was. */
+const later = (p: LessonProgress, old: LessonProgress) => (!p.completedAt === !old.completedAt ? last(p) > last(old) : !!p.completedAt);
 
 /**
  * What to write to put a backup back. Of a work that differs here and there
@@ -253,7 +257,7 @@ export function merge(here: Entries, from: Entries): { put: Entries; states: [st
       const newer = (b.at ?? 0) > (a.at ?? 0);
       const [keep, other] = newer ? [b, a] : [a, b];
       if (newer) put.set(key, keep);
-      states.push([key.slice("phone:".length), { at: other.at ?? 0, work: other, left: true }]);
+      states.push([key.slice("phone:".length), { at: other.at ?? 0, work: other, left: newer ? "before" : "backup" }]);
     } else if (key === LESSONS && old) {
       const all = [...(old as Lesson[])];
       for (const l of v as Lesson[]) {
@@ -267,7 +271,7 @@ export function merge(here: Entries, from: Entries): { put: Entries; states: [st
       if (all.length > (old as Lesson[]).length) put.set(key, all);
     } else if (key === PROGRESS && old) {
       const all = { ...(old as Progress) };
-      for (const [id, p] of Object.entries(v as Progress)) if (!all[id] || last(p) > last(all[id])) all[id] = p;
+      for (const [id, p] of Object.entries(v as Progress)) if (!all[id] || later(p, all[id])) all[id] = p;
       if (!same(all, old)) put.set(key, all);
     } else if (key === RESULTS && old) {
       const all = union(old as Kept[], v as Kept[], (k) => canonicalJson(k.result.file));

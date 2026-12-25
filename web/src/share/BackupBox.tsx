@@ -12,6 +12,8 @@ const when = (at: number | string) => new Date(at).toLocaleString(lang() === "ko
 interface Props {
   /** A backup file opened elsewhere. */
   file?: File;
+  /** On the PC screen: to the phone's, which has most of what is in a backup. */
+  onPhone?: () => void;
   /** Something came back: the lists are to be read again. */
   onBack: () => void;
   onClose: () => void;
@@ -26,11 +28,12 @@ function What({ e }: { e: Entries }) {
       <li>{t("내 레슨 {n}개", { n: n.lessons })}</li>
       <li>{t("수업 묶음 {n}개", { n: n.courses })}</li>
       <li>{t("모은 결과 {n}개", { n: n.results })}</li>
+      {n.rosters > 0 && <li>{t("우리 반 명단 {n}개", { n: n.rosters })}</li>}
     </ul>
   );
 }
 
-export function BackupBox({ file, onBack, onClose }: Props) {
+export function BackupBox({ file, onPhone, onBack, onClose }: Props) {
   const [here, setHere] = useState<Entries | null>(null);
   const [last, setLast] = useState<number>();
   const [size, setSize] = useState(0);
@@ -84,6 +87,11 @@ export function BackupBox({ file, onBack, onClose }: Props) {
         </header>
         <div className="share-main">
           {said && <p role="status" className="backup-said">✔ {said}</p>}
+          {said && onPhone && (
+            <p className="hint">
+              {t("레슨은 이 화면의 ‘내 레슨’에, 회로·수업 묶음·모은 결과는 폰 화면의 ‘내 것’에 있습니다.")} <button onClick={onPhone}>{t("폰 화면에서 열기")}</button>
+            </p>
+          )}
           {wrong && <p role="alert" className="error">{wrong}</p>}
           {found ? (
             <>
@@ -99,6 +107,7 @@ export function BackupBox({ file, onBack, onClose }: Props) {
           ) : (
             <>
               <p className="hint">{t("직접 만든 회로와 레슨은 이 브라우저에만 저장됩니다. 브라우저 데이터를 지우거나 폰을 바꾸기 전에 파일로 저장하세요. 다른 폰이나 PC에서 그 파일을 열면 되살릴 수 있습니다.")}</p>
+              {onPhone && <p className="hint warn">{t("PC 화면에서 지금 만드는 회로는 백업에 들어가지 않습니다. 화면 위의 ‘저장’으로 따로 저장하세요.")}</p>}
               {here && <What e={here} />}
               <p className="hint">{last ? t("마지막 백업: {when}", { when: when(last) }) : t("아직 백업한 적이 없습니다.")}{size > 0 && ` (${fmtBytes(size)})`}</p>
               <div className="share-row">

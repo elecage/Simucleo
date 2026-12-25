@@ -11,7 +11,7 @@ import { loadCourses, loadStarted, type KeptCourse } from "./courses";
 interface Props {
   id: string;
   lessonById: (id: string) => Lesson | undefined;
-  onPick: (x: CourseItem, started?: string) => void;
+  onPick: (x: CourseItem) => void;
   onEdit: (k: KeptCourse) => void;
   onDelete: () => void;
   onClose: () => void;
@@ -43,7 +43,8 @@ export function CoursePage({ id, lessonById, onPick, onEdit, onDelete, onClose }
     const l = lessonById("made" in x ? x.made.id : x.lesson);
     return !l ? t("이 브라우저에 없는 레슨입니다.") : l.pcOnly ? t("PC 화면에서") : null;
   };
-  const go = (x: CourseItem) => onPick(x, "task" in x ? started.find((s) => s.task === x.task.id)?.circuit : undefined);
+  /** (A lesson of one's own may go by another name since.) */
+  const titleOf = (x: CourseItem) => ("made" in x && lessonById(x.made.id)?.title) || itemTitle(x, (l) => lessonById(l)?.title);
   return (
     <div className="overlay new-project course-page" role="dialog" aria-label={t("수업 묶음")}>
       <div className="overlay-box">
@@ -60,10 +61,10 @@ export function CoursePage({ id, lessonById, onPick, onEdit, onDelete, onClose }
               const no = missing(x);
               return (
                 <li key={i}>
-                  <button className="gallery-card" disabled={!!no} data-state={states[i]} data-item={i} onClick={() => go(x)}>
+                  <button className="gallery-card" disabled={!!no} data-state={states[i]} data-item={i} onClick={() => onPick(x)}>
                     <span className="goal-mark" data-done={states[i] === "done"}>{states[i] === "done" ? "✔" : i + 1}</span>
                     <span>
-                      <b>{itemTitle(x, (l) => lessonById(l)?.title)}</b>
+                      <b>{titleOf(x)}</b>
                       <span className="dim">{["task" in x ? t("과제") : t("레슨"), no ?? (states[i] === "started" && t("하던 중"))].filter(Boolean).join(" · ")}</span>
                     </span>
                   </button>
@@ -80,7 +81,7 @@ export function CoursePage({ id, lessonById, onPick, onEdit, onDelete, onClose }
         </div>
         {next >= 0 && !missing(items[next]) && (
           <footer>
-            <button className="primary" onClick={() => go(items[next])}>{states.some((s) => s !== "new") ? t("이어서: {title}", { title: itemTitle(items[next], (l) => lessonById(l)?.title) }) : t("시작하기")}</button>
+            <button className="primary" onClick={() => onPick(items[next])}>{states.some((s) => s !== "new") ? t("이어서: {title}", { title: titleOf(items[next]) }) : t("시작하기")}</button>
           </footer>
         )}
       </div>

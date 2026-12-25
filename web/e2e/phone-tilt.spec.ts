@@ -34,6 +34,13 @@ test("the digital level follows the phone, from the way it is held; dragging goe
   await expect(board(page)).toHaveAttribute("data-roll", "0");
   await expect(board(page)).toHaveAttribute("data-pitch", "0");
 
+  // On while the display is looked at.
+  await page.getByRole("button", { name: /^OLED 128/ }).tap();
+  await page.waitForTimeout(80);
+  await hold(page, 40, 20);
+  await expect(button(page, "■ 폰 기울이기 멈추기")).toBeVisible();
+  await page.getByRole("button", { name: /^가속도·자이로/ }).tap();
+  await expect(board(page)).toHaveAttribute("data-pitch", "10");
   // Stopped: it stays as it was.
   await page.waitForTimeout(80);
   await hold(page, 45, 20);

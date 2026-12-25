@@ -26,6 +26,14 @@ const all = async (): Promise<Entries> =>
     ["lesson-circuit:lesson-a", "a1"],
   ]);
 
+test("a lesson completed stays so, though begun again later elsewhere", () => {
+  const p = (x: object) => new Map<string, unknown>([["lessons:progress", { "led-on": { id: "led-on", title: "", attempts: 1, checks: {}, ...x } }]]);
+  const done = p({ startedAt: "2026-12-01T00:00:00.000Z", completedAt: "2026-12-01T01:00:00.000Z" });
+  const begun = p({ startedAt: "2026-12-10T00:00:00.000Z" });
+  assert.equal(merge(done, begun).put.size, 0);
+  assert.deepEqual(merge(begun, done).put.get("lessons:progress"), done.get("lessons:progress"));
+});
+
 test("what goes out comes back the same, and nothing else goes out", async () => {
   const from = await all();
   const text = writeBackup(new Map([...from, ["autosave", "x"], ["phone-states:my:a1", []]]), "2026-01-05T00:00:00.000Z");
@@ -33,7 +41,7 @@ test("what goes out comes back the same, and nothing else goes out", async () =>
   const back = await readBackup(text, CATALOG);
   assert.equal(back.bad, 0);
   assert.deepEqual(Object.fromEntries(back.entries), Object.fromEntries(from));
-  assert.deepEqual(counts(back.entries), { circuits: 1, others: 1, lessons: 1, courses: 0, results: 1 });
+  assert.deepEqual(counts(back.entries), { circuits: 1, others: 1, lessons: 1, courses: 0, results: 1, rosters: 0 });
   assert.equal(merge(from, back.entries).put.size, 0, "twice is once");
   assert.equal(merge(from, back.entries).states.length, 0);
   assert.equal(merge(new Map(), back.entries).put.size, from.size, "on another phone: all of it");

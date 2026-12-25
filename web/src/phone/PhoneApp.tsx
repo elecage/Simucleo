@@ -44,7 +44,7 @@ import { courseFile, givenFor, isCourse, readCourse, settleCourse, type Course, 
 import { CourseMaker } from "./CourseMaker";
 import { CoursePage } from "./CoursePage";
 import { dropCourse, keepCourse, loadCourses, refreshed } from "./courses";
-import { addSent } from "./sentTasks";
+import { addSent, loadSent } from "./sentTasks";
 import { ReceiveDialog } from "../share/ReceiveDialog";
 import { ReceiveCourse, ReceiveLesson, ReceiveReply } from "../share/ReceiveNote";
 import { got } from "../share/replies";
@@ -72,7 +72,7 @@ import { pinCheck } from "./pinCheck";
 import { PhoneResults } from "./PhoneResults";
 import { addResults, type Kept } from "./results";
 import { draftGoals, draftKey, TaskMaker } from "./TaskMaker";
-import { TiltBox } from "./TiltBox";
+import { TiltBox, useTilt } from "./TiltBox";
 import { TaskPanel } from "./TaskPanel";
 import { switchView } from "./view";
 import { useWiring, WiringPanel } from "./WiringPanel";
@@ -177,7 +177,7 @@ export function PhoneApp() {
   const examples = useExamples();
   const [opened, setOpened] = useState<Opened | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [incoming, setIncoming] = useState<{ received?: Received; error?: string; started?: string; revised?: boolean; /** The address of the work a reply is about. */ about?: string; worked?: boolean; course?: "new" | "same" | "changed" | "older" } | null>(null);
+  const [incoming, setIncoming] = useState<{ received?: Received; error?: string; started?: string; revised?: boolean; /** The address of the work a reply is about. */ about?: string; worked?: boolean; course?: "new" | "same" | "changed" | "older"; /** Chosen in a course: its page is behind. */ inCourse?: boolean } | null>(null);
   /** "결과 모아 보기" is open (behind a circuit opened from it). */
   const [results, setResults] = useState(false);
   /** "백업·옮기기", with the file that was opened. */
@@ -363,16 +363,26 @@ export function PhoneApp() {
     void openMine(id, l, work);
   };
   /** The task of a link: from the start, or on with the circuit it was started in. */
-  const startTask = async (r: Received, started?: string) => {
-    const task = r.task!;
-    await clearHash();
+  const startTask = async (r: Received, started?: string, inCourse?: boolean) => {
+    if (!inCourse) await clearHash();
     setIncoming(null);
-    if (!started) return addMine({ ...r.loaded, name: task.title, task: { task, startedAt: new Date().toISOString(), attempts: 0, given: stateOf(r.loaded.project) } });
+    if (!started) return addTask(r);
+    if (!inCourse) showList("mine");
+    // (Said once: what is given now is not asked about again.)
+    await goOn(r.task!, started, stateOf(r.loaded.project));
+  };
+  const addTask = (r: Received) => addMine({ ...r.loaded, name: r.task!.title, task: { task: r.task!, startedAt: new Date().toISOString(), attempts: 0, given: stateOf(r.loaded.project) } });
+  const goOn = async (task: Task, started: string, given?: string) => {
     // (The teacher may have put it in other words since.)
     const work = await loadWork(MY + started);
-    if (work?.task) await saveWork(MY + started, { ...work, task: { ...work.task, task } }, { mark: mark(work) });
-    showList("mine");
+    if (work?.task) await saveWork(MY + started, { ...work, task: { ...work.task, task, ...(given ? { given } : {}) } }, { mark: mark(work) });
     void visit(`my=${started}`);
+  };
+  /** The circuit the task was started in. (More than once: the one that was given this.) */
+  const begunAs = async (r: Received) => {
+    const mine = (await listMine()).filter((c) => c.task?.id === r.task!.id);
+    const same = mine.find((c) => c.task!.given === stateOf(r.loaded.project));
+    return { started: (same ?? mine[0])?.id, revised: mine.length > 0 && !same };
   };
   const [myLessons, setMyLessons] = useState<LessonEntry[] | null>(null);
   const loadMyLessons = async () => {
@@ -436,12 +446,14 @@ export function PhoneApp() {
   // ---- lessons and tasks in an order
   const [courseId, setCourseId] = useState<string | null>(null);
   const [courseMaker, setCourseMaker] = useState<Course | null>(null);
-  const openItem = async (x: CourseItem, started?: string) => {
-    if ("task" in x && !started) {
-      const loaded = parse(JSON.stringify(x.project));
-      return addMine({ ...loaded, name: x.task.title, task: { task: x.task, startedAt: new Date().toISOString(), attempts: 0, given: stateOf(loaded.project) } });
-    }
-    void visit("task" in x ? `my=${started}` : `lesson=${"made" in x ? x.made.id : x.lesson}`);
+  const openItem = async (x: CourseItem) => {
+    if (!("task" in x)) return void visit(`lesson=${"made" in x ? x.made.id : x.lesson}`);
+    const received: Received = { loaded: parse(JSON.stringify(x.project)), task: x.task, chars: 0 };
+    const begun = await begunAs(received);
+    // Another circuit or code is given by now: the student says which, as with a link.
+    if (begun.revised) setIncoming({ received, ...begun, inCourse: true });
+    else if (begun.started) await goOn(x.task, begun.started);
+    else await addTask(received);
   };
   const takeCourse = async (c: Course, is: string) => {
     if (is === "new" || is === "changed") {
@@ -479,7 +491,7 @@ export function PhoneApp() {
       try {
         raw = JSON.parse(text);
       } catch {
-        throw new Error(t("프로젝트 파일(.simucleo.json)이나 레슨 파일(.json)이 아닙니다."));
+        throw new Error(t("프로젝트, 레슨, 수업 묶음, 백업 파일이 아니거나 파일이 잘렸습니다."));
       }
       if (isBackup(raw)) return setBackup({ file });
       if (isCourse(raw)) {
@@ -645,11 +657,7 @@ export function PhoneApp() {
             return setIncoming({ received, about: circuit ? `my=${circuit.id}` : lesson ? `lesson=${reply.to}` : undefined });
           }
           if (made) return setIncoming({ received, worked: !!(await loadWork(`lesson:${placeLesson(await loadMyLessons(), made, bundled).lesson.id}`)) });
-          const id = received.task?.id;
-          const mine = id ? (await listMine()).filter((c) => c.task?.id === id) : [];
-          // (Started more than once: the one that was given this.)
-          const same = mine.find((c) => c.task!.given === stateOf(received.loaded.project));
-          setIncoming({ received, started: (same ?? mine[0])?.id, revised: mine.length > 0 && !same });
+          setIncoming({ received, ...(received.task ? await begunAs(received) : {}) });
         },
         (e: Error) => setIncoming({ error: e.message }),
       );
@@ -783,8 +791,8 @@ export function PhoneApp() {
           key={`${courseId}-${listSeq}`}
           id={courseId}
           lessonById={lessonById}
-          onPick={(x, started) => void openItem(x, started)}
-          onEdit={({ course }) => setCourseMaker(refreshed(course, (mineNow.current ?? []).map((e) => e.lesson)))}
+          onPick={(x) => void openItem(x)}
+          onEdit={({ course }) => void loadSent().then((sent) => setCourseMaker(refreshed(course, (mineNow.current ?? []).map((e) => e.lesson), sent)))}
           onDelete={() => void dropCourse(courseId).then(() => {
             setListSeq((n) => n + 1);
             back();
@@ -996,7 +1004,7 @@ export function PhoneApp() {
           incoming={incoming}
           current={{ name: "", parts: 0, wires: 0, dirty: false }}
           lessonTitle={(incoming.received?.lesson && lessonById(incoming.received.lesson)?.title) || null}
-          task={{ started: !!incoming.started, onFresh: incoming.revised ? () => void startTask(incoming.received!) : undefined }}
+          task={{ started: !!incoming.started, onFresh: incoming.revised ? () => void startTask(incoming.received!, undefined, incoming.inCourse) : undefined }}
           onAddResult={async () => {
             const { result } = incoming.received!;
             const link = findFragment(location.hash) ?? undefined;
@@ -1009,7 +1017,7 @@ export function PhoneApp() {
           }}
           onOpen={async () => {
             const r = incoming.received;
-            if (r?.task) return void startTask(r, incoming.started);
+            if (r?.task) return void startTask(r, incoming.started, incoming.inCourse);
             await clearHash();
             setIncoming(null);
             const lesson = r?.lesson && lessonById(r.lesson);
@@ -1017,7 +1025,7 @@ export function PhoneApp() {
             else if (r) void open(r.loaded, r.loaded.name ?? t("프로젝트"));
           }}
           onCancel={() => {
-            void clearHash();
+            if (!incoming.inCourse) void clearHash();
             setIncoming(null);
           }}
           onSaveCurrent={noop}
@@ -1149,6 +1157,8 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
   /** Several values of a part at once, as the phone's own sensors give them. */
   const moveByPhone = (id: string, props: Record<string, number>) =>
     setProject((p) => ({ ...p, parts: p.parts.map((q) => (q.id === id ? { ...q, props: { ...q.props, ...props } } : q)) }));
+
+  const tilt = useTilt(moveByPhone);
 
   const setPartProp = (id: string, key: string, value: string) =>
     setProject((p) => ({ ...p, parts: p.parts.map((q) => (q.id === id ? { ...q, props: { ...q.props, [key]: value } } : q)) }), true);
@@ -1319,7 +1329,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
         <button className="primary run" onClick={() => (running ? pause() : run())} disabled={!loaded}>
           {running ? t("⏸ 일시정지") : t("▶ 실행")}
         </button>
-        {tryIt.length > 0 && <Tips tips={tryIt} onInside={() => show("inside")} />}
+        {tryIt.length > 0 && <Tips tips={project.parts.some((p) => p.kind === "mpu6050") ? [{ text: t("📱 버튼을 켜고 폰을 기울여 보세요."), pc: false, inside: false }, ...tryIt] : tryIt} onInside={() => show("inside")} />}
       </header>
 
       <div className="bench-circuit">
@@ -1364,6 +1374,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
               ? `${(f.timeMs / 1000).toFixed(1)} s${running && ratio !== null ? ` · ${formatRatio(ratio)}` : ""}`
               : ""}
         </span>
+        {tilt.on && !(tab === "operate" && !folded && panel?.id === tilt.on) && <button className="tilt-stop" onClick={tilt.stop}>{t("■ 폰 기울이기 멈추기")}</button>}
         <div className="bench-tools">
           {!["wires", "wave", "inside"].includes(tab) && (
             <button className="view-switch" onClick={() => setDrawn(!drawn)}>{drawn ? t("브레드보드") : t("회로도")}</button>
@@ -1564,7 +1575,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
                       </div>
                     )}
                     <Hints key={`hint-${panel.id}`} hints={touchHints(PART_BY_KIND[panel.kind])} />
-                    {panel.kind === "mpu6050" && <TiltBox key={`tilt-${panel.id}`} onMove={(v) => moveByPhone(panel.id, v)} />}
+                    {panel.kind === "mpu6050" && <TiltBox part={panel.id} tilt={tilt} />}
                     <Ranges key={`range-${panel.id}`} part={panel} onPropChange={onPropChange} />
                     <Settings key={`set-${panel.id}`} part={panel} onChange={setPartProp} />
                     <Enlarged key={panel.id} part={panel} project={project} visuals={visuals} dark={dark} onPropChange={onPropChange} onAction={onAction} />

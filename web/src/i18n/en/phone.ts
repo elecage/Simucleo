@@ -1,6 +1,7 @@
 // The phone screen (src/phone).
 export const PHONE: Record<string, string> = {
   // ---------------------------------------------------------------- tilting the phone
+  "📱 버튼을 켜고 폰을 기울여 보세요.": "Switch on the 📱 button and tilt your phone.",
   "📱 폰을 기울여 움직이기": "📱 Move it by tilting the phone",
   "■ 폰 기울이기 멈추기": "■ Stop following the phone",
   "지금 자세를 수평으로": "Level is how I hold it now",
@@ -152,7 +153,6 @@ export const PHONE: Record<string, string> = {
   "내 회로": "My circuits",
   "레슨 '{title}'을(를) 이 폰에서 지울까요?": "Delete the lesson '{title}' from this phone?",
   "이 폰에 없는 회로입니다.": "That circuit is not on this phone.",
-  "프로젝트 파일(.simucleo.json)이나 레슨 파일(.json)이 아닙니다.": "This is neither a project file (.simucleo.json) nor a lesson file (.json).",
   "'{file}'을(를) 열지 못했습니다: {error}": "Could not open '{file}': {error}",
   "내 것": "Mine",
   "이 실습은 직접 만든 펌웨어로 합니다. 위쪽 ⋯ 메뉴의 ‘펌웨어(ELF) 넣기’에서 ELF 파일을 고르세요.": "This lesson runs firmware you built yourself. Choose the ELF file under “Load firmware (ELF)” in the ⋯ menu at the top.",

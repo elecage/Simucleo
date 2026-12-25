@@ -36,7 +36,7 @@ export function ClassBox({ merged, lesson }: { merged: Merged; lesson?: LessonCo
     await refresh();
   };
   const names = useMemo(() => (lesson ? merged.students.filter((s) => merged.entries[entryKey(s, lesson.id)]) : []), [merged, lesson]);
-  const now = useMemo(() => r && sortOut(names, r), [names, r]);
+  const now = useMemo(() => r && sortOut(names, r, all ?? []), [names, r, all]);
   const whole = useMemo(() => r && sortOut(merged.students, r), [merged.students, r]);
   if (!all) return null;
   if (form)
@@ -120,6 +120,7 @@ export function ClassBox({ merged, lesson }: { merged: Merged; lesson?: LessonCo
           </p>
         ) : <p data-testid="missing">{t("✔ {name} 학생이 모두 냈습니다.", { name: r.name })}</p>
       )}
+      {now.elsewhere.length > 0 && <p className="touch-hint">{t("다른 반 학생 {n}명의 결과는 여기에 넣지 않았습니다.", { n: now.elsewhere.length })}</p>}
       {now.others.length > 0 && (
         <details open>
           <summary>{t("명단에서 못 찾은 이름 {n}개", { n: now.others.length })}</summary>

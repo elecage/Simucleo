@@ -91,6 +91,26 @@ test("a course: a task and a lesson in order, done by a student; who has not han
   await button(student, "이어서 하기").tap();
   await expect(toc).toBeVisible();
 
+  // ---- the task in other words, sent again; the course takes it along
+  await mine(page);
+  await page.locator("[data-mine]").first().tap();
+  await button(page, "회로 메뉴").tap();
+  await button(page, "📝 과제로 내기 (선생님)").tap();
+  await dialog(page, "과제로 내기").getByLabel("학생에게 할 말").fill("빨간 선부터 이으세요");
+  await button(page, "링크·QR 만들기").tap();
+  await link(page);
+  await page.waitForTimeout(500);
+  await mine(page);
+  await page.locator("[data-course]").tap();
+  await button(page, "고치기·보내기").tap();
+  await button(page, "링크·파일로 보내기").tap();
+  const again = await link(page);
+  await student.goto("/");
+  await student.goto(again);
+  await button(student, "고친 묶음 열기").tap();
+  await toc.locator("[data-item='0']").tap();
+  await expect(student.locator(".task-note")).toContainText("빨간 선부터 이으세요");
+
   // ---- the class
   await page.goto("/");
   await page.goto(handed);
@@ -131,6 +151,13 @@ test("a course: a task and a lesson in order, done by a student; who has not han
   const pc = await (await browser.newContext({ viewport: { width: 1400, height: 820 }, locale: "ko-KR", baseURL: test.info().project.use.baseURL })).newPage();
   await pc.goto(url);
   await expect(button(pc, "폰 화면에서 열기")).toBeVisible();
+  await pc.goto("/");
+  await pc.getByRole("button", { name: "📝 실습" }).click();
+  await button(pc, "🧳 백업·옮기기").click();
+  await expect(dialog(pc, "백업·옮기기")).toContainText("지금 만드는 회로는 백업에 들어가지 않습니다");
+  await pc.getByTestId("backup-input").setInputFiles({ name: "b.json", mimeType: "application/json", buffer: readFileSync(file) });
+  await button(pc, "되살리기").click();
+  await expect(dialog(pc, "백업·옮기기")).toContainText("폰 화면의 ‘내 것’에 있습니다");
 });
 
 test("a built-in lesson copied, and what it says beside its steps", async ({ page }) => {

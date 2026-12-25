@@ -8,7 +8,7 @@ const roster = (...students: string[]): m.Roster => ({ id: "a", name: "2반", st
 test("names out of a pasted list", () => {
   assert.deepEqual(m.namesIn("김하나\n 이두리 \n\n김하나\n"), ["김하나", "이두리"]);
   assert.deepEqual(m.namesIn("김하나, 이두리,박세모"), ["김하나", "이두리", "박세모"]);
-  assert.deepEqual(m.namesIn("번호\t이름\n1\t김하나\n2\t이두리"), ["번호 이름", "1 김하나", "2 이두리"]);
+  assert.deepEqual(m.namesIn("번호\t이름\n1\t김하나\n2\t이두리"), ["1 김하나", "2 이두리"]);
   assert.deepEqual(m.namesIn("12\n34"), []);
 });
 
@@ -27,6 +27,17 @@ test("the class and those who are not in it", () => {
   const s = m.sortOut(["김하나", "3번 김하나", "손님", "선생님"], { ...roster("김하나", "이두리"), as: { 선생님: "" } });
   assert.deepEqual([...s.of], [["김하나", ["김하나", "3번 김하나"]], ["이두리", []]]);
   assert.deepEqual(s.others, ["손님"]);
+});
+
+test("several classes: another class's student of the same name", () => {
+  const [two, three] = [{ id: "b2", name: "2학년 2반", students: ["김하나", "최영"] }, { id: "b3", name: "2학년 3반", students: ["김하나", "이두리"] }];
+  assert.equal(m.whose("2반 1번 김하나", three), undefined);
+  assert.equal(m.whose("2반 1번 김하나", two), "김하나");
+  assert.equal(m.whose("1학년 3반 김하나", three), undefined);
+  assert.equal(m.whose("김하나", three), "김하나");
+  assert.equal(m.whose("2반 김하나", { id: "c", name: "2반", students: ["1 김하나"] }), "1 김하나", "the class is no number of a student");
+  const s = m.sortOut(["2반 김하나", "최영", "손님", "이두리"], three, [two, three]);
+  assert.deepEqual([s.others, s.elsewhere], [["손님"], ["2반 김하나", "최영"]]);
 });
 
 test("a broken list from a backup", () => {

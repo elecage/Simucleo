@@ -371,8 +371,7 @@ export function PhoneApp() {
     const work = await loadWork(MY + started);
     if (work?.task) await saveWork(MY + started, { ...work, task: { ...work.task, task } }, { mark: mark(work) });
     showList("mine");
-    cameFromList.current = true;
-    location.hash = `my=${started}`;
+    void visit(`my=${started}`);
   };
   const [myLessons, setMyLessons] = useState<LessonEntry[] | null>(null);
   const loadMyLessons = async () => {
@@ -603,6 +602,12 @@ export function PhoneApp() {
 
   // ------------------------------------------------ the address is the page
   const cameFromList = useRef(false);
+  /** To another page of the phone's; "back" comes to where one was. (A stale entry for "back" would undo it.) */
+  const visit = async (hash: string) => {
+    await unguard();
+    cameFromList.current = true;
+    location.hash = hash;
+  };
   const close = useCallback(() => {
     keep();
     ++gen.current;
@@ -722,8 +727,7 @@ export function PhoneApp() {
               <LessonList
                 seq={opened}
                 onPick={(l) => {
-                  cameFromList.current = true;
-                  location.hash = `lesson=${l.id}`;
+                  void visit(`lesson=${l.id}`);
                 }}
               />
             </div>
@@ -739,12 +743,10 @@ export function PhoneApp() {
                 onResults={() => setResults(true)}
                 onBackup={() => setBackup({})}
                 onPick={(id) => {
-                  cameFromList.current = true;
-                  location.hash = `my=${id}`;
+                  void visit(`my=${id}`);
                 }}
                 onLesson={(l) => {
-                  cameFromList.current = true;
-                  location.hash = `lesson=${l.id}`;
+                  void visit(`lesson=${l.id}`);
                 }}
                 onMakeLesson={(id) => void makeLesson(id)}
                 onEditLesson={(l) => void editLesson(l)}
@@ -768,8 +770,7 @@ export function PhoneApp() {
           onPick={(file) => {
             const ex = examples.find((e) => e.file === file);
             if (!ex) return;
-            cameFromList.current = true;
-            location.hash = `ex=${ex.name}`;
+            void visit(`ex=${ex.name}`);
           }}
           onClose={noop}
           page={brand}
@@ -938,8 +939,7 @@ export function PhoneApp() {
             await clearHash();
             setIncoming(null);
             showList("mine");
-            cameFromList.current = true;
-            location.hash = incoming.about!;
+            void visit(incoming.about!);
           } : undefined}
           onCancel={() => {
             void clearHash();
@@ -961,8 +961,7 @@ export function PhoneApp() {
               setIncoming(null);
               showList("mine");
               if (lesson.pcOnly) return close();
-              cameFromList.current = true;
-              location.hash = `lesson=${lesson.id}`;
+              void visit(`lesson=${lesson.id}`);
             }}
             onCancel={() => {
               void clearHash();

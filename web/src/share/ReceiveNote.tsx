@@ -18,7 +18,7 @@ function Box({ title, children }: { title: string; children: React.ReactNode }) 
 interface LessonProps {
   lesson: Lesson;
   /** To what is in "내 레슨" already. */
-  is: "new" | "same" | "changed";
+  is: "new" | "same" | "changed" | "older";
   /** What is checked has changed: what was done of it does not count any more. */
   afresh: boolean;
   onOpen(): void;
@@ -33,12 +33,13 @@ export function ReceiveLesson({ lesson, is, afresh, onOpen, onCancel }: LessonPr
       {lesson.pcOnly && <p className="hint warn">{t("이 레슨은 PC 화면에서 합니다.")}</p>}
       <p className="hint">
         {is === "same" ? t("이미 받은 레슨입니다. 하던 것을 이어서 엽니다.")
+        : is === "older" ? t("예전에 보낸 링크입니다. ‘내 레슨’에 있는 것이 더 새것이라 바꾸지 않습니다.")
         : is === "new" ? t("‘내 레슨’에 담깁니다. 다른 회로와 실습은 그대로입니다.")
-        : afresh ? t("이미 받은 레슨의 고친 판입니다. 확인할 것이 바뀌어 처음부터 다시 합니다.")
+        : afresh ? t("이미 받은 레슨의 고친 판입니다. 확인할 것이 바뀌어 채점은 다시 합니다. 만들던 회로와 코드는 그대로입니다.")
         : t("이미 받은 레슨의 고친 판입니다. 설명만 바뀌고 하던 것은 그대로입니다.")}
       </p>
       <div className="share-row">
-        <button className="primary" onClick={onOpen}>{is === "same" ? t("이어서 하기") : is === "new" ? t("내 레슨에 담고 열기") : t("고친 레슨 열기")}</button>
+        <button className="primary" onClick={onOpen}>{is === "same" ? t("이어서 하기") : is === "older" ? t("내 레슨에 있는 것 열기") : is === "new" ? t("내 레슨에 담고 열기") : t("고친 레슨 열기")}</button>
         <button onClick={onCancel}>{t("취소")}</button>
       </div>
     </Box>

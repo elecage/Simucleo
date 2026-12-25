@@ -72,7 +72,7 @@ export function whenSaid(w: When): string {
 }
 
 /** Until the program has seen the change (ms): some sensors are read every two seconds. */
-const settle = (w: When) => (["dht", "aht20", "ds18b20", "bmp280", "hx711"].includes(w.kind) ? 2800 : 600);
+export const settle = (w: When) => (["dht", "aht20", "ds18b20", "bmp280", "hx711"].includes(w.kind) ? 2800 : 600);
 /** What comes the moment the input changes. */
 const events = (c: BehaviourCheck) => c.type === "console" || c.type === "consoleValues" || c.type === "motion" || c.type === "display";
 const ORDER = ["off", undefined, "on", "tap"];

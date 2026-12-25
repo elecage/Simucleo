@@ -4,12 +4,13 @@
 import { useState } from "react";
 import { COLOR_NAME } from "../editor/PropField";
 import { t } from "../i18n";
-import { LAMPS, LEVELS, levelAsks, literal, literalOf, ON } from "../lessons/behaviour";
+import { cannotShow, LAMPS, LEVELS, levelAsks, literal, literalOf, ON } from "../lessons/behaviour";
 import type { BehaviourCheck } from "../lessons/types";
 import { WhenField } from "../lessons/WhenField";
 import { whenError } from "../lessons/when";
+import { Back } from "./back";
 import { nameOf } from "./lessons";
-import { sayGoal } from "./ownGoals";
+import { sayGoal, watched } from "./ownGoals";
 import type { Project } from "../editor/model";
 
 type Part = Pick<Project["parts"][number], "id" | "kind" | "props">;
@@ -131,12 +132,21 @@ export function GoalForm({ check, parts, onDone, onCancel }: Props) {
     limits && (value.trim() === "" || !(n >= limits[0] && n <= limits[1])) ? t("{min}에서 {max} 사이의 숫자를 쓰세요.", { min: limits[0], max: limits[1] })
     : way === "text" && !value.trim() ? t("나와야 할 글자를 쓰세요.")
     : way === "text" && target === CONSOLE && !(Number(count) >= 1 && Number(count) <= 30) ? t("횟수는 1에서 30 사이로 쓰세요.")
+    : way === "text" && cannotShow(target, value) ? cannotShow(target, value)
     : when && whenError(when) ? t("언제의 값이 그 부품이 가질 수 있는 값이 아닙니다.")
     : null;
   const made = make(target, way, value, count, { ...check, when } as BehaviourCheck);
+  const [kind, color] = target.split(":");
+  const same = LEVELS.has(kind) && kind !== "servo" ? parts.filter((p) => p.kind === kind && (!color || p.props.color === color)).length : 1;
+  const notes = [
+    watched(made),
+    same > 1 ? (way === "off" ? t("같은 부품이 {n}개라 모두 꺼져 있어야 합니다.", { n: same }) : t("같은 부품 {n}개 가운데 하나만 그래도 이룬 것으로 봅니다.", { n: same })) : "",
+    way === "text" && target === "lcd-i2c" && /[°µΩ]/.test(value) ? t("이 글자는 코드에서 다르게 씁니다: ° 는 \\xDF, µ 는 \\xE4, Ω 는 \\xF4.") : "",
+  ].filter(Boolean);
   const unit = way === "blink" ? t("초마다 한 번") : way === "bright" ? t("%쯤 (±10)") : way === "angle" ? t("°쯤 (±10)") : "°";
   return (
     <div className="goal-form" data-testid="goal-form">
+      <Back to={onCancel} />
       <label>
         <span>{t("무엇이")}</span>
         <select
@@ -183,6 +193,7 @@ export function GoalForm({ check, parts, onDone, onCancel }: Props) {
         <WhenField when={when} kinds={[...new Set(parts.map((p) => p.kind))]} onChange={setWhen} />
       </label>
       <p className={wrong ? "goal-say no" : "goal-made"} role="status">{wrong ?? sayGoal({ ...made, label: undefined })}</p>
+      {!wrong && notes.map((n) => <p key={n} className="touch-hint">{n}</p>)}
       <div className="goal-do">
         <button className="primary" disabled={!!wrong} onClick={() => onDone(made)}>{check ? t("이대로 바꾸기") : t("목표 넣기")}</button>
         <button onClick={onCancel}>{t("취소")}</button>

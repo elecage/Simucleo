@@ -387,7 +387,17 @@ export function PhoneApp() {
   /** What the maker sends, or a reply. */
   const [sending, setSending] = useState<{ made?: Lesson; reply?: Reply } | null>(null);
   /** The lesson being tried by its author. */
-  const [trying, setTrying] = useState<string | null>(null);
+  const [trying, setTrying] = useState<{ lesson: string; circuit?: string } | null>(null);
+  /** The author's finished circuit and code, graded as a student's would be. */
+  const tryAnswer = async () => {
+    const [o, now, answer] = [opened, workNow(), trying?.circuit && (await loadWork(MY + trying.circuit))];
+    if (!o?.lesson || !answer) return;
+    leave();
+    if (now) await addState(o.saveAs!, now, true);
+    const { project, elf, firmware } = answer;
+    await saveWork(o.saveAs!, { project, elf, firmware, picks: {}, def: lessonFingerprint(o.lesson) }, { mark: mark(await loadWork(o.saveAs!)) });
+    await reopen(o);
+  };
   const makeLesson = async (circuit: string) => {
     keep();
     const work = opened?.saveAs === MY + circuit ? workNow() : await loadWork(MY + circuit);
@@ -429,6 +439,8 @@ export function PhoneApp() {
         const { lesson, errors } = parseLesson(text, KINDS);
         if (!lesson) throw new Error(errors.join("; "));
         if (bundled(lesson.id)) throw new Error(t("id '{id}'가 기본 실습과 같습니다", { id: lesson.id }));
+        // (An older one than there is goes over it only when that is said.)
+        if (placeLesson(await loadMyLessons(), lesson, bundled).is === "older") return setIncoming({ received: { loaded: { project: NOTHING, notes: [] }, made: lesson, chars: 0 } });
         await changeMyLessons((all) => upsertLesson(all, lesson));
         return;
       }
@@ -487,8 +499,8 @@ export function PhoneApp() {
         }
         const ex = fw && fw !== "upload" ? examples.find((e) => e.file === fw.example) : undefined;
         const opts = { ex: ex && { ...ex, ko: undefined, en: undefined }, lesson, asks, saveAs, work };
-        // Kept for the lesson as it was then: a changed one starts afresh.
-        if (work && work.def === lessonFingerprint(lesson)) {
+        // Where wires are asked for, kept for the lesson as it was then; else the circuit is whole, and stays when the checks change.
+        if (work && (!lesson.finished || work.def === lessonFingerprint(lesson))) {
           const w = parse(work.project);
           void open({ ...l, project: w.project, firmware: l.firmware ?? work.firmware }, lesson.title, { ...opts, ...(work.free ? { asks: [], free: true } : { picks: work.picks }), elf: w.project.code?.built ? work.elf : undefined, restored: true });
         } else void open(l, lesson.title, opts);
@@ -738,7 +750,8 @@ export function PhoneApp() {
           onRename={(title) => setOpened((o) => (o?.id === opened.id ? { ...o, title, edited: true } : o))}
           onCopy={(l) => void addMine(l)}
           onLesson={() => void (opened.lesson ? editLesson(opened.lesson) : makeLesson(opened.saveAs!.slice(MY.length)))}
-          trying={!!opened.lesson && trying === opened.lesson.id}
+          trying={!!opened.lesson && trying?.lesson === opened.lesson.id}
+          onAnswer={trying?.circuit && !opened.lesson?.finished ? tryAnswer : undefined}
           onDelete={() => {
             const id = opened.saveAs!;
             latest.current = { ...latest.current, opened: null };
@@ -796,7 +809,8 @@ export function PhoneApp() {
             onChange={(l) => void keepLesson(l)}
             onTry={async (l) => {
               await keepLesson(l);
-              setTrying(l.id);
+              const circuit = await idbGet<string>(circuitKey(l.id));
+              setTrying({ lesson: l.id, circuit: circuit && (await loadWork(MY + circuit)) ? circuit : undefined });
               setMaker(null);
               await goToLesson(l);
             }}
@@ -838,7 +852,7 @@ export function PhoneApp() {
             is={is}
             afresh={!!incoming.worked && !!old && lessonFingerprint(old) !== lessonFingerprint(lesson)}
             onOpen={async () => {
-              if (is !== "same") await changeMyLessons((all) => upsertLesson(all, lesson));
+              if (is === "new" || is === "changed") await changeMyLessons((all) => upsertLesson(all, lesson));
               await clearHash();
               setIncoming(null);
               showList("mine");
@@ -960,11 +974,13 @@ interface BenchProps {
   onLesson: () => void;
   /** Its author tries the lesson. */
   trying: boolean;
+  /** …with the finished circuit and code. */
+  onAnswer?: () => Promise<void>;
   onElf: (f: File) => void;
 }
 
 /** An open circuit: the whole of it on top, what to operate below (beside it when held sideways). */
-function Bench({ runner, opened, project, examples, error, setProject, setPicks, onFree, onAgain, onOwn, onBack, onState, onReload, onKeepThis, onDone, onReached, onTry, onRename, onCopy, onDelete, onLesson, trying, onElf }: BenchProps) {
+function Bench({ runner, opened, project, examples, error, setProject, setPicks, onFree, onAgain, onOwn, onBack, onState, onReload, onKeepThis, onDone, onReached, onTry, onRename, onCopy, onDelete, onLesson, trying, onAnswer, onElf }: BenchProps) {
   const { tryIt, lesson, asks, picks } = opened;
   const own = !!opened.saveAs?.startsWith(MY);
   const [tab, setTab] = useState<Tab>(lesson ? "lesson" : opened.task ? "goals" : own && project.parts.length <= 2 && !project.wires.length && !project.code && opened.unbuilt ? "edit" : opened.unbuilt && opened.code ? "code" : "operate");
@@ -1296,7 +1312,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
         {lesson && (
           // Kept while another tab is open: a grading run goes on, and the wiring is judged all the time.
           <div className="bench-lesson" hidden={folded || tab !== "lesson"}>
-            {trying && <p className="lesson-phone" data-testid="trying">{t("내가 만든 레슨을 해 보는 중입니다.")} <button onClick={onLesson}>{t("레슨 고치기로 돌아가기")}</button></p>}
+            {trying && <p className="lesson-phone" data-testid="trying">{t("내가 만든 레슨을 해 보는 중입니다.")} <button onClick={onLesson}>{t("레슨 고치기로 돌아가기")}</button> {onAnswer && <button onClick={() => void onAnswer()}>{t("완성한 내 회로와 코드 넣기")}</button>}</p>}
             <LessonPanel
               runner={runner}
               project={project}

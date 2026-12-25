@@ -2,7 +2,7 @@
 // where a lesson goes in the list.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { placeLesson } from "../src/lessons/mine.ts";
+import { placeLesson, stamped } from "../src/lessons/mine.ts";
 import type { Lesson } from "../src/lessons/types.ts";
 import { decodeShare, encodeShare } from "../src/share/link.ts";
 import { about, readReply, type Reply } from "../src/share/reply.ts";
@@ -46,5 +46,13 @@ test("a lesson takes the place of its earlier version, never of another's", () =
   assert.equal(placeLesson([a, placed.lesson], b, free).is, "same");
   assert.equal(placeLesson([a, placed.lesson], { ...b, goal: "고침" }, free).is, "changed");
   // Nor of one that comes with the app.
+  // An old link does not go over what was changed since.
+  const v1 = stamped([], lesson, "2026-01-01T00:00:00.000Z");
+  const v2 = stamped([v1], { ...v1, goal: "더 고침" }, "2026-01-02T00:00:00.000Z");
+  assert.equal(placeLesson([v2], v1, free).is, "older");
+  assert.equal(placeLesson([v2], lesson, free).is, "older", "made before there were times");
+  assert.equal(placeLesson([v1], v2, free).is, "changed");
+  assert.equal(placeLesson([v1], { ...v1, changed: "2026-03-01T00:00:00.000Z" }, free).is, "same");
+  assert.equal(stamped([v2], { ...v2 }, "2026-04-01T00:00:00.000Z").changed, v2.changed, "saved again as it is");
   assert.notEqual(placeLesson([], lesson, () => true).lesson.id, lesson.id);
 });

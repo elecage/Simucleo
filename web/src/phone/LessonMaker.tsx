@@ -70,7 +70,10 @@ export function lacks(l: Lesson): string[] {
 }
 
 export function LessonMaker({ lesson, circuit, onChange, onTry, onSend, onFile, onClose }: Props) {
-  const [l, setL] = useState(lesson);
+  const [l, setL0] = useState(lesson);
+  const setL = (f: (old: Lesson) => Lesson) => setL0((old) => ({ ...f(old), changed: new Date().toISOString() }));
+  /** Something is in a form that is not put in yet. */
+  const [busy, setBusy] = useState(false);
   const latest = useRef({ l, kept: l, onChange });
   latest.current = { ...latest.current, l, onChange };
   const keep = () => {
@@ -135,7 +138,7 @@ export function LessonMaker({ lesson, circuit, onChange, onTry, onSend, onFile, 
   const wiring = useMemo(() => (circuit ? checksFromWiring(context(circuit)) : []).filter((c) => start === "empty" || c.type !== "part"), [circuit, start]);
   const used = new Set(l.steps.flatMap((s) => s.checks.map((c) => JSON.stringify(c))));
   const unused = start === "whole" ? [] : wiring.filter((c) => !used.has(JSON.stringify(c)));
-  const wrong = lacks(l);
+  const wrong = busy ? [t("쓰던 확인을 넣거나 취소하세요.")] : lacks(l);
   const [tried, setTried] = useState(false);
   const go = (f: (l: Lesson) => void) => () => {
     setTried(true);
@@ -182,7 +185,7 @@ export function LessonMaker({ lesson, circuit, onChange, onTry, onSend, onFile, 
           </details>
           {l.steps.map((s, i) => (
             <section key={i} className={i === open ? "goal on" : "goal"} data-step={i}>
-              <button className="goal-head" aria-expanded={i === open} onClick={() => setOpen(i === open ? -1 : i)}>
+              <button className="goal-head" aria-expanded={i === open} onClick={() => (busy ? setTried(true) : setOpen(i === open ? -1 : i))}>
                 <span className="goal-mark">{i + 1}</span> {s.title || t("(제목 없음)")} <em>{t("확인 {n}개", { n: s.checks.length })}</em>
               </button>
               {i === open && (
@@ -191,10 +194,10 @@ export function LessonMaker({ lesson, circuit, onChange, onTry, onSend, onFile, 
                   <textarea value={lines(s.text)} rows={4} placeholder={t("설명: 무엇을 어떻게 하는지")} onChange={(e) => setStep(i, { text: e.target.value })} aria-label={t("설명")} />
                   <p className="touch-hint">{t("**굵게**, `코드`, 줄 앞에 - 를 쓰면 목록이 됩니다.")}</p>
                   <textarea value={lines(s.hint)} rows={2} placeholder={t("힌트 (안 써도 됩니다)")} onChange={(e) => setStep(i, { hint: e.target.value || undefined })} aria-label={t("힌트")} />
-                  <Checks checks={s.checks} parts={parts} unused={unused} code={code !== "none"} onChange={(checks) => setStep(i, { checks })} />
+                  <Checks checks={s.checks} parts={parts} unused={unused} code={code !== "none"} onBusy={setBusy} onChange={(checks) => setStep(i, { checks })} />
                   <div className="own-do">
-                    <button disabled={i === 0} onClick={() => move(i, -1)}>{t("단계 위로")}</button>
-                    <button disabled={i === l.steps.length - 1} onClick={() => move(i, 1)}>{t("단계 아래로")}</button>
+                    <button disabled={busy || i === 0} onClick={() => move(i, -1)}>{t("단계 위로")}</button>
+                    <button disabled={busy || i === l.steps.length - 1} onClick={() => move(i, 1)}>{t("단계 아래로")}</button>
                     {l.steps.length > 1 && (
                       <ConfirmButton
                         label={t("단계 지우기")}
@@ -213,7 +216,7 @@ export function LessonMaker({ lesson, circuit, onChange, onTry, onSend, onFile, 
           ))}
           <button
             className="add-goal"
-            disabled={l.steps.length >= 30}
+            disabled={busy || l.steps.length >= 30}
             onClick={() => {
               set({ steps: [...l.steps, { title: "", text: "", checks: [] }] });
               setOpen(l.steps.length);
@@ -241,18 +244,25 @@ interface ChecksProps {
   unused: Check[];
   /** There is a program whose doings can be checked. */
   code: boolean;
+  onBusy: (yes: boolean) => void;
   onChange: (c: Check[]) => void;
 }
 
 /** What one step checks. */
-function Checks({ checks, parts, unused, code, onChange }: ChecksProps) {
+function Checks({ checks, parts, unused, code, onBusy, onChange }: ChecksProps) {
   /** The one in a form, by its place; -1: a new one. */
   const [at, setAt] = useState<number | null>(null);
   const [wires, setWires] = useState<Set<number> | null>(null);
+  const inGoalForm = (c: Check | undefined) => !c || (!isWiring(c) && formFits(c));
+  const busy = wires !== null || (at !== null && inGoalForm(checks[at]));
+  useEffect(() => {
+    onBusy(busy);
+    return () => onBusy(false);
+  }, [busy, onBusy]);
   const change = (i: number, c: Check) => onChange(checks.map((x, j) => (j === i ? c : x)));
   const form = (i: number) => {
     const c = checks[i];
-    if (!c || (!isWiring(c) && formFits(c)))
+    if (inGoalForm(c))
       return (
         <GoalForm
           key={i}

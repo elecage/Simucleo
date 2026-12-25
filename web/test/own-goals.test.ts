@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { loadAppModel } from "../scripts/appmodel.mjs";
-import { gradeMs, lessonPlan, literal, literalOf, ON, Recording, type FrameLike } from "../src/lessons/behaviour.ts";
+import { cannotShow, gradeMs, lessonPlan, literal, literalOf, ON, Recording, type FrameLike } from "../src/lessons/behaviour.ts";
 import type { BehaviourCheck, Lesson } from "../src/lessons/types.ts";
 import { validateLesson } from "../src/lessons/validate.ts";
 import { QUANTITIES, SWITCHES, whenError, whenSaid } from "../src/lessons/when.ts";
@@ -94,6 +94,41 @@ test("while an input is as said", () => {
   const hot: BehaviourCheck = { type: "level", kind: "led-5mm", min: ON, when: { kind: "temp-sensor", prop: "temp", value: 31 } };
   assert.equal(tried(warm, hot, (_, __, props) => ({ parts: [{ id: bulb, brightness: [(props[sensor]?.temp ?? 25) > 30 ? 1 : 0] }] })), null);
   assert.equal(whenSaid(hot.when!), "온도가 31 °C일 때");
+});
+
+test("what stood on a display before is not the answer to a button", () => {
+  const p = circuit("tact-switch", "lcd-i2c");
+  const [lcd, key] = ["lcd-i2c", "tact-switch"].map((k) => p.parts.find((x) => x.kind === k)!.id);
+  const rows = (text: string) => ({ parts: [{ id: lcd, lcd: { rows: [[...text.padEnd(16)].map((c) => (c === "°" ? 0xdf : c.charCodeAt(0)))] } }] });
+  const on: BehaviourCheck = { type: "display", kind: "lcd-i2c", text: "LAMP ON", when: { kind: "tact-switch", how: "on" } };
+  assert.equal(tried(p, on, (_, down) => rows(down.has(key) ? "LAMP ON" : "LAMP OFF")), null);
+  assert.match(tried(p, on, (_, down) => rows(down.has(key) ? "LAMP OFF" : "LAMP ON"))!, /LAMP OFF/);
+  // One that is shown for a moment only counts, and one that stays.
+  let since: number | null = null;
+  assert.equal(tried(p, on, (at, down) => rows(down.has(key) && at - (since ??= at) < 200 ? "LAMP ON" : "")), null);
+  assert.equal(tried(p, on, () => rows("LAMP ON")), null);
+  // The degree sign of its own set of characters; others it does not have.
+  assert.equal(tried(p, { type: "display", kind: "lcd-i2c", text: literal("25°C") }, () => rows("T 25°C")), null);
+  for (const [kind, text, ok] of [["lcd-i2c", "25°C", true], ["lcd-i2c", "안녕", false], ["lcd-i2c", "12345678901234567", false], ["tm1637", "12:34", true], ["tm1637", "12345", false], ["tm1637", "25°", false], ["console", "안녕", true]] as const) assert.equal(cannotShow(kind, text) === null, ok, text);
+});
+
+test("two of the same: off is said of both", () => {
+  const p = circuit("led-5mm", "led-5mm");
+  for (const x of p.parts) if (x.kind === "led-5mm") x.props = { ...x.props, color: "red" };
+  const [a, b] = p.parts.filter((x) => x.kind === "led-5mm").map((x) => x.id);
+  const both = (x: number, y: number) => () => ({ parts: [{ id: a, brightness: [x] }, { id: b, brightness: [y] }] });
+  const [on, off]: BehaviourCheck[] = [{ type: "level", kind: "led-5mm", min: ON }, { type: "level", kind: "led-5mm", max: ON }];
+  assert.equal(tried(p, off, both(0, 0)), null);
+  assert.match(tried(p, off, both(0, 1))!, /꺼져 있어야/);
+  assert.equal(tried(p, on, both(0, 1)), null);
+  assert.notEqual(tried(p, on, both(0, 0)), null);
+});
+
+test("a text so many times says how long it was listened for", () => {
+  const goal: BehaviourCheck = { type: "console", pattern: "tick", count: 5 };
+  let next = 0;
+  assert.match(tried(lamp, goal, (at) => ({ say: at >= next && (next += 2000) ? "tick" : "" }))!, /초 동안 \d번/);
+  assert.match(m.challengesOf([m.ownGoal(goal)], devices(lamp), lamp.parts)[0].goal, /6초/);
 });
 
 test("a part that is not wired yet, a colour that is not there", () => {

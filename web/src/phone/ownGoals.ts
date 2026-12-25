@@ -17,6 +17,12 @@ const short = (kind: string) => shortName({ nameOf }, kind);
 export const sayGoal = (c: BehaviourCheck) => c.label || behaviourLabel(c, short);
 export const ownGoal = (check: BehaviourCheck): TaskGoal => ({ id: `own${fnv1a(canonicalJson(check))}`, title: sayGoal(check), goal: "", check });
 
+/** What is not in the goal's own words: how long it is looked at, where that decides. */
+export const watched = (c: BehaviourCheck): string =>
+  c.type === "console" && (c.count ?? 1) > 1 ? t("{s}초 동안 나온 것을 셉니다.", { s: Math.round(windowMs(c) / 1000) })
+  : c.type === "level" && c.when?.how === "tap" ? t("뗀 뒤 약 2초 동안 그대로여야 합니다.")
+  : "";
+
 type Part = Pick<Project["parts"][number], "id" | "kind" | "props">;
 /** Switched by another part (a relay): on no pin of the board. */
 const INDIRECT = new Set(["fan-5v", "solenoid-lock"]);
@@ -43,7 +49,7 @@ export function ownChallenge({ id, title, check }: TaskGoal, devices: Device[], 
   return {
     id,
     title: check ? sayGoal(check) : title,
-    goal: check.type === "console" ? t("대소문자와 띄어쓰기까지 같아야 합니다.") : "",
+    goal: check.type === "console" ? [t("대소문자와 띄어쓰기까지 같아야 합니다."), watched(check)].filter(Boolean).join(" ") : watched(check),
     hint: "",
     ms: plan.ms,
     acts,

@@ -586,8 +586,11 @@ li[data-pass=true] { color: #15803d; }
 .maker-checks { display: flex; flex-direction: column; gap: 4px; }
 .lesson-maker .goal-form label.task-choice { align-items: flex-start; }
 .goal-form label.task-choice > span:first-child, .goal-form label.task-choice > span { width: auto; flex: 1; font-size: 15px; color: var(--text); }
-.goal-form label.task-choice > input { min-height: 0; padding: 0; }
+.goal-form label.task-choice > input { flex: none; min-height: 0; padding: 0; }
+.make-lesson > summary { min-height: 40px; display: flex; align-items: center; gap: 8px; }
 .goal-form .editor-checks label { flex-wrap: wrap; }
+.goal-form .editor-checks label > span:first-child { width: auto; min-width: 100%; }
+.goal-form .touch-hint { margin: 0; }
 .touch-hint.wrong { color: #b45309; }
 .answer { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
 .answer p { margin: 0; overflow-wrap: anywhere; }

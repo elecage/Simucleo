@@ -7,6 +7,7 @@ import { lang, t } from "../i18n";
 import { download, idbGet, idbSet } from "../editor/project";
 import { PART_BY_KIND } from "../parts";
 import { ConfirmButton } from "../phone/ConfirmButton";
+import { onBoard } from "../phone/lessons";
 import { nucleoSignal } from "../parts/nucleo";
 import type { Netlist } from "../sim/simulator";
 import type { Runner } from "../sim/useRunner";
@@ -210,15 +211,18 @@ export function LessonPanel({
     }),
     [project.parts, netlist, warnings],
   );
+  /** (The phone names pins as the board prints them.) */
+  const phone = !!solo;
+  const say = useCallback((text: string) => (phone ? onBoard(text) : text), [phone]);
   const live = useMemo(() => {
     const out: { key: string; step: number; label: string; result: CheckResult }[] = [];
     lesson?.steps.forEach((s, i) =>
       s.checks.forEach((c, j) => {
-        if (isWiring(c)) out.push({ key: checkKey(i, j), step: i, label: c.label ?? wiringLabel(c, { nameOf }), result: evaluateWiring(c, ctx) });
+        if (isWiring(c)) out.push({ key: checkKey(i, j), step: i, label: say(c.label ?? wiringLabel(c, { nameOf })), result: evaluateWiring(c, ctx) });
       }),
     );
     return out;
-  }, [lesson, ctx]);
+  }, [lesson, ctx, say]);
 
   const update = useCallback(
     (id: string, f: (p: LessonProgress) => LessonProgress) =>
@@ -731,7 +735,7 @@ export function LessonPanel({
                       const key = checkKey(i, j);
                       const wiring = isWiring(c);
                       const r = result(key, wiring);
-                      const label = c.label ?? (wiring ? wiringLabel(c, { nameOf }) : behaviourLabel(c, short));
+                      const label = say(c.label ?? (wiring ? wiringLabel(c, { nameOf }) : behaviourLabel(c, short)));
                       const status = r ? (r.pass ? "pass" : "fail") : "pending";
                       return (
                         <li key={key} className={`lesson-check ${status}`} data-check={key} data-status={status} data-testid="lesson-check">
@@ -740,7 +744,7 @@ export function LessonPanel({
                             {label}
                             {!wiring && <span className="dim">{t(" · 채점")}</span>}
                             {r?.detail && <span className="dim"> · {r.detail}</span>}
-                            {r && !r.pass && <span className="check-hint">{c.hint ?? r.hint}</span>}
+                            {r && !r.pass && <span className="check-hint">{say(c.hint ?? r.hint ?? "")}</span>}
                           </span>
                         </li>
                       );

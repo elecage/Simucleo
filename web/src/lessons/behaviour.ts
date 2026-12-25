@@ -4,7 +4,7 @@
 import { t } from "../i18n/index.ts";
 import type { BehaviourCheck, CheckResult, Lesson } from "./types.ts";
 import { isWiring } from "./types.ts";
-import { planGrade, whenSaid, type GradePlan } from "./when.ts";
+import { planGrade, settle, whenSaid, type GradePlan } from "./when.ts";
 
 /** The parts of a `SimFrame` the graders read. */
 export interface FrameLike {
@@ -225,7 +225,7 @@ function consoleCheck(c: Extract<BehaviourCheck, { type: "console" }>, rec: Reco
     detail: t("{n}번 출력", { n }),
     hint: rec.console.trim()
       ? need > 1
-        ? t("콘솔에 {text|이/가} {need}번 나와야 하는데 {n}번 나왔습니다.", { text: wanted(c.pattern), need, n })
+        ? t("콘솔에 {text|이/가} {need}번 나와야 하는데 {s}초 동안 {n}번 나왔습니다.", { text: wanted(c.pattern), need, n, s: Math.round(rec.elapsed / 1000) })
         : t("콘솔에 {text|이/가} 나오지 않았습니다.", { text: wanted(c.pattern) })
       : t("콘솔(USART2)에 아무것도 출력되지 않았습니다."),
   };
@@ -421,14 +421,18 @@ function level(c: Extract<BehaviourCheck, { type: "level" }>, rec: Recording, id
   if (!ids.length) return { pass: false, hint: t("{name|이/가} 회로에 없습니다.", { name }) };
   const said = (v: number) => (c.kind === "servo" ? `${v.toFixed(0)}°` : pct(v));
   let worst: CheckResult | null = null;
+  let good: CheckResult | null = null;
+  const onOff = levelAsks(c);
   for (const id of ids) {
     const v = rec.samples.map((s) => levelOf(c.kind, s.frame.parts.find((p) => p.id === id)));
     const inside = v.filter((x) => (c.min === undefined || x >= c.min) && (c.max === undefined || x <= c.max)).length / v.length;
     const mean = v.reduce((a, b) => a + b, 0) / v.length;
     const [lo, hi] = [Math.min(...v), Math.max(...v)];
     const detail = said(lo) === said(hi) ? said(lo) : `${said(lo)}–${said(hi)}`;
-    if (inside >= 0.9) return { pass: true, detail };
-    const onOff = levelAsks(c);
+    if (inside >= 0.9) {
+      good ??= { pass: true, detail };
+      continue;
+    }
     worst ??= {
       pass: false,
       detail,
@@ -439,7 +443,8 @@ function level(c: Extract<BehaviourCheck, { type: "level" }>, rec: Recording, id
         : t("{name}의 밝기가 {got}였습니다. {need}여야 합니다.", { name, got: hi - lo > 0.1 ? detail : said(mean), need: between(c) }),
     };
   }
-  return worst!;
+  // (One of several lamps that is on is enough; "off" is said of all of them.)
+  return (onOff === "off" ? (worst ?? good) : (good ?? worst))!;
 }
 /** Asked only to be on, or off. */
 export const levelAsks = (c: { kind: string; min?: number; max?: number }) => (c.kind === "servo" ? null : c.min === ON && c.max === undefined ? "on" : c.max === ON && c.min === undefined ? "off" : null);
@@ -472,8 +477,10 @@ export function litPixels(screen: string | undefined): number {
   return n;
 }
 
+/** What the character LCD has beyond ASCII (ROM A00). */
+const LCD_CHARS: Record<number, string> = { 0xdf: "°", 0xe4: "µ", 0xf4: "Ω" };
 const lcdText = (lcd: { rows: number[][] } | undefined) =>
-  lcd ? lcd.rows.map((r) => r.map((c) => (c >= 32 && c < 127 ? String.fromCharCode(c) : " ")).join("")).join("\n") : "";
+  lcd ? lcd.rows.map((r) => r.map((c) => (c >= 32 && c < 127 ? String.fromCharCode(c) : (LCD_CHARS[c] ?? " "))).join("")).join("\n") : "";
 
 /** 7-segment patterns (bit 0 = a … bit 6 = g) and what they read as. */
 const SEGMENT_CHARS: Record<number, string> = {
@@ -488,18 +495,34 @@ export function digitsText(d: { segments: number[]; on: boolean } | undefined): 
   return d.segments.map((b, i) => (SEGMENT_CHARS[b & 0x7f] ?? "?") + (i === 1 && b & 0x80 ? ":" : "")).join("");
 }
 
+/** Why a text can never stand on a display; null: it can. */
+export function cannotShow(kind: string, text: string): string | null {
+  const [chars, room] = kind === "lcd-i2c" ? [/[\x20-\x7e°µΩ]/, 16] : kind === "tm1637" ? [/[0-9AbCdEFHLPUonrt\- :]/, 4] : [];
+  if (!chars || !room) return null;
+  const bad = [...text].find((c) => !chars.test(c));
+  if (bad) return kind === "tm1637" ? t("숫자 표시기에는 ‘{bad}’ 글자가 나오지 않습니다. 숫자와 -, : 를 쓰세요.", { bad }) : t("문자 LCD에는 ‘{bad}’ 글자가 나오지 않습니다. 영문, 숫자, 기호를 쓰세요.", { bad });
+  return text.replace(/:/g, kind === "tm1637" ? "" : ":").length > room ? t("한 줄에 {n}자까지 나옵니다.", { n: room }) : null;
+}
+
 function display(c: Extract<BehaviourCheck, { type: "display" }>, rec: Recording, ids: string[], name: string): CheckResult {
   if (!ids.length) return { pass: false, hint: t("{name|이/가} 회로에 없습니다.", { name }) };
   let most = 0;
   let lastText = "";
   const re = c.text ? new RegExp(c.text) : null;
+  const shown = (text: string) => (re ? re.test(text) : text.trim().length > 0);
+  const textOf = (p: FrameLike["parts"][number]) => (p.lcd ? lcdText(p.lcd) : digitsText(p.digits));
+  // What stood there as the input changed is not yet the answer to it.
+  const first = rec.samples[0];
+  const stale = !!c.when && first.frame.parts.some((p) => ids.includes(p.id) && (p.lcd || p.digits ? shown(textOf(p)) : litPixels(p.screen) >= (c.minPixels ?? 20)));
+  const from = first.t + (stale ? settle(c.when!) : 0);
   for (const s of rec.samples) {
+    if (s.t < from) continue;
     for (const p of s.frame.parts) {
       if (!ids.includes(p.id)) continue;
       if (p.lcd || p.digits) {
-        const text = p.lcd ? lcdText(p.lcd) : digitsText(p.digits);
+        const text = textOf(p);
         if (text.trim()) lastText = text;
-        if (re ? re.test(text) : text.trim().length > 0) return { pass: true, detail: `"${text.trim().replace(/\s+/g, " ")}"` };
+        if (shown(text)) return { pass: true, detail: `"${text.trim().replace(/\s+/g, " ")}"` };
       } else {
         most = Math.max(most, litPixels(p.screen));
         if (!re && most >= (c.minPixels ?? 20)) return { pass: true, detail: t("켜진 픽셀 {n}개", { n: most }) };

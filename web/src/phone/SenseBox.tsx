@@ -148,13 +148,14 @@ export function useSense(source: Source, onMove: (part: string, props: Record<st
 
 export const stopLabel = (source: Source) => (source === "mic" ? t("■ 마이크 멈추기") : t("■ 카메라 멈추기"));
 
-export function SenseBox({ part, sense }: { part: string; sense: Sensing }) {
+/** `off`: a grading run sets the sensors itself. */
+export function SenseBox({ part, sense, off }: { part: string; sense: Sensing; off: boolean }) {
   const { source } = sense;
   const on = sense.on === part;
   return (
     <div className="tilt" data-testid="sense">
       <div className="tilt-row">
-        <button className={on ? "on" : ""} aria-pressed={on} disabled={sense.waiting} onClick={() => (on ? sense.stop() : void sense.start(part))}>
+        <button className={on ? "on" : ""} aria-pressed={on} disabled={sense.waiting || off} onClick={() => (on ? sense.stop() : void sense.start(part))}>
           {on ? stopLabel(source) : source === "mic" ? t("🎤 폰의 마이크로 듣기") : t("📷 폰의 카메라로 밝기 재기")}
         </button>
       </div>

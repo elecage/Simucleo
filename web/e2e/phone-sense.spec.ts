@@ -110,6 +110,29 @@ test("grading lets go of the camera, whose light would move what is checked", as
   await expect(page.getByTestId("grade-progress")).toBeVisible();
   await expect(button(page, "■ 카메라 멈추기")).toHaveCount(0);
   expect(await live(page)).toBe(0);
+  // Nor is it switched on meanwhile.
+  await expect(page.getByText("채점하는 동안 폰의 센서를 껐습니다.")).toBeVisible();
+  await button(page, "조작").tap();
+  await expect(button(page, "📷 폰의 카메라로 밝기 재기")).toBeDisabled();
+  await expect(button(page, "📷 폰의 카메라로 밝기 재기")).toBeEnabled({ timeout: 30_000 });
+});
+
+test("asked for while the grading begins, the camera stays off", async ({ page }) => {
+  await devicesOfTest(page);
+  await page.goto("/#lesson=ldr-nightlight");
+  await expect(page.locator(".lesson-steps")).toBeVisible({ timeout: 20_000 });
+  await page.evaluate(() => {
+    const get = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = (want) => new Promise((done, no) => setTimeout(() => get(want).then(done, no), 2500));
+  });
+  await button(page, "조작").tap();
+  await button(page, "📷 폰의 카메라로 밝기 재기").tap();
+  await page.locator(".tab-row").getByRole("button", { name: "실습", exact: true }).tap();
+  await page.getByRole("button", { name: /채점/ }).first().tap();
+  await expect(page.getByTestId("grade-progress")).toBeVisible();
+  await page.waitForTimeout(3000);
+  await expect(button(page, "■ 카메라 멈추기")).toHaveCount(0);
+  expect(await live(page)).toBe(0);
 });
 
 test("the phone shakes with the motor once it is switched on", async ({ page }) => {

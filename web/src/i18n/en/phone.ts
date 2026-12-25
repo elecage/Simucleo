@@ -11,6 +11,7 @@ export const PHONE: Record<string, string> = {
   "카메라를 쓰려면 허용해야 합니다. 묻는 창이 나오지 않으면 브라우저의 사이트 설정에서 카메라를 허용하세요.": "The camera needs your permission. If nothing asks, allow the camera in the browser's site settings.",
   "이 기기의 마이크를 쓸 수 없습니다. 다른 앱이 쓰고 있으면 닫고 다시 해 보세요. 아래 그림에서 직접 바꿔도 됩니다.": "This device's microphone cannot be used. If another app is using it, close that and try again. You can also change the value in the drawing below.",
   "이 기기의 카메라를 쓸 수 없습니다. 다른 앱이 쓰고 있으면 닫고 다시 해 보세요. 아래 그림에서 직접 바꿔도 됩니다.": "This device's camera cannot be used. If another app is using it, close that and try again. You can also change the value in the drawing below.",
+  "채점하는 동안 폰의 센서를 껐습니다.": "The phone's sensors are off during grading.",
   "진동 켜기": "Vibration on",
   "진동 끄기": "Vibration off",
   // ---------------------------------------------------------------- the console as graphs

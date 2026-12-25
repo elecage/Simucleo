@@ -65,6 +65,7 @@
 .mobile .tilt-row button { flex: 1 1 auto; min-height: 44px; }
 .mobile .tilt-row button.on { border-color: var(--accent); color: var(--accent); }
 .tilt-stops { position: absolute; left: 8px; top: 8px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.tilt-stops p { margin: 0; padding: 6px 10px; border-radius: 8px; font-size: 13px; background: var(--panel); border: 1px solid var(--border); }
 .mobile .tilt-stops button { min-height: 40px; border-color: var(--accent); color: var(--accent); background: var(--panel); }
 .bench-circuit:has(.schematic-wrap) .tilt-stops { top: 56px; }
 .mobile .course-newer { flex-basis: 100%; display: flex; align-items: center; gap: 8px; }

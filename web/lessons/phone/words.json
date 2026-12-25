@@ -136,8 +136,8 @@
     "In the **Wires** tab, pick a wire and tap the pin it goes to. Tap the chosen pin again to pull the wire out."
   ],
   "- **IN**은 펌웨어가 쓰는 **D7** (PA8)이어야 합니다. 지금은 D8에 꽂혀 있습니다.": [
-    "- **IN**은 펌웨어가 쓰는 **D7** (PA8)이어야 합니다. PC 화면의 회로에는 D8에 잘못 꽂혀 있습니다.",
-    "- **IN** must be **D7** (PA8), the pin the firmware uses. In the circuit of the PC screen it is wrongly plugged into D8."
+    "- **IN**은 펌웨어가 쓰는 **D7** (PA8)이어야 합니다. **선 꽂기** 탭에서 고릅니다.",
+    "- **IN** must be **D7** (PA8), the pin the firmware uses. Pick it in the **Wires** tab."
   ],
   "- 모듈 **VCC**를 3V3이 아니라 **5V**(위쪽 레일)에 연결하세요.": [
     "- 모듈 **VCC**는 3V3이 아니라 **5V**(위쪽 레일)에 연결하세요. **선 꽂기** 탭에서 고릅니다.",

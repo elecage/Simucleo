@@ -1184,10 +1184,15 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
   const felt = canShake && canBeFelt(project.parts);
   // (Not while it listens: the microphone would hear the phone shake.)
   useFeel(visuals, project.parts, shaking && felt && runner.running && !senses.mic.on);
-  /** Being graded: what the checks set must stay as set. */
-  const letGo = () => {
-    for (const x of following) x.stop();
-  };
+  /** Being graded: what the checks set must stay as set, so the phone's sensors are let go of. */
+  const [judging, setJudging] = useState(false);
+  const [letGo, setLetGo] = useState(false);
+  const active = [tilt, senses.mic, senses.camera].filter((x) => x.on || ("waiting" in x && x.waiting));
+  useEffect(() => {
+    if (!judging) return setLetGo(false);
+    if (active.length) setLetGo(true);
+    for (const x of active) x.stop();
+  }, [judging, active.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const printed = usePrinted(runner);
   const [drawing, setDrawing] = useState(false);
 
@@ -1354,10 +1359,8 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
       onReached(id, true);
     },
     onMissed: (id: string) => onReached(id, false),
-    onTry: () => {
-      letGo();
-      onTry();
-    },
+    onTry,
+    onTrying: setJudging,
     onProps: (id: string, props: Record<string, string | number>) => setProject((p) => ({ ...p, parts: p.parts.map((q) => (q.id === id ? { ...q, props: { ...q.props, ...props } } : q)) })),
     onCode: () => show("code"),
     onWiring: () => show("edit"),
@@ -1422,6 +1425,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
               : ""}
         </span>
         <div className="tilt-stops">
+          {letGo && <p role="status">{t("채점하는 동안 폰의 센서를 껐습니다.")}</p>}
           {following.filter((x) => !(tab === "operate" && !folded && panel?.id === x.on)).map((x) => <button key={x.label} onClick={x.stop}>{x.label}</button>)}
         </div>
         <div className="bench-tools">
@@ -1523,7 +1527,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
                 return true;
               }}
               onSetProp={onSetProp}
-              onGrade={letGo}
+              onGrading={setJudging}
               hasBackup={false}
               onClose={noop}
               onSendToTeacher={(result, l) => setSharing({ result, lesson: l })}
@@ -1637,8 +1641,8 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
                       </div>
                     )}
                     <Hints key={`hint-${panel.id}`} hints={touchHints(PART_BY_KIND[panel.kind])} />
-                    {panel.kind === "mpu6050" && <TiltBox part={panel.id} tilt={tilt} />}
-                    {SOURCE_OF[panel.kind] && <SenseBox part={panel.id} sense={senses[SOURCE_OF[panel.kind]!]} />}
+                    {panel.kind === "mpu6050" && <TiltBox part={panel.id} tilt={tilt} off={judging} />}
+                    {SOURCE_OF[panel.kind] && <SenseBox part={panel.id} sense={senses[SOURCE_OF[panel.kind]!]} off={judging} />}
                     <Ranges key={`range-${panel.id}`} part={panel} onPropChange={onPropChange} />
                     <Settings key={`set-${panel.id}`} part={panel} onChange={setPartProp} />
                     <Enlarged key={panel.id} part={panel} project={project} visuals={visuals} dark={dark} onPropChange={onPropChange} onAction={onAction} />

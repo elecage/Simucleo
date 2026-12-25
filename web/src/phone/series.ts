@@ -3,12 +3,14 @@
 import { t } from "../i18n/index.ts";
 
 /** What stands behind a number and says what it is of. ("W-" and "V+" are names of wires.) */
-const UNIT = /^\s*(%|°C|°F|°|degrees|deg\/s|deg|℃|C|F|lux|lx|km\/h|m\/s2|m\/s²|m\/s|cm\/s|cm|mm|km|m|mV|V|uA|µA|mA|A|mW|W|kHz|MHz|Hz|ms|us|µs|s|kg|g|ppm|kPa|hPa|Pa|dB|rpm|RPM|N)(?![\p{L}\d_/+-])/u;
+const UNIT = /^\s*(%|°C|°F|°|degrees|deg\/s|deg|℃|C|F|lux|lx|km\/h|m\/s2|m\/s²|m\/s|cm\/s|cm|mm|km|m|mV|V|uA|µA|mA|A|mW|W|kHz|MHz|Hz|ms|us|µs|s|kg|g|ppm|kPa|hPa|Pa|dB|rpm|RPM|N)(?![A-Za-z\d_/+-])/u;
 /** Said in Korean it stands right behind: "25.3도", "3번". */
 const COUNTED = /^\s?(도|퍼센트|럭스|센티미터|밀리미터|미터|밀리초|초|분|번|회|개|명|점|단계|그램|볼트|데시벨)(?![가-힣])/u; // i18n-ok: words looked for in what a program prints
 /** Dates and times of day are no measurements. */
 const CLOCK = /\d+([-/:.])\d+\1\d+|\d+:\d+/g;
 const NUMBER = /(?<![\p{L}\d_.])(?:(?<![^\s=:,;|(])[-+])?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][-+]?\d+)?(?![\d_]|\.\d)/gu;
+/** Which one it is, not how much: "#2", a sensor's address, a card's number. */
+const ID = /#\d+(?![\d.])|(?<![\p{L}\d_.])(?:[0-9A-Fa-f]{2}-[0-9A-Fa-f]{8,}|(?=[0-9]*[A-Fa-f])(?=[A-Fa-f]*[0-9])[0-9A-Fa-f]{8,})(?![\p{L}\d_])/gu;
 /** A word of a name; "D7 (PA8)" are two. */
 const WORD = /^(?:[\p{L}_][\p{L}\d_.]*|\([\p{L}\d_ ]+\))$/u;
 
@@ -28,7 +30,8 @@ function nameIn(before: string): string {
 
 /** The numbers of a line, each with the words before it and its unit: "room 320 lx" is "room (lx)". */
 export function readLine(line: string): Reading[] {
-  const text = line.replace(CLOCK, ";");
+  const ids: string[] = [];
+  const text = line.replace(CLOCK, ";").replace(ID, (id) => `_${ids.push(id.length > 6 ? `…${id.slice(-4)}` : id) - 1}_`);
   const out: Reading[] = [];
   const times = new Map<string, number>();
   let from = 0;
@@ -38,10 +41,11 @@ export function readLine(line: string): Reading[] {
     const rest = text.slice(end);
     // (0x3C, 3V3, 2nd: names, not numbers; 25C, 40% and 25.3도 are.)
     const unit = UNIT.exec(rest) ?? COUNTED.exec(rest);
-    const stuck = !unit && /^[A-Za-z_]+[\p{L}\d_]*/u.exec(rest);
-    const said = nameIn(text.slice(from, m.index));
+    const stuck = !unit && /^[\p{L}_][\p{L}\d_]*/u.exec(rest);
+    const said = nameIn(text.slice(from, m.index)).replace(/_(\d+)_/g, (_, i) => ids[i]);
     from = end + (unit || stuck || [""])[0].length;
-    if (stuck) continue;
+    // ("25도이고": still a value.)
+    if (stuck && !/^[가-힣]/.test(stuck[0])) continue; // i18n-ok: words looked for
     const of = unit && /^[CF℃]$/.test(unit[1]) ? `°${unit[1].replace("℃", "C")}` : unit?.[1];
     const plain = said ? (of ? `${said} (${of})` : said) : (of ?? t("값"));
     const n = (times.get(plain) ?? 0) + 1;

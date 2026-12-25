@@ -86,6 +86,10 @@ test("as they are printed in Korean, and what is no name", () => {
   assert.deepEqual(read("온도 25.3도 습도 40%"), { "온도 (도)": 25.3, "습도 (%)": 40 });
   assert.deepEqual(read("거리 12.5cm, 3번 눌림"), { "거리 (cm)": 12.5, 번: 3 });
   assert.deepEqual(read("온도는 25.3도입니다"), { 온도는: 25.3 });
+  assert.deepEqual(read("온도는 25도이고 습도는 40%입니다"), { 온도는: 25, "습도는 (%)": 40 });
+  assert.deepEqual(read("#2 28-000018DB98E2 80.00 C"), { "#2 …98E2 (°C)": 80 });
+  assert.deepEqual(read("card 04A1B2C3D4 seen"), {});
+  assert.deepEqual(read("steps 12345678"), { steps: 12345678 });
   for (const pair of ["U+ V-", "V+ W-", "W+ U-"]) assert.equal(read(`halls ABC 101  ${pair}  rpm 300`).rpm, 300);
   assert.deepEqual(Object.keys(read("halls ABC 101  W+ V-  rpm 300")), ["halls ABC", "rpm"]);
   for (const way of ["CW ", "CCW"]) assert.deepEqual(read(`rev 1 ${way}: position 800 microsteps = 45.0 deg`), { rev: 1, position: 800, "microsteps (deg)": 45 });

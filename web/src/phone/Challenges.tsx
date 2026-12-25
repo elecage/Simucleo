@@ -36,9 +36,11 @@ interface Props {
   onMissed?: (id: string) => void;
   /** A goal is tried. */
   onTry?: () => void;
+  /** A try is going on, or no more. */
+  onTrying?: (on: boolean) => void;
 }
 
-export function Challenges({ runner, project, devices, done, onDone, onProps, onCode, onWiring, only, own, first, changed, head, foot, onMissed, onTry }: Props) {
+export function Challenges({ runner, project, devices, done, onDone, onProps, onCode, onWiring, only, own, first, changed, head, foot, onMissed, onTry, onTrying }: Props) {
   const list = useMemo(() => {
     if (only) return challengesOf(only, devices, project.parts);
     return [...challengesOf(own ?? [], devices, project.parts), ...challengesFor(devices)];
@@ -57,6 +59,12 @@ export function Challenges({ runner, project, devices, done, onDone, onProps, on
   // What was found is about the program as it was.
   useEffect(() => setSaid(null), [code?.files]);
 
+  const busy = !!trying;
+  useEffect(() => {
+    if (!busy) return;
+    onTrying?.(true);
+    return () => onTrying?.(false);
+  }, [busy]); // eslint-disable-line react-hooks/exhaustive-deps
   const attempt = (c: Challenge) => {
     cancel.current?.();
     onTry?.();

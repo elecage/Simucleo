@@ -56,8 +56,8 @@ interface Props {
   onStart(lesson: Lesson): Promise<boolean>;
   /** Change a property of the first part of `kind` (grading stimuli). */
   onSetProp(kind: string, prop: string, value: number | string): void;
-  /** A grading run begins. */
-  onGrade?(): void;
+  /** A grading run is going on, or no more. */
+  onGrading?(on: boolean): void;
   /** A project saved before the last lesson replaced it, if any. */
   onRestoreBackup?: () => void;
   hasBackup: boolean;
@@ -113,7 +113,7 @@ export function LessonPanel({
   netlist,
   onStart,
   onSetProp,
-  onGrade,
+  onGrading,
   onRestoreBackup,
   hasBackup,
   onClose,
@@ -157,6 +157,12 @@ export function LessonPanel({
   useEffect(() => {
     if (loaded && !solo) void idbSet(ACTIVE_KEY, activeId && activeId !== PREVIEW_ID ? activeId : "");
   }, [activeId, loaded, solo]);
+  const busy = !!grading;
+  useEffect(() => {
+    if (!busy) return;
+    onGrading?.(true);
+    return () => onGrading?.(false);
+  }, [busy]); // eslint-disable-line react-hooks/exhaustive-deps
   // Stop a grading run when the panel goes away.
   useEffect(() => () => cancelGrade.current?.(), []);
 
@@ -336,7 +342,6 @@ export function LessonPanel({
       return;
     }
     setMessage(null);
-    onGrade?.();
     const plan = lessonPlan(lesson, (kind, prop) => project.parts.find((p) => p.kind === kind)?.props[prop]);
     const total = plan.ms;
     const stimuli = plan.stimuli.map((s) => ({ s, done: false, released: false }));

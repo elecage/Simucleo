@@ -16,7 +16,7 @@ interface Props {
   /** Add the link's lesson result to the teacher view (without opening the project). */
   onAddResult?: () => void;
   /** The link's task: `started` here before; `onPhone`: only the phone screen can open it. */
-  task?: { started?: boolean; onPhone?: () => void; /** What is given has changed since it was started: from the start again. */ onFresh?: () => void };
+  task?: { started?: boolean; /** Chosen in a course, not from a link. */ inCourse?: boolean; onPhone?: () => void; /** What is given has changed since it was started: from the start again. */ onFresh?: () => void };
 }
 
 const BADGE: Record<string, string> = { verified: t("✅ 검증됨"), tampered: t("⚠ 변조됨"), unverified: t("검증 안 됨") };
@@ -28,10 +28,10 @@ export function ReceiveDialog({ incoming, current, lessonTitle, onOpen, onCancel
   /** A result from a student, for the teacher: collecting it is what the link is for. */
   const collect = !!r?.result?.file && !!onAddResult;
   return (
-    <div className="overlay" role="dialog" aria-label={t("공유 링크 열기")}>
+    <div className="overlay" role="dialog" aria-label={task?.inCourse ? t("고친 과제 열기") : t("공유 링크 열기")}>
       <div className="overlay-box share-box receive-box">
         <header>
-          <b>{t("🔗 공유 링크 열기")}</b>
+          <b>{task?.inCourse ? t("고친 과제 열기") : t("🔗 공유 링크 열기")}</b>
         </header>
         <div className="share-main">
           {!r ? (
@@ -46,7 +46,7 @@ export function ReceiveDialog({ incoming, current, lessonTitle, onOpen, onCancel
             </>
           ) : (
             <>
-              <p>{t("이 링크에 든 것:")}</p>
+              {!task?.inCourse && <p>{t("이 링크에 든 것:")}</p>}
               <ul className="share-summary" data-testid="receive-summary">
                 {r.task && (
                   <li data-testid="receive-task">

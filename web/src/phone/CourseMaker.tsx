@@ -5,7 +5,7 @@ import { t } from "../i18n";
 import type { Lesson } from "../lessons/types";
 import { itemTitle, MAX_ITEMS, type Course, type CourseItem } from "../share/course";
 import { Back } from "./back";
-import { loadSent, type SentTask } from "./sentTasks";
+import { loadSent, newerOf, type SentTask } from "./sentTasks";
 
 interface Props {
   course: Course;
@@ -38,6 +38,11 @@ export function CourseMaker({ course, bundled, mine, onChange, onSend, onClose }
   const has = (test: (x: CourseItem) => boolean) => c.items.some(test);
   const own = mine.filter((l) => !has((x) => "made" in x && x.made.id === l.id));
   const tasks = sent.filter((s) => !has((x) => "task" in x && x.task.id === s.task.id));
+  /** (Not if that one is in the course as well: then they are two tasks.) */
+  const newer = (x: CourseItem) => {
+    const s = "task" in x ? newerOf(x.task.id, sent) : undefined;
+    return s && tasks.includes(s) ? s : undefined;
+  };
   const tracks = [...new Set(bundled.map((l) => l.track ?? t("기타")))];
   const wrong = !c.title.trim() ? t("묶음 이름을 쓰세요.") : !c.items.length ? t("레슨이나 과제를 하나 이상 넣으세요.") : null;
   return (
@@ -63,6 +68,12 @@ export function CourseMaker({ course, bundled, mine, onChange, onSend, onClose }
                   <button disabled={i === c.items.length - 1} onClick={() => move(i, 1)} aria-label={t("{title|을/를} 아래로", { title: itemTitle(x, titleOf) })}>↓</button>
                   <button onClick={() => set({ items: c.items.filter((_, j) => j !== i) })}>{t("빼기")}</button>
                 </span>
+                {newer(x) && (
+                  <span className="course-newer">
+                    <small>{t("이 회로로 더 나중에 보낸 과제가 있습니다: {title}", { title: newer(x)!.task.title })}</small>
+                    <button onClick={() => set({ items: c.items.map((y, j) => (j === i ? { task: newer(x)!.task, project: JSON.parse(newer(x)!.project) } : y)) })}>{t("바꾸기")}</button>
+                  </span>
+                )}
               </li>
             ))}
           </ol>

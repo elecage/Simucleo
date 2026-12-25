@@ -209,7 +209,7 @@ export async function readBackup(text: string, catalog: Catalog): Promise<{ at: 
     else if (key === SENT) to = list(v).flatMap((x) => {
       const s = object(x);
       const item = s && typeof s.project === "string" ? readItem({ task: s.task, project: fromJson(s.project) }, catalog) : null;
-      return item && "task" in item ? [{ task: item.task, project: JSON.stringify(item.project), at: Number(s!.at) || 0 }] : [];
+      return item && "task" in item ? [{ task: item.task, project: JSON.stringify(item.project), at: Number(s!.at) || 0, ...(typeof s!.from === "string" && /^[\w:-]{1,140}$/.test(s!.from) ? { from: s!.from } : {}) }] : [];
     });
     if (to === null) bad++;
     else out.set(key, to);

@@ -807,7 +807,11 @@ export function PhoneApp() {
           bundled={LESSONS.filter((e) => usable(e) && !e.lesson.pcOnly).map((e) => e.lesson)}
           mine={(myLessons ?? []).filter(usable).map((e) => e.lesson)}
           onChange={(course) => void keepCourse({ course, own: true })}
-          onSend={(course) => setSending({ course })}
+          onSend={(course) => {
+            // (With what was brought up to date as it was opened.)
+            void keepCourse({ course, own: true });
+            setSending({ course });
+          }}
           onClose={() => {
             setCourseMaker(null);
             setListSeq((n) => n + 1);
@@ -889,6 +893,7 @@ export function PhoneApp() {
           }}
         />
       )}
+      {incoming?.inCourse && <Back to={() => setIncoming(null)} />}
       {backup && <Back to={() => setBackup(null)} />}
       {backup && (
         <BackupBox
@@ -1004,7 +1009,7 @@ export function PhoneApp() {
           incoming={incoming}
           current={{ name: "", parts: 0, wires: 0, dirty: false }}
           lessonTitle={(incoming.received?.lesson && lessonById(incoming.received.lesson)?.title) || null}
-          task={{ started: !!incoming.started, onFresh: incoming.revised ? () => void startTask(incoming.received!, undefined, incoming.inCourse) : undefined }}
+          task={{ started: !!incoming.started, inCourse: incoming.inCourse, onFresh: incoming.revised ? () => void startTask(incoming.received!, undefined, incoming.inCourse) : undefined }}
           onAddResult={async () => {
             const { result } = incoming.received!;
             const link = findFragment(location.hash) ?? undefined;
@@ -1159,6 +1164,11 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
     setProject((p) => ({ ...p, parts: p.parts.map((q) => (q.id === id ? { ...q, props: { ...q.props, ...props } } : q)) }));
 
   const tilt = useTilt(moveByPhone);
+  // (The part was taken out of the circuit.)
+  const tilted = !tilt.on || project.parts.some((p) => p.id === tilt.on);
+  useEffect(() => {
+    if (!tilted) tilt.stop();
+  }, [tilted]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const setPartProp = (id: string, key: string, value: string) =>
     setProject((p) => ({ ...p, parts: p.parts.map((q) => (q.id === id ? { ...q, props: { ...q.props, [key]: value } } : q)) }), true);
@@ -1329,7 +1339,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
         <button className="primary run" onClick={() => (running ? pause() : run())} disabled={!loaded}>
           {running ? t("⏸ 일시정지") : t("▶ 실행")}
         </button>
-        {tryIt.length > 0 && <Tips tips={project.parts.some((p) => p.kind === "mpu6050") ? [{ text: t("📱 버튼을 켜고 폰을 기울여 보세요."), pc: false, inside: false }, ...tryIt] : tryIt} onInside={() => show("inside")} />}
+        {tryIt.length > 0 && <Tips tips={project.parts.some((p) => p.kind === "mpu6050") ? [{ text: t("‘폰을 기울여 움직이기’를 누르고 폰을 기울여 보세요."), pc: false, inside: false }, ...tryIt] : tryIt} onInside={() => show("inside")} />}
       </header>
 
       <div className="bench-circuit">
@@ -1640,7 +1650,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
           done={opened.done}
           onSend={(task, given) => {
             setOwnGoals({ list: task.goals.filter((g) => g.check) });
-            void addSent({ task, project: JSON.stringify(givenFor(JSON.parse(serialize(given, task.title)))), at: Date.now() });
+            void addSent({ task, project: JSON.stringify(givenFor(JSON.parse(serialize(given, task.title)))), at: Date.now(), from: opened.saveAs });
             setSharing({ lesson: null, task, project: given });
           }}
           onTry={(list, first) => {

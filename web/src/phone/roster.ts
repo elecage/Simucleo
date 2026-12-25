@@ -14,7 +14,7 @@ export interface Roster {
 const MAX = { rosters: 50, students: 200, name: 60 };
 
 /** The first line of a table: what its columns are. */
-const HEAD = /^(\s*(번호|이름|성명|학번|학년|반|no\.?|number|name|class|grade))+\s*$/iu; // i18n-ok: words looked for
+const HEAD = /^(\s*(번호|이름|성명|학번|학년|반|순번|연번|성별|비고|no\.?|number|name|class|grade))+\s*$/iu; // i18n-ok: words looked for
 
 /** Names from a pasted list: one a line, or a table's cells (a number of its own goes with its name). */
 export function namesIn(text: string): string[] {
@@ -26,13 +26,32 @@ export function namesIn(text: string): string[] {
 /** The words of a name, without the class and the numbers; and the numbers. */
 function read(name: string) {
   const s = name.normalize("NFC").toLowerCase().replace(/\(\d+\)$/, "");
+  // ("하나반", a class with a name, stays: only what a number stands before goes.)
+  const words = s.replace(/\d+\s*(학년|반|번|호|grade|class|no\.?)?/g, " ").split(/[^\p{L}]+/u).filter(Boolean);
   // The school class is not the student's number.
   const of = (what: string) => Number(s.match(new RegExp(`(\\d+)\\s*${what}`))?.[1]) || undefined;
   const numbers = (s.replace(/\d+\s*(학년|반)/g, " ").match(/\d+/g) ?? []).map(Number);
-  // ("하나반", a class with a name, stays: only what a number stands before goes.)
-  const words = s.replace(/\d+\s*(학년|반|번|호|grade|class|no\.?)?/g, " ").split(/[^\p{L}]+/u).filter(Boolean);
-  return { words: words.join(" "), glued: words.join(""), numbers, grade: of("학년"), room: of("반") }; // i18n-ok: words looked for
+  return { words: words.join(" "), glued: words.join(""), numbers, places: placesIn(s, of("학년"), of("반")) }; // i18n-ok: words looked for
 }
+
+interface Place {
+  grade?: number;
+  room?: number;
+}
+/** The class a name says it is of; several where it can be read in several ways. */
+function placesIn(s: string, grade?: number, room?: number): Place[] {
+  if (grade || room) return [{ grade, room }];
+  const parts = s.match(/(?<!\d)(\d{1,2})\s*-\s*(\d{1,2})(?:\s*-\s*\d{1,2})?(?!\d)/);
+  if (parts) {
+    const [a, b] = [Number(parts[1]), Number(parts[2])];
+    // "2-3-1" is a class and a number; "2-3" may be a class, or a number in class 2.
+    return parts[0].split("-").length === 3 ? [{ grade: a, room: b }] : [{ grade: a, room: b }, { room: a }];
+  }
+  // A student's number of the school: 2 03 01, or 2 3 01.
+  const code = s.match(/(?<!\d)(\d)(\d{1,2})\d{2}(?!\d)/);
+  return code ? [{ grade: Number(code[1]), room: Number(code[2]) }] : [];
+}
+const clash = (a?: number, b?: number) => a !== undefined && b !== undefined && a !== b;
 
 /** Whose of the class a result is: undefined if it cannot be told. */
 export function whose(name: string, r: Roster): string | undefined {
@@ -41,11 +60,15 @@ export function whose(name: string, r: Roster): string | undefined {
   if (r.students.includes(name)) return name;
   const a = read(name);
   if (!a.glued) return undefined;
-  // Written with another class than this one: somebody else of that name.
-  const here = read(r.name);
-  if ((a.room && here.room && a.room !== here.room) || (a.grade && here.grade && a.grade !== here.grade)) return undefined;
+  const [here] = read(r.name).places;
+  /** Written with another class than the student's: somebody else of that name. */
+  const elsewhere = (b: ReturnType<typeof read>) => {
+    const [own] = b.places.length === 1 ? b.places : [];
+    const [grade, room] = [own?.grade ?? here?.grade, own?.room ?? here?.room];
+    return a.places.length > 0 && a.places.every((p) => clash(p.grade, grade) || clash(p.room, room));
+  };
   const all = r.students.map((s) => ({ s, ...read(s) }));
-  const found = all.filter((b) => b.glued === a.glued);
+  const found = all.filter((b) => b.glued === a.glued && !elsewhere(b));
   if (found.length === 1) {
     // Another number is another one, whom the list does not have.
     const [b] = found;

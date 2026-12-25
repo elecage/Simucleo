@@ -39,6 +39,11 @@ test("the digital level follows the phone, from the way it is held; dragging goe
   await page.waitForTimeout(80);
   await hold(page, 40, 20);
   await expect(button(page, "■ 폰 기울이기 멈추기")).toBeVisible();
+  // Not over the schematic's own buttons.
+  await button(page, "회로도").tap();
+  const [stop, bar] = [(await button(page, "■ 폰 기울이기 멈추기").boundingBox())!, (await page.locator(".schematic-bar").boundingBox())!];
+  expect(stop.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+  await button(page, "브레드보드").tap();
   await page.getByRole("button", { name: /^가속도·자이로/ }).tap();
   await expect(board(page)).toHaveAttribute("data-pitch", "10");
   // Stopped: it stays as it was.

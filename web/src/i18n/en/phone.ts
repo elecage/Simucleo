@@ -1,7 +1,7 @@
 // The phone screen (src/phone).
 export const PHONE: Record<string, string> = {
   // ---------------------------------------------------------------- tilting the phone
-  "📱 버튼을 켜고 폰을 기울여 보세요.": "Switch on the 📱 button and tilt your phone.",
+  "‘폰을 기울여 움직이기’를 누르고 폰을 기울여 보세요.": "Tap “Move it by tilting the phone” and tilt your phone.",
   "📱 폰을 기울여 움직이기": "📱 Move it by tilting the phone",
   "■ 폰 기울이기 멈추기": "■ Stop following the phone",
   "지금 자세를 수평으로": "Level is how I hold it now",

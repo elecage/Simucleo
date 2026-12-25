@@ -994,7 +994,10 @@ export function App() {
       )}
       {backupOpen && (
         <BackupBox
-          onPhone={() => switchView("phone", true)}
+          onPhone={() => {
+            sessionStorage.setItem("phone.list", "mine");
+            switchView("phone", true);
+          }}
           onBack={() => {
             void idbGet<unknown>(MINE_KEY).then((l) => setMyLessons(Array.isArray(l) ? l.map(normalizeLesson).filter((x): x is Lesson => x !== null) : []));
             // (The panel keeps the progress itself.)

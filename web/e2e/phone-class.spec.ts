@@ -111,6 +111,68 @@ test("a course: a task and a lesson in order, done by a student; who has not han
   await toc.locator("[data-item='0']").tap();
   await expect(student.locator(".task-note")).toContainText("빨간 선부터 이으세요");
 
+  // ---- another circuit and code to start from: other things are checked, so another task
+  await page.goto("/");
+  await mine(page);
+  await page.locator("[data-mine]").first().tap();
+  const lend = async (choice: string, code: boolean) => {
+    await button(page, "회로 메뉴").tap();
+    await button(page, "📝 과제로 내기 (선생님)").tap();
+    await dialog(page, "과제로 내기").getByText(choice).tap();
+    if (code) await dialog(page, "과제로 내기").getByText("지금 이 코드").tap();
+    await button(page, "링크·QR 만들기").tap();
+    await link(page);
+    await button(page, "공유 닫기").tap();
+    const maker = dialog(page, "과제로 내기");
+    if (await maker.count()) await maker.getByRole("button", { name: "닫기" }).tap();
+    await page.waitForTimeout(500);
+  };
+  const resend = async () => {
+    await page.goto("/");
+    await mine(page);
+    await page.locator("[data-course]").tap();
+    await button(page, "고치기·보내기").tap();
+  };
+  await lend("빈 보드", false);
+  await resend();
+  await expect(maker.locator(".course-newer")).toContainText("전등 잇기");
+  await fits(page);
+  await button(page, "바꾸기").tap();
+  await expect(maker.locator(".course-newer")).toHaveCount(0);
+  await expect(maker.locator(".course-items li")).toHaveCount(2);
+  const opens = async () => {
+    await button(page, "링크·파일로 보내기").tap();
+    const to = await link(page);
+    await student.goto("/");
+    await student.goto(to);
+    await button(student, "고친 묶음 열기").tap();
+    await expect(toc).toBeVisible();
+    await toc.locator("[data-item='0']").tap();
+  };
+  await opens();
+  await expect(student.getByTestId("task-wiring")).toBeVisible();
+  await page.goto("/");
+  await mine(page);
+  await page.locator("[data-mine]").first().tap();
+  await lend("빈 보드", true);
+  await resend();
+  await expect(maker.locator(".course-newer")).toHaveCount(0);
+  await opens();
+  // Another start of the same task: asked, and "back" is to the contents.
+  const asked = dialog(student, "고친 과제 열기");
+  await expect(asked).toBeVisible();
+  await fits(student);
+  await student.goBack();
+  await expect(asked).toHaveCount(0);
+  await expect(toc).toBeVisible();
+  await toc.locator("[data-item='0']").tap();
+  await button(student, "이어서 하기").tap();
+  await expect(student.getByTestId("task-wiring")).toBeVisible();
+  await student.goBack();
+  await expect(toc).toBeVisible();
+  await toc.locator("[data-item='0']").tap();
+  await expect(student.getByTestId("task-wiring")).toBeVisible();
+
   // ---- the class
   await page.goto("/");
   await page.goto(handed);

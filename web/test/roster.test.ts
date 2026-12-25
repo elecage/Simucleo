@@ -36,6 +36,13 @@ test("several classes: another class's student of the same name", () => {
   assert.equal(m.whose("1학년 3반 김하나", three), undefined);
   assert.equal(m.whose("김하나", three), "김하나");
   assert.equal(m.whose("2반 김하나", { id: "c", name: "2반", students: ["1 김하나"] }), "1 김하나", "the class is no number of a student");
+  for (const n of ["2-1 김하나", "20201 김하나", "1-3-4 김하나"]) assert.equal(m.whose(n, three), undefined, n);
+  for (const n of ["3-1 김하나", "2-3 김하나", "2-3-1 김하나", "20301 김하나", "2301 김하나"]) assert.equal(m.whose(n, three), "김하나", n);
+  const mixed = { id: "m", name: "화요일 수업", students: ["2반 1번 김하나"] };
+  assert.equal(m.whose("3반 1번 김하나", mixed), undefined);
+  assert.equal(m.whose("2반 1번 김하나", mixed), "2반 1번 김하나");
+  assert.deepEqual(m.namesIn("순번 성명 비고\n1 김하나"), ["1 김하나"]);
+  assert.deepEqual(m.namesIn("학번,이름,성별\n1,김하나,여"), ["1 김하나 여"]);
   const s = m.sortOut(["2반 김하나", "최영", "손님", "이두리"], three, [two, three]);
   assert.deepEqual([s.others, s.elsewhere], [["손님"], ["2반 김하나", "최영"]]);
 });

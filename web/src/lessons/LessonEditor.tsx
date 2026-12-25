@@ -25,6 +25,8 @@ interface Props {
   project: Project;
   wiring: WiringContext;
   /** Store in "내 레슨". */
+  /** With the time of its last change. */
+  stamp(l: Lesson): Lesson;
   onSaveMine(l: Lesson): void;
   /** Run the draft on the current project. */
   onPreview(l: Lesson): void;
@@ -292,7 +294,7 @@ export function CheckForm({ c, onChange, onRemove, onMove }: { c: Check; onChang
   );
 }
 
-export function LessonEditor({ draft, onChange, examples, project, wiring, onSaveMine, onPreview, onNew, onShare, onClose }: Props) {
+export function LessonEditor({ draft, onChange, examples, project, wiring, stamp, onSaveMine, onPreview, onNew, onShare, onClose }: Props) {
   const [stimuliText, setStimuliText] = useState(() => JSON.stringify(draft.grade?.stimuli ?? [], null, 1));
   const [stimuliError, setStimuliError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -620,7 +622,7 @@ export function LessonEditor({ draft, onChange, examples, project, wiring, onSav
               </button>
               <button
                 disabled={errors.length > 0}
-                onClick={() => download(`${draft.id}.json`, new Blob([json], { type: "application/json" }))}
+                onClick={() => download(`${draft.id}.json`, new Blob([JSON.stringify(stamp(draft), null, 2) + "\n"], { type: "application/json" }))}
                 title={t("web/lessons/에 넣거나 다른 선생님께 줄 수 있는 파일")}
               >
                 {t("JSON 파일로 내려받기")}

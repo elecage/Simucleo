@@ -181,7 +181,8 @@ test("a lesson of two steps: made, tried, sent, done", async ({ page, browser })
   // A file of it is one the PC's editor takes.
   const saved = page.waitForEvent("download");
   await button(page, /레슨 파일로 저장/).tap();
-  expect(JSON.parse(readFileSync(await (await saved).path(), "utf8"))).toMatchObject({ title: "전등 켜기", steps: [{ title: "잇기" }, { title: "켜기" }] });
+  const old = JSON.parse(readFileSync(await (await saved).path(), "utf8"));
+  expect(old).toMatchObject({ title: "전등 켜기", steps: [{ title: "잇기" }, { title: "켜기" }] });
   await maker.getByLabel("레슨 소개").fill("버튼으로 LED를 켜 봅니다.");
   await button(page, "링크·QR 만들기").tap();
   const newer = await link(page);
@@ -229,6 +230,10 @@ test("a lesson of two steps: made, tried, sent, done", async ({ page, browser })
   await button(pc, "새로 시작").click();
   await expect(leds).toHaveCount(0);
   await expect(pc.locator(".lesson-step")).toHaveCount(2);
+  // A file from before does not go over it.
+  await button(pc, "← 목록").click();
+  await pc.locator(".lesson-mine input[type=file]").setInputFiles({ name: "old.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ ...old, changed: "2020-01-01T00:00:00.000Z" })) });
+  await expect(pc.locator(".lesson-mine").getByRole("alert")).toContainText("더 새로운 레슨이 있어");
 });
 
 test("the circuit as an SVG picture", async ({ page }) => {

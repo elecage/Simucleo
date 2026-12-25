@@ -276,6 +276,7 @@ export const PHONE: Record<string, string> = {
   "같은 부품 {n}개 가운데 하나만 맞아도 통과합니다.": "There are {n} of this part: one of them doing so is enough.",
   "LCD는 °, µ, Ω를 다르게 씁니다. 코드에는 이렇게 쓰세요: {code}": "An LCD writes °, µ and Ω differently. In the code, write: {code}",
   "선생님이 이 레슨을 고쳤습니다. 처음에 받는 회로나 코드도 바뀌었습니다. 이어서 하면 설명과 확인할 것만 바뀝니다. 새 회로가 필요하면 새로 시작하세요.": "A newer version of a lesson you have. The circuit or code it starts with has changed too. If you go on, only the text and the checks change; for the new circuit, start again.",
+  "{file}: ‘내 레슨’에 더 새로운 레슨이 있어 바꾸지 않았습니다. 이 파일을 쓰려면 먼저 ‘내 레슨’에서 지우세요.": "{file}: “My lessons” has a newer version, so nothing was changed. To use this file, first remove that one from “My lessons”.",
   "코드 탭에서 빌드하면 ‘내 회로로 해 보기’를 쓸 수 있습니다.": "Build in the Code tab to use “Try with my circuit”.",
   "학생은 시작 코드부터 고쳐 나갑니다. 버튼을 누르면 켜지는 것처럼 시작 코드만으로 이미 되는 목표도 있으니, 다른 목표도 함께 넣으세요.": "Students begin with the starter code. Some goals, such as lighting up while a button is pressed, are met by it alone, so add other goals too.",
   "선생님이 이 레슨을 고쳤습니다. 설명만 바뀌고, 하던 작업은 그대로 남습니다.": "A newer version of a lesson you have. Only the explanations change; what you have done stays.",

@@ -16,7 +16,7 @@ import { involved, type Involved } from "./fromWiring";
 import { LESSONS, type LessonEntry } from "./index";
 import { seal } from "./integrity";
 import { Markdown } from "./Markdown";
-import { PREVIEW_ID } from "./mine";
+import { placeLesson, PREVIEW_ID } from "./mine";
 import { parseLesson, validateLesson } from "./validate";
 import {
   ACTIVE_KEY,
@@ -484,6 +484,8 @@ export function LessonPanel({
     for (const f of files) {
       const r = parseLesson(await f.text(), KINDS);
       if (r.lesson && LESSONS.some((e) => e.lesson.id === r.lesson!.id)) errors.push(t("{file}: id '{id}'가 기본 실습과 같습니다", { file: f.name, id: r.lesson.id }));
+      // (A file kept from before does not go over what was changed since.)
+      else if (r.lesson && placeLesson(myLessons, r.lesson, () => false).is === "older") errors.push(t("{file}: ‘내 레슨’에 더 새로운 레슨이 있어 바꾸지 않았습니다. 이 파일을 쓰려면 먼저 ‘내 레슨’에서 지우세요.", { file: f.name }));
       else if (r.lesson) ok.push(r.lesson);
       else errors.push(`${f.name}: ${r.errors.join("; ")}`);
     }

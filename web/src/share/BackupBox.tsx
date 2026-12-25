@@ -24,6 +24,7 @@ function What({ e }: { e: Entries }) {
       <li>{t("내 회로와 과제 {n}개", { n: n.circuits })}</li>
       <li>{t("고친 예제와 실습 {n}개", { n: n.others })}</li>
       <li>{t("내 레슨 {n}개", { n: n.lessons })}</li>
+      <li>{t("수업 묶음 {n}개", { n: n.courses })}</li>
       <li>{t("모은 결과 {n}개", { n: n.results })}</li>
     </ul>
   );

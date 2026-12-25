@@ -1,5 +1,6 @@
 // Opening a link that is for a lesson someone made, or for a teacher's
 // answer: what it is, and where it goes. Its strings are shown as text only.
+import { itemTitle, type Course } from "./course";
 import type { Lesson } from "../lessons/types";
 import { t } from "../i18n";
 import type { Reply } from "./reply";
@@ -40,6 +41,40 @@ export function ReceiveLesson({ lesson, is, afresh, onOpen, onCancel }: LessonPr
       </p>
       <div className="share-row">
         <button className="primary" onClick={onOpen}>{is === "same" ? t("이어서 하기") : is === "older" ? t("내 레슨에 있는 것 열기") : is === "new" ? t("내 레슨에 담고 열기") : t("고친 레슨 열기")}</button>
+        <button onClick={onCancel}>{t("취소")}</button>
+      </div>
+    </Box>
+  );
+}
+
+interface CourseProps {
+  course: Course;
+  bad: number;
+  is: "new" | "same" | "changed" | "older";
+  titleOf: (id: string) => string | undefined;
+  /** On the PC screen: courses are done on the phone's. */
+  onPhone?: () => void;
+  onOpen?(): void;
+  onCancel(): void;
+}
+
+export function ReceiveCourse({ course, bad, is, titleOf, onPhone, onOpen, onCancel }: CourseProps) {
+  return (
+    <Box title={t("수업 묶음 받기")}>
+      <p data-testid="receive-course">🎒 <b>{course.title}</b> · {t("{n}개", { n: course.items.length })}</p>
+      {course.note && <p className="share-text">{course.note}</p>}
+      <ol className="share-text">{course.items.slice(0, 12).map((x, i) => <li key={i}>{itemTitle(x, titleOf)}</li>)}</ol>
+      {bad > 0 && <p className="hint warn">{t("읽지 못한 것 {n}개는 뺍니다.", { n: bad })}</p>}
+      <p className="hint">
+        {onPhone ? t("수업 묶음은 폰 화면에서 합니다. PC에서도 폰 화면을 열 수 있습니다.")
+        : is === "same" ? t("이미 받은 수업 묶음입니다. 하던 것을 이어서 합니다.")
+        : is === "older" ? t("예전에 보낸 링크입니다. 가지고 있는 묶음이 더 새것이라 바꾸지 않습니다.")
+        : is === "changed" ? t("이미 받은 수업 묶음의 고친 판입니다. 하던 것은 그대로입니다.")
+        : t("‘내 것’에 담깁니다. 다른 회로와 실습은 그대로입니다.")}
+      </p>
+      <div className="share-row">
+        {onPhone && <button className="primary" onClick={onPhone}>{t("폰 화면에서 열기")}</button>}
+        {onOpen && <button className="primary" onClick={onOpen}>{is === "new" ? t("담고 열기") : is === "changed" ? t("고친 묶음 열기") : t("이어서 하기")}</button>}
         <button onClick={onCancel}>{t("취소")}</button>
       </div>
     </Box>

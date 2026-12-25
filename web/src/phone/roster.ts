@@ -1,8 +1,7 @@
 // "우리 반": a class's names, and which result is whose. Students write their
 // names as they like ("3학년 2반 12번 김하나", "김하나"), so a result is
 // matched by the name in it; what cannot be told is left for the teacher.
-// Pure but for the storage; tests in test/roster.test.ts.
-import { idbGet, idbUpdate } from "../editor/project.ts";
+// Pure; kept by rosterStore.ts; tests in test/roster.test.ts.
 import { t } from "../i18n/index.ts";
 
 export interface Roster {
@@ -12,7 +11,6 @@ export interface Roster {
   /** Names on results that the teacher gave to a student ("": to none of them). */
   as?: Record<string, string>;
 }
-export const ROSTERS = "rosters";
 const MAX = { rosters: 50, students: 200, name: 60 };
 
 /** Names from a pasted list: one a line, or a table's cells (a number of its own goes with its name). */
@@ -77,5 +75,3 @@ export function readRosters(raw: unknown): Roster[] {
     return [{ id: x.id, name: typeof x.name === "string" ? x.name.slice(0, MAX.name) : t("우리 반"), students, ...(as.length ? { as: Object.fromEntries(as) } : {}) }];
   });
 }
-export const loadRosters = async () => readRosters(await idbGet<unknown>(ROSTERS));
-export const changeRosters = (f: (all: Roster[]) => Roster[]) => idbUpdate<unknown>(ROSTERS, (old) => f(readRosters(old)));

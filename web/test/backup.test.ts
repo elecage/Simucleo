@@ -33,7 +33,7 @@ test("what goes out comes back the same, and nothing else goes out", async () =>
   const back = await readBackup(text, CATALOG);
   assert.equal(back.bad, 0);
   assert.deepEqual(Object.fromEntries(back.entries), Object.fromEntries(from));
-  assert.deepEqual(counts(back.entries), { circuits: 1, others: 1, lessons: 1, results: 1 });
+  assert.deepEqual(counts(back.entries), { circuits: 1, others: 1, lessons: 1, courses: 0, results: 1 });
   assert.equal(merge(from, back.entries).put.size, 0, "twice is once");
   assert.equal(merge(from, back.entries).states.length, 0);
   assert.equal(merge(new Map(), back.entries).put.size, from.size, "on another phone: all of it");

@@ -6,7 +6,8 @@ import { csvCell, lessonCell, entryKey, type LessonColumn, type Merged } from ".
 import { slug } from "../run/ProjectMenu";
 import { ConfirmButton } from "./ConfirmButton";
 import { handOver } from "./handOver";
-import { changeRosters, loadRosters, namesIn, sortOut, type Roster } from "./roster";
+import { namesIn, sortOut, type Roster } from "./roster";
+import { changeRosters, loadRosters } from "./rosterStore";
 import { loadSent } from "./sentTasks";
 import { newId } from "./work";
 

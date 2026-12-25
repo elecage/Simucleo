@@ -13,6 +13,8 @@ import type { Kept } from "../phone/results.ts";
 import type { State, Work } from "../phone/work.ts";
 import { t } from "../i18n/index.ts";
 import { ElfError, readElf } from "./elf.ts";
+import { readRosters, type Roster } from "../phone/roster.ts";
+import { readCourse, readItem, type Course } from "./course.ts";
 import { readReply, type Reply } from "./reply.ts";
 import { readTask } from "./task.ts";
 
@@ -31,9 +33,12 @@ const LESSONS = "lessons:mine";
 const PROGRESS = "lessons:progress";
 const STUDENT = "lessons:student";
 const RESULTS = "phone-results";
+const ROSTERS = "rosters";
+const COURSES = "courses";
+const SENT = "tasks-sent";
 const REPLIES = ["replies-sent", "replies-got"];
 /** Is it something a backup has? (Not what is made again: the last builds' states, the editor's autosave.) */
-export const belongs = (key: string) => WORK.test(key) || DRAFT.test(key) || CIRCUIT.test(key) || [LESSONS, PROGRESS, STUDENT, RESULTS, ...REPLIES].includes(key);
+export const belongs = (key: string) => WORK.test(key) || DRAFT.test(key) || CIRCUIT.test(key) || [LESSONS, PROGRESS, STUDENT, RESULTS, ROSTERS, COURSES, SENT, ...REPLIES].includes(key);
 
 const b64 = (bytes: Uint8Array) => {
   let s = "";
@@ -48,6 +53,13 @@ export function writeBackup(entries: Entries, now: string): string {
 /** Does a file's JSON say it is one? */
 export const isBackup = (raw: unknown): boolean => !!raw && typeof raw === "object" && (raw as { format?: unknown }).format === BACKUP_FORMAT;
 
+const fromJson = (s: string): unknown => {
+  try {
+    return JSON.parse(s);
+  } catch {
+    return null;
+  }
+};
 type Raw = Record<string, unknown>;
 const object = (v: unknown): Raw | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Raw) : null);
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
@@ -189,6 +201,16 @@ export async function readBackup(text: string, catalog: Catalog): Promise<{ at: 
     else if (key === STUDENT) to = str(v, 60) || null;
     else if (key === RESULTS) to = await resultsOf(v);
     else if (REPLIES.includes(key)) to = list(v).map(readReply).filter((r) => !!r);
+    else if (key === ROSTERS) to = readRosters(v);
+    else if (key === COURSES) to = list(v).flatMap((x) => {
+      const course = readCourse(object(x)?.course, catalog)?.course;
+      return course ? [{ course, ...(object(x)!.own === true ? { own: true } : {}) }] : [];
+    });
+    else if (key === SENT) to = list(v).flatMap((x) => {
+      const s = object(x);
+      const item = s && typeof s.project === "string" ? readItem({ task: s.task, project: fromJson(s.project) }, catalog) : null;
+      return item && "task" in item ? [{ task: item.task, project: JSON.stringify(item.project), at: Number(s!.at) || 0 }] : [];
+    });
     if (to === null) bad++;
     else out.set(key, to);
   }
@@ -202,6 +224,7 @@ export function counts(e: Entries) {
     circuits: works.filter((k) => k.startsWith("phone:my:")).length,
     others: works.filter((k) => !k.startsWith("phone:my:")).length,
     lessons: ((e.get(LESSONS) as Lesson[] | undefined) ?? []).length,
+    courses: ((e.get(COURSES) as unknown[] | undefined) ?? []).length,
     results: ((e.get(RESULTS) as Kept[] | undefined) ?? []).length,
   };
 }
@@ -249,6 +272,24 @@ export function merge(here: Entries, from: Entries): { put: Entries; states: [st
     } else if (key === RESULTS && old) {
       const all = union(old as Kept[], v as Kept[], (k) => canonicalJson(k.result.file));
       if (all.length > (old as Kept[]).length) put.set(key, all);
+    } else if (key === ROSTERS && old) {
+      // (The same class with other names in it: both, for a teacher to choose.)
+      const [mine, theirs] = [old as Roster[], v as Roster[]];
+      const more = theirs.flatMap((r) => {
+        const here = mine.find((x) => x.id === r.id);
+        if (!here) return [r];
+        const copy = { ...r, id: `${r.id.slice(0, 30)}${fnv1a(canonicalJson(r))}`, name: t("{title} (백업)", { title: r.name }) };
+        return same(here, r) || mine.some((x) => x.id === copy.id) ? [] : [copy];
+      });
+      if (more.length) put.set(key, [...mine, ...more]);
+    } else if (key === COURSES && old) {
+      type K = { course: Course };
+      const [mine, theirs] = [old as K[], v as K[]];
+      const all = [...mine.map((k) => theirs.find((x) => x.course.id === k.course.id && x.course.changed > k.course.changed) ?? k), ...theirs.filter((k) => !mine.some((x) => x.course.id === k.course.id))];
+      if (!same(all, mine)) put.set(key, all);
+    } else if (key === SENT && old) {
+      const all = union(old as { task: { id: string } }[], v as { task: { id: string } }[], (s) => s.task.id);
+      if (all.length > (old as unknown[]).length) put.set(key, all);
     } else if (REPLIES.includes(key) && old) {
       const all = union(old as Reply[], v as Reply[], canonicalJson);
       if (all.length > (old as Reply[]).length) put.set(key, all);

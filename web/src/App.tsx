@@ -43,7 +43,7 @@ import { fromDataTransfer } from "./upload/folder";
 import { switchView } from "./phone/view";
 import { BackupBox } from "./share/BackupBox";
 import { ReceiveDialog } from "./share/ReceiveDialog";
-import { ReceiveLesson, ReceiveReply } from "./share/ReceiveNote";
+import { ReceiveCourse, ReceiveLesson, ReceiveReply } from "./share/ReceiveNote";
 import { got } from "./share/replies";
 import { listMine } from "./phone/work";
 import { Splitter } from "./layout/Splitter";
@@ -1038,7 +1038,16 @@ export function App() {
           />
         );
       })()}
-      {incoming && !incoming.received?.reply && !incoming.received?.made && restoredDone && (
+      {incoming?.received?.course && (
+        <ReceiveCourse
+          {...incoming.received.course}
+          is="new"
+          titleOf={(id) => LESSONS.find((e) => e.lesson.id === id)?.lesson.title}
+          onPhone={() => switchView("phone", true)}
+          onCancel={cancelIncoming}
+        />
+      )}
+      {incoming && !incoming.received?.reply && !incoming.received?.made && !incoming.received?.course && restoredDone && (
         <ReceiveDialog
           incoming={incoming}
           current={{ name: projectName, parts: project.parts.length, wires: project.wires.length, dirty }}

@@ -8,6 +8,7 @@ import { t } from "../i18n";
 import { wiredPinsOf } from "../cube/wiredPins";
 import { checksFromWiring } from "../lessons/fromWiring";
 import { isWiring, type BehaviourCheck, type Check, type InlineProject, type Lesson, type LessonStep } from "../lessons/types";
+import { MoreFields, Theory } from "../lessons/MoreFields";
 import { validateLesson } from "../lessons/validate";
 import { wiringLabel } from "../lessons/wiring";
 import { PART_BY_KIND } from "../parts";
@@ -193,6 +194,7 @@ export function LessonMaker({ lesson, circuit, onChange, onTry, onSend, onFile, 
                   <input value={s.title} maxLength={80} placeholder={t("단계 제목")} onChange={(e) => setStep(i, { title: e.target.value })} aria-label={t("단계 제목")} />
                   <textarea value={lines(s.text)} rows={4} placeholder={t("설명: 무엇을 어떻게 하는지")} onChange={(e) => setStep(i, { text: e.target.value })} aria-label={t("설명")} />
                   <p className="touch-hint">{t("**굵게**, `코드`, 줄 앞에 - 를 쓰면 목록이 됩니다.")}</p>
+                  <Theory step={s} onChange={(x) => setStep(i, x)} />
                   <textarea value={lines(s.hint)} rows={2} placeholder={t("힌트 (안 써도 됩니다)")} onChange={(e) => setStep(i, { hint: e.target.value || undefined })} aria-label={t("힌트")} />
                   <Checks checks={s.checks} parts={parts} unused={unused} code={code !== "none"} onBusy={setBusy} onChange={(checks) => setStep(i, { checks })} />
                   <div className="own-do">
@@ -224,6 +226,7 @@ export function LessonMaker({ lesson, circuit, onChange, onTry, onSend, onFile, 
           >
             {t("＋ 단계 더하기")}
           </button>
+          <MoreFields lesson={l} onChange={set} />
           {!!l.grade?.stimuli?.length && <p className="touch-hint">{t("PC에서 정한 채점 중 조작 {n}개는 그대로 둡니다.", { n: l.grade.stimuli.length })}</p>}
           <button className="add-goal" onClick={go(onFile)}>{t("💾 레슨 파일로 저장 (PC의 레슨 편집기에서도 열립니다)")}</button>
         </div>

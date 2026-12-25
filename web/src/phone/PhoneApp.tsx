@@ -7,7 +7,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import { Canvas } from "../editor/Canvas";
 import { defaultProject, pinKey, toCircuit, type PinRef, type PlacedPart, type Project } from "../editor/model";
 import { projectNets } from "../editor/nets";
-import { fromBase64, idbDelete, idbGet, idbSet, parse, toBase64, type FirmwareRef, type Loaded } from "../editor/project";
+import { fromBase64, idbDelete, idbGet, idbSet, parse, toBase64, type FirmwareRef, type Loaded, serialize } from "../editor/project";
 import { useCircuitHistory } from "../editor/history";
 import { CODE_ELF, isStale, lessonStarter, type CodeProject } from "../code/project";
 import { useCodeSources } from "../code/sources";
@@ -40,8 +40,13 @@ import { SchematicView } from "../schematic/SchematicView";
 import { decodeShare, findFragment, type Received } from "../share/link";
 import { isBackup } from "../share/backup";
 import { BackupBox } from "../share/BackupBox";
+import { courseFile, givenFor, isCourse, readCourse, settleCourse, type Course, type CourseItem } from "../share/course";
+import { CourseMaker } from "./CourseMaker";
+import { CoursePage } from "./CoursePage";
+import { dropCourse, keepCourse, loadCourses, refreshed } from "./courses";
+import { addSent } from "./sentTasks";
 import { ReceiveDialog } from "../share/ReceiveDialog";
-import { ReceiveLesson, ReceiveReply } from "../share/ReceiveNote";
+import { ReceiveCourse, ReceiveLesson, ReceiveReply } from "../share/ReceiveNote";
 import { got } from "../share/replies";
 import type { Reply } from "../share/reply";
 import { stateOf, type Task, type TaskGoal, type TaskWork } from "../share/task";
@@ -85,7 +90,7 @@ const KEY_PX = 30;
 const noop = () => {};
 const onlyPin = (p: PinRef) => new Set([pinKey(p)]);
 /** The address of what is open (`#ex=<name>`, `#lesson=<id>`, `#my=<id>`): a reload and the back button keep working. */
-const EX = /^#(ex|lesson|my)=([A-Za-z0-9_-]+)$/;
+const EX = /^#(ex|lesson|my|course)=([A-Za-z0-9_-]+)$/;
 const usable = (e: LessonEntry) => !e.errors.length && !e.lesson.pcOnly;
 const KINDS = new Set(Object.keys(PART_BY_KIND));
 /** The own circuit a lesson was made of. */
@@ -171,7 +176,7 @@ export function PhoneApp() {
   const examples = useExamples();
   const [opened, setOpened] = useState<Opened | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [incoming, setIncoming] = useState<{ received?: Received; error?: string; started?: string; revised?: boolean; /** The address of the work a reply is about. */ about?: string; worked?: boolean } | null>(null);
+  const [incoming, setIncoming] = useState<{ received?: Received; error?: string; started?: string; revised?: boolean; /** The address of the work a reply is about. */ about?: string; worked?: boolean; course?: "new" | "same" | "changed" | "older" } | null>(null);
   /** "결과 모아 보기" is open (behind a circuit opened from it). */
   const [results, setResults] = useState(false);
   /** "백업·옮기기", with the file that was opened. */
@@ -389,7 +394,7 @@ export function PhoneApp() {
   // ---- a lesson being made, about an own circuit
   const [maker, setMaker] = useState<{ lesson: Lesson; circuit: Project | null; from?: string } | null>(null);
   /** What the maker sends, or a reply. */
-  const [sending, setSending] = useState<{ made?: Lesson; reply?: Reply } | null>(null);
+  const [sending, setSending] = useState<{ made?: Lesson; reply?: Reply; course?: Course } | null>(null);
   /** The lesson being tried by its author. */
   const [trying, setTrying] = useState<{ lesson: string; circuit?: string } | null>(null);
   /** The author's finished circuit and code, graded as a student's would be. */
@@ -418,6 +423,40 @@ export function PhoneApp() {
     const work = from && (await loadWork(MY + from));
     setMaker({ lesson, circuit: work ? parse(work.project).project : null });
   };
+  /** One of its own from a lesson, whoever made that. */
+  const copyLesson = async (l: Lesson) => {
+    const { track: _, ...rest } = l;
+    const copy: Lesson = { ...rest, id: `lesson-${newId()}`, order: 200, title: t("{title} (복사)", { title: l.title }).slice(0, 60), changed: new Date().toISOString() };
+    const from = await idbGet<string>(circuitKey(l.id));
+    if (from) await idbSet(circuitKey(copy.id), from);
+    await changeMyLessons((all) => upsertLesson(all, copy));
+    showList("mine");
+    await editLesson(copy);
+  };
+  // ---- lessons and tasks in an order
+  const [courseId, setCourseId] = useState<string | null>(null);
+  const [courseMaker, setCourseMaker] = useState<Course | null>(null);
+  const openItem = async (x: CourseItem, started?: string) => {
+    if ("task" in x && !started) {
+      const loaded = parse(JSON.stringify(x.project));
+      return addMine({ ...loaded, name: x.task.title, task: { task: x.task, startedAt: new Date().toISOString(), attempts: 0, given: stateOf(loaded.project) } });
+    }
+    cameFromList.current = true;
+    location.hash = "task" in x ? `my=${started}` : `lesson=${"made" in x ? x.made.id : x.lesson}`;
+  };
+  const takeCourse = async (c: Course, is: string) => {
+    if (is === "new" || is === "changed") {
+      const { course, lessons } = settleCourse(c, await loadMyLessons(), bundled);
+      await changeMyLessons(() => lessons);
+      await keepCourse({ course });
+    }
+    await clearHash();
+    setIncoming(null);
+    setListSeq((n) => n + 1);
+    showList("mine");
+    cameFromList.current = true;
+    location.hash = `course=${c.id}`;
+  };
   const keepLesson = async (l: Lesson) => {
     if (maker?.from) await idbSet(circuitKey(l.id), maker.from);
     await changeMyLessons((all) => upsertLesson(all, l));
@@ -428,6 +467,11 @@ export function PhoneApp() {
     if (location.hash === `#lesson=${l.id}`) return void openLesson(l);
     if (!opened) cameFromList.current = true;
     location.hash = `lesson=${l.id}`;
+  };
+  const receiveCourse = async (received: Received) => {
+    const { course } = received.course!;
+    const old = (await loadCourses()).find((k) => k.course.id === course.id)?.course;
+    setIncoming({ received, course: !old ? "new" : old.changed === course.changed ? "same" : old.changed > course.changed ? "older" : "changed" });
   };
   const openFile = async (file: File) => {
     setError(null);
@@ -440,6 +484,11 @@ export function PhoneApp() {
         throw new Error(t("프로젝트 파일(.simucleo.json)이나 레슨 파일(.json)이 아닙니다."));
       }
       if (isBackup(raw)) return setBackup({ file });
+      if (isCourse(raw)) {
+        const course = readCourse(raw, PART_BY_KIND);
+        if (!course) throw new Error(t("수업 묶음을 읽지 못했습니다."));
+        return void receiveCourse({ loaded: { project: NOTHING, notes: [] }, course, chars: 0 });
+      }
       if (raw && typeof raw === "object" && "steps" in raw) {
         const { lesson, errors } = parseLesson(text, KINDS);
         if (!lesson) throw new Error(errors.join("; "));
@@ -565,11 +614,13 @@ export function PhoneApp() {
     if (!examples.length || !myLessons) return;
     const read = () => {
       const [, what, name] = EX.exec(location.hash) ?? [];
+      setCourseId(what === "course" ? name : null);
       const ex = what === "ex" && examples.find((e) => e.name === name);
       const lesson = what === "lesson" && lessonById(name);
       if (ex) void openExample(ex);
       else if (lesson) void openLesson(lesson);
       else if (what === "my") void openMine(name);
+      else if (what === "course") close();
       else if (!findFragment(location.hash)) close();
     };
     read();
@@ -582,6 +633,7 @@ export function PhoneApp() {
       decodeShare(location.hash, PART_BY_KIND).then(
         async (received) => {
           const { reply, made } = received;
+          if (received.course) return receiveCourse(received);
           if (reply) {
             const circuit = (await listMine()).find((c) => c.task?.id === reply.to && c.task.startedAt === reply.startedAt);
             const lesson = !circuit && (await idbGet<Progress>(PROGRESS_KEY))?.[reply.to]?.startedAt === reply.startedAt;
@@ -662,7 +714,7 @@ export function PhoneApp() {
 
   return (
     <div className="mobile">
-      <div className="mobile-list" inert={opened !== null}>
+      <div className="mobile-list" inert={opened !== null || courseId !== null}>
         {list === "lessons" ? (
           <div className="gallery-page">
             <div className="gallery" role="main" aria-label={t("실습")}>
@@ -696,6 +748,12 @@ export function PhoneApp() {
                 }}
                 onMakeLesson={(id) => void makeLesson(id)}
                 onEditLesson={(l) => void editLesson(l)}
+                onCopyLesson={(l) => void copyLesson(l)}
+                onCourse={(id) => {
+                  cameFromList.current = true;
+                  location.hash = `course=${id}`;
+                }}
+                onMakeCourse={() => setCourseMaker({ id: `course-${newId()}`, title: "", note: "", items: [], changed: new Date().toISOString() })}
                 onRemoveLesson={(id) => {
                   void idbDelete(circuitKey(id));
                   void dropWork(`lesson:${id}`);
@@ -721,6 +779,34 @@ export function PhoneApp() {
         </footer>
         {error && !opened && <p className="mobile-error" role="alert">{error}</p>}
       </div>
+      {courseId && !opened && (
+        <CoursePage
+          key={`${courseId}-${listSeq}`}
+          id={courseId}
+          lessonById={lessonById}
+          onPick={(x, started) => void openItem(x, started)}
+          onEdit={({ course }) => setCourseMaker(refreshed(course, (mineNow.current ?? []).map((e) => e.lesson)))}
+          onDelete={() => void dropCourse(courseId).then(() => {
+            setListSeq((n) => n + 1);
+            back();
+          })}
+          onClose={back}
+        />
+      )}
+      {courseMaker && (
+        <CourseMaker
+          key={courseMaker.id}
+          course={courseMaker}
+          bundled={LESSONS.filter((e) => usable(e) && !e.lesson.pcOnly).map((e) => e.lesson)}
+          mine={(myLessons ?? []).filter(usable).map((e) => e.lesson)}
+          onChange={(course) => void keepCourse({ course, own: true })}
+          onSend={(course) => setSending({ course })}
+          onClose={() => {
+            setCourseMaker(null);
+            setListSeq((n) => n + 1);
+          }}
+        />
+      )}
       {opened && project && (
         <Bench
           // A fresh screen (tab, tip, view) for each project.
@@ -756,6 +842,7 @@ export function PhoneApp() {
           onRename={(title) => setOpened((o) => (o?.id === opened.id ? { ...o, title, edited: true } : o))}
           onCopy={(l) => void addMine(l)}
           onLesson={() => void (opened.lesson ? editLesson(opened.lesson) : makeLesson(opened.saveAs!.slice(MY.length)))}
+          onCopyLesson={opened.lesson && bundled(opened.lesson.id) ? () => void copyLesson(opened.lesson!) : undefined}
           trying={!!opened.lesson && trying?.lesson === opened.lesson.id}
           onAnswer={trying?.circuit && !opened.lesson?.finished ? tryAnswer : undefined}
           onDelete={() => {
@@ -842,7 +929,7 @@ export function PhoneApp() {
         </Suspense>
       )}
       {sending && <Back to={() => setSending(null)} />}
-      {sending && <ShareDialog {...sending} project={NOTHING} name={sending.made?.title ?? t("선생님의 답장")} onClose={() => setSending(null)} />}
+      {sending && <ShareDialog {...sending} project={NOTHING} name={sending.course?.title ?? sending.made?.title ?? t("선생님의 답장")} onSaveFile={sending.course && (() => void handOver(`${slug(sending.course!.title)}.course.json`, new Blob([courseFile(sending.course!)], { type: "application/json" })))} onClose={() => setSending(null)} />}
       <UpdateBanner running={runner.running} />
       {incoming?.received?.reply && (
         <ReceiveReply
@@ -884,7 +971,19 @@ export function PhoneApp() {
           />
         );
       })()}
-      {incoming && !incoming.received?.reply && !incoming.received?.made && (
+      {incoming?.received?.course && myLessons && (
+        <ReceiveCourse
+          {...incoming.received.course}
+          is={incoming.course!}
+          titleOf={(id) => lessonById(id)?.title}
+          onOpen={() => void takeCourse(incoming.received!.course!.course, incoming.course!)}
+          onCancel={() => {
+            void clearHash();
+            setIncoming(null);
+          }}
+        />
+      )}
+      {incoming && !incoming.received?.reply && !incoming.received?.made && !incoming.received?.course && (
         <ReceiveDialog
           incoming={incoming}
           current={{ name: "", parts: 0, wires: 0, dirty: false }}
@@ -989,6 +1088,7 @@ interface BenchProps {
   onDelete: () => void;
   /** Make a lesson of the circuit, or change the one that is open. */
   onLesson: () => void;
+  onCopyLesson?: () => void;
   /** Its author tries the lesson. */
   trying: boolean;
   /** …with the finished circuit and code. */
@@ -997,7 +1097,7 @@ interface BenchProps {
 }
 
 /** An open circuit: the whole of it on top, what to operate below (beside it when held sideways). */
-function Bench({ runner, opened, project, examples, error, setProject, setPicks, onFree, onAgain, onOwn, onBack, onState, onReload, onKeepThis, onDone, onReached, onTry, onRename, onCopy, onDelete, onLesson, trying, onAnswer, onElf }: BenchProps) {
+function Bench({ runner, opened, project, examples, error, setProject, setPicks, onFree, onAgain, onOwn, onBack, onState, onReload, onKeepThis, onDone, onReached, onTry, onRename, onCopy, onDelete, onLesson, onCopyLesson, trying, onAnswer, onElf }: BenchProps) {
   const { tryIt, lesson, asks, picks } = opened;
   const own = !!opened.saveAs?.startsWith(MY);
   const [tab, setTab] = useState<Tab>(lesson ? "lesson" : opened.task ? "goals" : own && project.parts.length <= 2 && !project.wires.length && !project.code && opened.unbuilt ? "edit" : opened.unbuilt && opened.code ? "code" : "operate");
@@ -1477,6 +1577,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
           onShare={() => setSharing({ lesson: lesson && bundled(lesson.id) ? { id: lesson.id, title: lesson.title } : null })}
           onTask={own && !opened.task ? () => setAsking(true) : undefined}
           onLesson={(own && !opened.task) || myLesson ? { change: !!lesson, go: onLesson } : undefined}
+          onCopyLesson={onCopyLesson}
           onSave={saveFile}
           onPicture={savePicture}
           onIde={project.code ? saveIde : undefined}
@@ -1515,6 +1616,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
           done={opened.done}
           onSend={(task, given) => {
             setOwnGoals({ list: task.goals.filter((g) => g.check) });
+            void addSent({ task, project: JSON.stringify(givenFor(JSON.parse(serialize(given, task.title)))), at: Date.now() });
             setSharing({ lesson: null, task, project: given });
           }}
           onTry={(list, first) => {

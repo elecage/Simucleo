@@ -58,6 +58,7 @@ button.small, .file-btn.small { font-size: 12px; padding: 2px 8px; }
 .editor-fields label, .editor-step > label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); }
 .editor-fields label.wide, .editor-step > label.wide { grid-column: 1 / -1; }
 .editor-fields label.req > span::after { content: " *"; color: #dc2626; }
+.lesson-editor .more-fields label, .editor-form .more-fields label { display: flex; flex-direction: column; gap: 2px; margin: 6px 0; font-size: 12px; color: var(--muted); }
 .editor-steps { list-style: none; padding: 0; margin: 0 0 8px; }
 .editor-step { border: 1px solid var(--border); border-radius: 8px; padding: 8px; margin-bottom: 8px; display: grid; gap: 6px; }
 .editor-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }

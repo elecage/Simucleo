@@ -440,8 +440,7 @@ export function PhoneApp() {
       const loaded = parse(JSON.stringify(x.project));
       return addMine({ ...loaded, name: x.task.title, task: { task: x.task, startedAt: new Date().toISOString(), attempts: 0, given: stateOf(loaded.project) } });
     }
-    cameFromList.current = true;
-    location.hash = "task" in x ? `my=${started}` : `lesson=${"made" in x ? x.made.id : x.lesson}`;
+    void visit("task" in x ? `my=${started}` : `lesson=${"made" in x ? x.made.id : x.lesson}`);
   };
   const takeCourse = async (c: Course, is: string) => {
     if (is === "new" || is === "changed") {
@@ -453,8 +452,7 @@ export function PhoneApp() {
     setIncoming(null);
     setListSeq((n) => n + 1);
     showList("mine");
-    cameFromList.current = true;
-    location.hash = `course=${c.id}`;
+    void visit(`course=${c.id}`);
   };
   const keepLesson = async (l: Lesson) => {
     if (maker?.from) await idbSet(circuitKey(l.id), maker.from);
@@ -752,8 +750,7 @@ export function PhoneApp() {
                 onEditLesson={(l) => void editLesson(l)}
                 onCopyLesson={(l) => void copyLesson(l)}
                 onCourse={(id) => {
-                  cameFromList.current = true;
-                  location.hash = `course=${id}`;
+                  void visit(`course=${id}`);
                 }}
                 onMakeCourse={() => setCourseMaker({ id: `course-${newId()}`, title: "", note: "", items: [], changed: new Date().toISOString() })}
                 onRemoveLesson={(id) => {

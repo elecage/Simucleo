@@ -617,6 +617,7 @@ li[data-pass=true] { color: #15803d; }
 .mobile .course-items .gallery-card { width: 100%; flex-direction: row; align-items: center; gap: 12px; }
 .course-items .gallery-card > span:last-child { display: flex; flex-direction: column; text-align: left; min-width: 0; }
 .course-add { display: flex; flex-direction: column; gap: 6px; }
+.own-tools button { word-break: keep-all; }
 .mobile .course-add button { text-align: left; min-height: 44px; }
 .course-add select { width: 100%; }
 .more-fields { font-size: 14px; }

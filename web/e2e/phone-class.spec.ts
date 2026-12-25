@@ -52,7 +52,11 @@ test("a course: a task and a lesson in order, done by a student; who has not han
   const url = await link(page);
   await button(page, "공유 닫기").tap();
   await maker.getByRole("button", { name: "닫기" }).tap();
-  await expect(page.locator("[data-course]")).toContainText("3주차");
+  await page.locator("[data-course]").tap();
+  await expect(dialog(page, "수업 묶음").locator(".course-items li")).toHaveCount(2);
+  await page.waitForTimeout(500);
+  await button(page, "고치기·보내기").tap();
+  await expect(maker.getByLabel("묶음 이름")).toHaveValue("3주차");
 
   // ---- the student
   const student = await another(browser);

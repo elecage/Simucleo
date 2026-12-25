@@ -12,6 +12,7 @@ const OUT = "/build";
 
 /** Include directories inside the SDK bundle, in search order. */
 export const SDK_INCLUDES = ["include/hal-common", "include/hal", "include/device", "include/cmsis"];
+const RTOS_INCLUDE = "include/freertos";
 /** newlib's headers: a system directory (after the project's own). */
 export const SDK_LIBC = "include/libc";
 
@@ -29,9 +30,10 @@ export const ARCH_FLAGS = [
  * "cube" (M36) a configuration-tool project, which has its own main.h,
  * stm32f4xx_hal_conf.h, stm32f4xx_it.c, MSP, SystemClock_Config and
  * syscalls.c in its files and takes only the start-up code, SystemInit and the
- * HAL drivers prebuilt.
+ * HAL drivers prebuilt; "rtos" the template of the FreeRTOS examples:
+ * hal-common with freertos-common's handlers and time base, and the kernel.
  */
-export type Template = "hal" | "cube";
+export type Template = "hal" | "cube" | "rtos";
 
 /** clang flags for a student's .c file. */
 export function compileFlags(projectIncludes: string[], template: Template = "hal"): string[] {
@@ -44,7 +46,8 @@ export function compileFlags(projectIncludes: string[], template: Template = "ha
     "-std=gnu17",
     "-nostdlibinc",
     ...projectIncludes.map((d) => `-I${PROJECT_ROOT}/${d}`),
-    ...SDK_INCLUDES.filter((d) => template === "hal" || d !== "include/hal-common").map((d) => `-I${SDK_ROOT}/${d}`),
+    ...(template === "rtos" ? [`-I${SDK_ROOT}/${RTOS_INCLUDE}`] : []),
+    ...SDK_INCLUDES.filter((d) => template !== "cube" || d !== "include/hal-common").map((d) => `-I${SDK_ROOT}/${d}`),
     "-isystem",
     `${SDK_ROOT}/${SDK_LIBC}`,
     "-DUSE_HAL_DRIVER",
@@ -74,7 +77,12 @@ export const SDK_OBJECTS = [
 ].map((o) => `lib/obj/${o}`);
 /** What a "cube" project links prebuilt: the start-up code and SystemInit (the rest is its own). */
 export const CUBE_OBJECTS = ["startup_stm32f401xe.o", "system_stm32f4xx.o"].map((o) => `lib/obj/${o}`);
-export const objectsFor = (t: Template) => (t === "cube" ? CUBE_OBJECTS : SDK_OBJECTS);
+/** FreeRTOS, and what replaces hal-common's handlers. */
+export const RTOS_OBJECTS = [
+  ...["tasks", "queue", "list", "timers", "event_groups", "stream_buffer", "port", "heap_4", "cmsis_os2"],
+  ...["stm32f4xx_it", "stm32f4xx_hal_timebase_tim", "freertos_hooks"],
+].map((o) => `lib/rtos/${o}.o`);
+export const objectsFor = (t: Template) => (t === "cube" ? CUBE_OBJECTS : t === "rtos" ? [...SDK_OBJECTS.filter((o) => !o.endsWith("_it.o")), ...RTOS_OBJECTS] : SDK_OBJECTS);
 export const SDK_LIBS = ["lib/libgcc.a", "lib/libc_nano.a", "lib/libm.a", "lib/libnosys.a"];
 export const SDK_LINKER_SCRIPT = "lib/STM32F401RETx_FLASH.ld";
 
@@ -86,6 +94,7 @@ export const SDK_LINK_FILES = [
   "lib/crtend.o",
   "lib/crtn.o",
   ...SDK_OBJECTS,
+  ...RTOS_OBJECTS,
   "lib/libhal.a",
   ...SDK_LIBS,
 ];

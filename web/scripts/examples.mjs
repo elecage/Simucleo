@@ -116,7 +116,8 @@ function editable(project, file) {
   const mk = join(root, project, "Makefile");
   if (file !== `${project}.elf` || !existsSync(mk)) return null;
   const text = readFileSync(mk, "utf8");
-  if (!/^include \.\.\/hal-common\/hal\.mk$/m.test(text)) return null;
+  const by = /^include \.\.\/(hal-common\/hal|freertos-common\/freertos)\.mk$/m.exec(text);
+  if (!by) return null;
   if (/^LDSCRIPT\b/m.test(text)) return null; // linked its own way
   const srcs = /^SRCS\s*:=\s*(.*)$/m.exec(text)?.[1].trim().split(/\s+/) ?? [];
   const own = srcs.filter((s) => /^\w+\.c$/.test(s));
@@ -124,7 +125,7 @@ function editable(project, file) {
   if (!own.includes("main.c") || !srcs.every((s) => own.includes(s) || prebuilt.includes(s))) return null;
   // (ffconf.h is FatFs's, which is built already.)
   const more = [...own.filter((s) => s !== "main.c"), ...readdirSync(join(root, project)).filter((f) => f.endsWith(".h") && f !== "ffconf.h")];
-  return { template: "hal", main: `${project}/main.c`, ...(more.length ? { more: more.map((f) => `${project}/${f}`) } : {}) };
+  return { template: by[1].startsWith("hal") ? "hal" : "rtos", main: `${project}/main.c`, ...(more.length ? { more: more.map((f) => `${project}/${f}`) } : {}) };
 }
 
 /** Try-its (by index) that need what only the PC screen has: editing code of several files. */

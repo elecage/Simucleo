@@ -9,6 +9,8 @@
 #   build/lib/libhal.a    every HAL module the examples use, font5x7 and the
 #                         kit drivers (kit.h) of the app-* examples, and FatFs as
 #                         hal-spi-sd-logger sets it up
+#   build/lib/rtos/*.o    FreeRTOS with CMSIS-RTOS v2, and what freertos-common
+#                         has in place of hal-common: linked for those examples
 #   build/lib/lib*.a      newlib-nano (libc_nano, libm, libnosys) and libgcc
 #                         for thumb/v7e-m+fp/hard, without debug sections
 #   build/lib/crt*.o      crti/crtbegin/crtend/crtn (_init, _fini)
@@ -45,10 +47,16 @@ HAL_OBJS := $(addprefix $(BUILD)/hal/,$(addsuffix .o,$(HAL_MODULES))) $(BUILD)/h
             $(patsubst $(COMMON)/Src/%.c,$(BUILD)/hal/%.o,$(wildcard $(COMMON)/Src/kit_*.c)) $(BUILD)/hal/ff.o
 COMMON_OBJS := $(addprefix $(BUILD)/lib/obj/,startup_stm32f401xe.o system_stm32f4xx.o stm32f4xx_it.o \
                stm32f4xx_hal_msp.o clock_config.o syscalls.o)
+RTOS    := $(VENDOR)/freertos
+RTOSC   := $(FW)/freertos-common
+RTOS_SRCS := $(addprefix $(RTOS)/,tasks.c queue.c list.c timers.c event_groups.c stream_buffer.c \
+             portable/GCC/ARM_CM4F/port.c portable/MemMang/heap_4.c CMSIS_RTOS_V2/cmsis_os2.c) $(wildcard $(RTOSC)/Src/*.c)
+RTOS_OBJS := $(addprefix $(BUILD)/lib/rtos/,$(notdir $(RTOS_SRCS:.c=.o)))
+RTOS_INC  := -I$(RTOSC)/Inc -I$(RTOS)/include -I$(RTOS)/portable/GCC/ARM_CM4F -I$(RTOS)/CMSIS_RTOS_V2 -I$(VENDOR)/CMSIS/RTOS2/Include
 SYSLIBS := $(addprefix $(BUILD)/lib/,libc_nano.a libm.a libnosys.a libgcc.a)
 CRT     := $(addprefix $(BUILD)/lib/,crti.o crtbegin.o crtend.o crtn.o)
 
-all: $(BUILD)/lib/libhal.a $(COMMON_OBJS) $(SYSLIBS) $(CRT) $(BUILD)/lib/STM32F401RETx_FLASH.ld $(BUILD)/include/libc/stdio.h
+all: $(BUILD)/lib/libhal.a $(COMMON_OBJS) $(RTOS_OBJS) $(SYSLIBS) $(CRT) $(BUILD)/lib/STM32F401RETx_FLASH.ld $(BUILD)/include/libc/stdio.h
 
 # The HAL drivers without debug information (their sources are not shipped).
 $(BUILD)/hal/stm32f4xx_%.o: $(VENDOR)/stm32f4xx_hal_driver/Src/stm32f4xx_%.c | $(BUILD)/hal
@@ -70,6 +78,12 @@ $(BUILD)/lib/obj/system_stm32f4xx.o: $(VENDOR)/cmsis_device_f4/Source/system_stm
 $(BUILD)/lib/obj/startup_stm32f401xe.o: $(VENDOR)/cmsis_device_f4/Source/startup_stm32f401xe.s | $(BUILD)/lib/obj
 	$(CC) $(CFLAGS) -g -c $< -o $@
 
+define RTOS_RULE
+$(BUILD)/lib/rtos/$(notdir $(1:.c=.o)): $(1) $(RTOSC)/Inc/FreeRTOSConfig.h | $(BUILD)/lib/rtos
+	$$(CC) $$(CFLAGS) $$(RTOS_INC) -g -c $$< -o $$@
+endef
+$(foreach s,$(RTOS_SRCS),$(eval $(call RTOS_RULE,$(s))))
+
 $(BUILD)/lib/libgcc.a: $(LIBGCC) | $(BUILD)/lib
 	$(OBJCOPY) --strip-debug $< $@
 $(BUILD)/lib/lib%.a: $(LIBC)lib%.a | $(BUILD)/lib
@@ -90,7 +104,7 @@ $(BUILD)/include/libc/stdio.h: | $(BUILD)/lib
 	rm -rf $(BUILD)/include/libc/nano
 	cp $(INC)/nano/newlib.h $(BUILD)/include/libc/newlib.h
 
-$(BUILD)/hal $(BUILD)/lib $(BUILD)/lib/obj:
+$(BUILD)/hal $(BUILD)/lib $(BUILD)/lib/obj $(BUILD)/lib/rtos:
 	mkdir -p $@
 
 clean:

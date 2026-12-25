@@ -343,7 +343,7 @@ export default function CodePanel({ runner, code, onCode, examples, codeSeq, aut
       return false;
     }
     if (still && !still()) return true;
-    onCode({ template: "hal", base: ex.file, files, active: MAIN_C }, true);
+    onCode({ template: ex.code!.template, base: ex.file, files, active: MAIN_C }, true);
     setLocalSeq((k) => k + 1);
     return true;
   };

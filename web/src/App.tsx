@@ -1,4 +1,5 @@
 import { typingIn } from "./editor/typing";
+import { workedPart } from "./lessons/stimuli";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { LangSelect } from "./i18n/LangSelect";
 import { t, tr } from "./i18n";
@@ -309,9 +310,9 @@ export function App() {
     openText(text);
   };
   const setPartProp = useCallback(
-    (kind: string, prop: string, value: number | string) =>
+    (kind: string, prop: string, value: number | string, part?: string) =>
       setProject((p) => {
-        const id = p.parts.find((q) => q.kind === kind)?.id;
+        const id = workedPart(p.parts, kind, part)?.id;
         return id ? { ...p, parts: p.parts.map((q) => (q.id === id ? { ...q, props: { ...q.props, [prop]: value } } : q)) } : p;
       }),
     [],

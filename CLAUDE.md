@@ -45,5 +45,5 @@ CI(`.github/workflows/ci.yml`)와 같은 명령이다. 고친 곳에 해당하�
 **새 부품**
 - 회로 모델: `crates/circuit/src/sim.rs`의 `rebuild()`, 프로토콜이 있으면 `devices.rs`의 `Device`
 - 그림과 핀: `web/src/parts/`에 `PartDef`를 만들고 `parts/index.ts`에 등록. `controls` 없이 `data-action`만 있으면 `pressable`도 적는다(폰 화면)
-- 회로도 `web/src/schematic/layout.ts`, 핀 역할 `web/src/cube/wiring.ts`, 설명 docs/parts.md
+- 회로도 `web/src/schematic/layout.ts`, 핀 역할 `web/src/cube/wiring.ts`, 실물에서 알아 둘 것 `web/src/phone/real/parts.ts`, 설명 docs/parts.md
 - 부품이 새 값을 보여 주면 `PartVisual`(sim.rs) → `sim/protocol.ts` → `App.tsx` → `parts/types.ts`를 함께 잇는다.

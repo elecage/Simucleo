@@ -409,8 +409,9 @@ GND에 있는지는 `{ "type": "series", "from": "3V3", "to": "GND", "through": 
 - `connect`(M32): 그 종류의 첫 블루투스 모듈에 휴대폰을 연결합니다(`{ "at": 300, "connect": "hc05" }`). `send`로
   휴대폰에서 보내기 전에 필요합니다
 
-같은 부품 종류가 여럿이면 `press`와 `set`은 첫 부품에만 합니다. 버튼 두 개가 필요하면 하나는 보드의 `B1`을 쓰세요
-(디지털 시계 실습처럼).
+같은 부품 종류가 여럿이면 `press`와 `set`에 `"part": "sw2"`처럼 부품 id를 적어 고릅니다. 적지 않거나 학생의 회로에
+그 id가 없으면 첫 부품에 합니다. 그래서 학생이 부품을 직접 놓는 레슨(`"start": "empty"`)에서는 보드의 `B1`을 함께
+쓰는 편이 안전합니다(디지털 시계 실습처럼).
 
 ### 형식 검사 (스키마)
 
@@ -427,7 +428,7 @@ GND에 있는지는 `{ "type": "series", "from": "3V3", "to": "GND", "through": 
 | `finished`, `pcOnly` | 없음, 또는 파일 이름(문자열)과 `true`/`false` |
 | `firmware` | 없음, `"upload"`, `{ "example": 문자열 }` 중 하나 |
 | `code` | 없음, 또는 `{ "example": 문자열, "main": 문자열이나 문자열 배열(선택) }` |
-| `grade` | `ms`는 0보다 큰 숫자, `stimuli`는 배열이고 각 항목은 숫자 `at`과 `press`(문자열, `ms`는 숫자), `set`(`kind`·`prop`·`value`, 알려진 부품 종류), `send`(문자열, `to`는 `"console"`이나 알려진 부품 종류) 또는 `connect`(알려진 부품 종류) |
+| `grade` | `ms`는 0보다 큰 숫자, `stimuli`는 배열이고 각 항목은 숫자 `at`과 `press`(문자열, `ms`는 숫자. `press`와 `set`의 `part`는 문자열), `set`(`kind`·`prop`·`value`, 알려진 부품 종류), `send`(문자열, `to`는 `"console"`이나 알려진 부품 종류) 또는 `connect`(알려진 부품 종류) |
 | 과정 필드 (M32) | `track`은 비어 있지 않은 문자열, `minutes`는 0보다 큰 숫자, `objectives`·`mistakes`·`challenges`는 문자열 배열, `prereq`와 단계의 `theory`·`hint`는 문자열 또는 문자열 배열 |
 | `steps` | 비어 있지 않은 배열. 각 단계는 `title`, `text`(문자열 또는 문자열 배열), `checks`(배열) |
 | 검사 | 알려진 `type`, 종류마다 필수 필드(위 표의 "필드"에서 기본값이 없는 것), 숫자 필드(`count`, `ms`, `tolerance`, `channel`, `above`, `below`, `min`, `max`, `minSpread`, `minPixels`)는 숫자, 문자열 필드는 문자열, `kind`는 알려진 부품 종류, `series.through`는 비어 있지 않고 `resistor`·`led-5mm`·`tact-switch`·`potentiometer`·`rgb-led:R/G/B`만, `motion.field`는 `angle`/`rpm`, `duty.mode`는 `some`/`always`, `pattern`은 (`flags`와 함께) 올바른 정규식 |

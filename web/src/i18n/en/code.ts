@@ -87,7 +87,7 @@ export const CODE: Record<string, string> = {
 
   // build.ts, compiler.ts, compiler.worker.ts, diagnostics.ts
   "허용되지 않는 파일 이름: {name}": "File name not allowed: {name}",
-  "컴파일러 워커를 시작하지 못했습니다": "Could not start the compiler worker",
+  "컴파일러를 내려받지 못했습니다. 인터넷 연결을 확인한 뒤 다시 빌드하세요.": "The compiler could not be downloaded. Check the internet connection and build again.",
   "이 사이트에는 컴파일러가 들어 있지 않습니다 (빌드할 때 toolchain/이 만들어지지 않음)": "This site does not include the compiler (toolchain/ was not made when it was built)",
   "문제 없음": "No problems",
   "오류 {n}개": "{n} {n#error/errors}",

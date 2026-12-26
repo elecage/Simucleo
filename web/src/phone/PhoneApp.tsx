@@ -3,6 +3,7 @@
 // fitted to a phone, a whole circuit's knobs and keys are too small to hit.
 // A lesson opens the same way, with its steps, its wires to choose and its
 // code. Same simulator, parts, examples and lessons as the desktop (../App).
+import { workedPart } from "../lessons/stimuli";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Canvas } from "../editor/Canvas";
 import { defaultProject, pinKey, toCircuit, type PinRef, type PlacedPart, type Project } from "../editor/model";
@@ -75,6 +76,8 @@ import { draftGoals, draftKey, TaskMaker } from "./TaskMaker";
 import { canBeFelt } from "./feel";
 import { Plot, usePrinted } from "./Plot";
 import { TAGS } from "../parts/rfidTags";
+import { RealBoard } from "./real/RealBoard";
+import { dropReal } from "./real/kept";
 import { PartStates } from "./PartStates";
 import { PhoneCheck } from "./PhoneCheck";
 import { behindBy } from "./speed";
@@ -784,6 +787,7 @@ export function PhoneApp() {
                   void idbDelete(circuitKey(id));
                   void dropWork(`lesson:${id}`);
                   void dropStates(`lesson:${id}`);
+                  void dropReal(`lesson:${id}`);
                   void changeMyLessons((all) => removeLesson(all, id));
                 }}
               />
@@ -886,6 +890,7 @@ export function PhoneApp() {
             const id = opened.saveAs!;
             latest.current = { ...latest.current, opened: null };
             void dropStates(id);
+            void dropReal(id);
             void idbDelete(draftKey(id));
             void dropWork(id).then(() => setListSeq((n) => n + 1));
             setOpened(null);
@@ -1155,6 +1160,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
   const [wire, setWire] = useState<string | null>(() => asks.find((a) => !picks[a.wire.id])?.wire.id ?? null);
   const [said, setSaid] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [real, setReal] = useState(false);
   const [past, setPast] = useState(false);
   /** "과제로 내기" is open. */
   const [asking, setAsking] = useState(false);
@@ -1258,9 +1264,9 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
   const wiredPins = useMemo(() => (seen.has("code") || seen.has("goals") || asking || moved ? wiredPinsOf(project.parts, netlist.nets) : undefined), [seen, asking, moved, project.parts, netlist]);
   const devices = useDevices(wiredPins);
   const apart = useMemo(() => (mainText && devices.length ? pinCheck(mainText, devices).find((i) => i.fix) : undefined), [mainText, devices]);
-  const onSetProp = (kind: string, prop: string, value: number | string) =>
+  const onSetProp = (kind: string, prop: string, value: number | string, part?: string) =>
     setProject((p) => {
-      const id = p.parts.find((q) => q.kind === kind)?.id;
+      const id = workedPart(p.parts, kind, part)?.id;
       return id ? { ...p, parts: p.parts.map((q) => (q.id === id ? { ...q, props: { ...q.props, [prop]: value } } : q)) } : p;
     });
   const asked = asks.find((a) => a.wire.id === wire);
@@ -1718,6 +1724,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
           onTask={own && !opened.task ? () => setAsking(true) : undefined}
           onLesson={(own && !opened.task) || myLesson ? { change: !!lesson, go: onLesson } : undefined}
           onCopyLesson={onCopyLesson}
+          onReal={() => setReal(true)}
           onSave={saveFile}
           onPicture={savePicture}
           onIde={project.code ? saveIde : undefined}
@@ -1734,6 +1741,29 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
           }}
           onElf={own || opened.wantsElf ? onElf : undefined}
           onClose={() => setMenu(false)}
+        />
+      )}
+      {real && (
+        <RealBoard
+          id={opened.guest ? undefined : opened.saveAs}
+          title={opened.title}
+          project={project}
+          left={left}
+          devices={devices}
+          elf={firmwareBytes}
+          stale={!!project.code?.built && isStale(project.code)}
+          fileName={slug(opened.title)}
+          running={running}
+          now={runner.frame?.timeMs ?? 0}
+          pins={runner.frame?.pins}
+          visuals={visuals}
+          onRun={run}
+          onPause={pause}
+          onWatch={() => {
+            setReal(false);
+            show("operate");
+          }}
+          onClose={() => setReal(false)}
         />
       )}
       {past && (

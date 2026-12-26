@@ -8,12 +8,13 @@ import { t } from "../../i18n";
 import { PART_BY_KIND } from "../../parts";
 import { nucleoSignal } from "../../parts/nucleo";
 import type { VisualState } from "../../parts/types";
-import type { PinFrame } from "../../sim/protocol";
+import type { PinFrame, ProbeFrame } from "../../sim/protocol";
 import { Back } from "../back";
 import { handOver } from "../handOver";
+import { HoldButton } from "../HoldButton";
 import type { Device } from "../snippets";
 import { Blinks, blinkWords, isOn, stateWords } from "../stateWords";
-import { beforePower, needsOf, partNames, stepsOf, type Step } from "./build";
+import { beforePower, needsOf, partNames, stepsOf, type Act, type Step } from "./build";
 import { keepReal, loadReal } from "./kept";
 import { REAL } from "./parts";
 import { onTable } from "./table";
@@ -38,6 +39,10 @@ export interface RealProps {
   running: boolean;
   now: number;
   pins: PinFrame[] | undefined;
+  /** The levels of the pins asked for with `onProbe` ("PA5"). */
+  probes: ProbeFrame[] | undefined;
+  onProbe: (pins: string[], owner: string) => void;
+  onPress: (part: string, down: boolean) => void;
   visuals: Record<string, VisualState>;
   onRun: () => void;
   onPause: () => void;
@@ -183,7 +188,7 @@ function useAwake() {
 }
 
 const say = (s: Step) =>
-  s.kind === "check" ? t("+ 선을 꽂기 전에 확인하기") : s.kind === "wire" ? (s.color ? t("{color} 선", { color: s.color }) : t("선")) + `: ${s.from} → ${s.to}` : s.kind === "place" ? t("{name} 꽂기", { name: s.name }) : t("{name} 옆에 놓기", { name: s.name });
+  s.kind === "check" ? t("+ 선을 꽂기 전에 확인하기") : s.kind === "more" ? s.title : s.kind === "wire" ? (s.color ? t("{color} 선", { color: s.color }) : t("선")) + `: ${s.from} → ${s.to}` : s.kind === "place" ? t("{name} 꽂기", { name: s.name }) : t("{name} 옆에 놓기", { name: s.name });
 
 function Plug({ project, steps, done, onMark, onAgain, onNext }: { project: Project; steps: Step[]; done: Set<string>; onMark: (key: string, yes: boolean) => void; onAgain: () => void; onNext: () => void }) {
   useAwake();
@@ -209,7 +214,7 @@ function Plug({ project, steps, done, onMark, onAgain, onNext }: { project: Proj
       {step?.kind === "check" ? (
         <section data-testid="real-step" data-kind="check">
           <small>{at + 1} / {steps.length}</small>
-          <p className="touch-hint all">{t("전지나 어댑터의 + 선만 남았습니다. 아래를 모두 보고 꽂으세요.")}</p>
+          <p className="touch-hint all">{t("전지나 5V 전원의 + 선만 남았습니다. 아래를 모두 보고 꽂으세요.")}</p>
           <Looks project={project} seen={seen} setSeen={setSeen} />
         </section>
       ) : step ? (
@@ -221,6 +226,7 @@ function Plug({ project, steps, done, onMark, onAgain, onNext }: { project: Proj
                 <h3><i className="real-wire" style={{ background: step.wire.color }} /> {step.color ? t("{color} 선", { color: step.color }) : t("선")}</h3>
                 <p className="real-ends"><b>{step.from}</b> <span aria-hidden="true">→</span> <b>{step.to}</b></p>
                 {step.full && <p className="touch-hint all" data-testid="real-full">{step.full}</p>}
+                {step.acts && <Acts acts={step.acts} />}
                 {step.note ? <p className="touch-hint all wrong">{step.note}</p> : step.power && <p className="touch-hint all">{t("전원 선입니다. 다른 것을 모두 꽂은 뒤 마지막에 꽂습니다.")}</p>}
               </>
             ) : step.kind === "place" ? (
@@ -229,6 +235,12 @@ function Plug({ project, steps, done, onMark, onAgain, onNext }: { project: Proj
                 <ul className="real-legs">{step.legs.map((l) => <li key={l.pin}><b>{l.pin}</b> → {l.hole}</li>)}</ul>
                 {step.turn && <p className="touch-hint all">{step.turn}</p>}
                 {step.add && <p className="touch-hint all wrong">{step.add}</p>}
+              </>
+            ) : step.kind === "more" ? (
+              <>
+                <h3>{step.title}</h3>
+                <Acts acts={step.acts} />
+                {step.note && <p className="touch-hint all">{step.note}</p>}
               </>
             ) : (
               <>
@@ -239,7 +251,13 @@ function Plug({ project, steps, done, onMark, onAgain, onNext }: { project: Proj
               </>
             )}
           </div>
-          <Drawing key={step.key} project={project} steps={steps} at={at} />
+          {/* (In one box: held sideways, all of it is beside the words.) */}
+          {step.kind !== "more" || step.at.length ? (
+            <div>
+              {step.kind === "wire" && step.differs && <p className="touch-hint all" data-testid="real-differs">{t("그림은 원래 회로입니다. 선은 그림이 아니라 글로 적힌 곳에 꽂으세요.")}</p>}
+              <Drawing key={step.key} project={project} steps={steps} at={at} />
+            </div>
+          ) : null}
         </section>
       ) : (
         <Looks project={project} seen={seen} setSeen={setSeen} />
@@ -279,6 +297,9 @@ function Plug({ project, steps, done, onMark, onAgain, onNext }: { project: Proj
   );
 }
 
+/** What to do one after the other. */
+const Acts = ({ acts }: { acts: Act[] }) => acts.length === 1 ? <p className="real-act">{acts[0].say}</p> : <ol className="real-acts" data-testid="real-acts">{acts.map((a) => <li key={a.say}>{a.say}</li>)}</ol>;
+
 const noop = () => {};
 const alone = (p: PinRef) => new Set([pinKey(p)]);
 
@@ -297,10 +318,10 @@ function Drawing({ project, steps, at }: { project: Project; steps: Step[]; at: 
   const partOf = (id: string) => project.parts.find((p) => p.id === id)!;
   const point = (r: PinRef) => pinPosition(partOf(r.part), r.pin)!;
   // (The board's end is the second one named above.)
-  const ends = wire && (partOf(wire.a.part).kind === "nucleo-f401re" ? [wire.b, wire.a] : [wire.a, wire.b]);
+  const ends = step.kind === "more" ? step.at : wire && (partOf(wire.a.part).kind === "nucleo-f401re" ? [wire.b, wire.a] : [wire.a, wire.b]);
   const box = useMemo(() => {
     const around = (ps: { x: number; y: number }[], by: number) => ({ x0: Math.min(...ps.map((p) => p.x)) - by, y0: Math.min(...ps.map((p) => p.y)) - by, x1: Math.max(...ps.map((p) => p.x)) + by, y1: Math.max(...ps.map((p) => p.y)) + by });
-    if (ends) return look === "both" ? around([...ends.map(point), ...(wire!.points ?? [])], 3) : around([point(ends[look === "a" ? 0 : 1])], 6);
+    if (ends) return look === "both" ? around([...ends.map(point), ...(wire?.points ?? [])], wire ? 3 : 6) : around([point(ends[look === "a" ? 0 : 1])], 6);
     const p = (step as Extract<Step, { kind: "place" | "stand" }>).part;
     const def = PART_BY_KIND[p.kind];
     return around([{ x: p.x, y: p.y }, { x: p.x + def.w, y: p.y + def.h }], look === "both" ? 5 : 1.5);
@@ -309,15 +330,17 @@ function Drawing({ project, steps, at }: { project: Project; steps: Step[]; at: 
     () => new Set(ends ? ends.map(pinKey) : step.kind === "place" ? PART_BY_KIND[step.part.kind].pins.map((p) => `${step.part.id}:${p.id}`) : []),
     [step], // eslint-disable-line react-hooks/exhaustive-deps
   );
-  const views: [typeof look, string][] = ends ? [["both", t("선 전체")], ["a", t("한쪽 끝")], ["b", t("다른 쪽 끝")]] : [["both", t("둘레까지")], ["a", t("크게")]];
+  const views: [typeof look, string][] = step.kind === "more" ? [] : ends ? [["both", t("선 전체")], ["a", t("한쪽 끝")], ["b", t("다른 쪽 끝")]] : [["both", t("둘레까지")], ["a", t("크게")]];
   return (
     <>
       <div className="real-drawing" data-testid="real-drawing">
-        <Canvas project={shown} netOf={alone} marks={marks} selected={wire ? wire.id : (step as { part: { id: string } }).part.id} onSelect={noop} onMovePart={noop} onAddWire={noop} fitKey={1 + views.findIndex(([v]) => v === look)} box={box} operate said={t("회로 그림. 이 단계에서 꽂을 곳은 위에 글로 적혀 있습니다.")} />
+        <Canvas project={shown} netOf={alone} marks={marks} selected={wire ? wire.id : "part" in step ? step.part.id : null} onSelect={noop} onMovePart={noop} onAddWire={noop} fitKey={1 + views.findIndex(([v]) => v === look)} box={box} operate said={t("회로 그림. 이 단계에서 꽂을 곳은 위에 글로 적혀 있습니다.")} />
       </div>
-      <div className="segmented" role="group" aria-label={t("그림에서 볼 곳")}>
-        {views.map(([v, label]) => <button key={v} className={look === v ? "on" : ""} aria-pressed={look === v} onClick={() => setLook(v)}>{label}</button>)}
-      </div>
+      {views.length > 0 && (
+        <div className="segmented" role="group" aria-label={t("그림에서 볼 곳")}>
+          {views.map(([v, label]) => <button key={v} className={look === v ? "on" : ""} aria-pressed={look === v} onClick={() => setLook(v)}>{label}</button>)}
+        </div>
+      )}
     </>
   );
 }
@@ -402,7 +425,7 @@ function Trouble(props: RealProps & { onPlug: () => void }) {
             <p className="real-try">{step.say}</p>
           </div>
         ) : <p role="status">{t("여기 있는 것은 모두 확인했습니다. 같은 부품이 하나 더 있으면 바꿔 끼워 보세요. 그래도 안 되면 보드와 배선을 사진으로 찍어 선생님께 보여 주세요.")}</p>}
-      {!found && step && (step.pins?.length || step.part) ? <Compare {...props} step={step} /> : null}
+      {!found && step && (step.pins?.length || step.part) ? <Compare key={at} {...props} step={step} /> : null}
       <div className="own-do real-do">
         {found ? <button className="primary" onClick={() => { setFound(false); setAt(at + 1); }}>{t("아직 안 돼요")}</button> : step && (
           <>
@@ -419,15 +442,22 @@ function Trouble(props: RealProps & { onPlug: () => void }) {
 }
 
 /** The same place in the simulator, now. */
-function Compare({ step, project, running, now, pins, visuals, onRun, onWatch }: RealProps & { step: Try }) {
+function Compare({ step, project, running, now, pins, probes, visuals, onRun, onWatch, onProbe, onPress }: RealProps & { step: Try }) {
   const [blinks] = useState(() => new Blinks());
   useEffect(() => onRun(), []); // eslint-disable-line react-hooks/exhaustive-deps
   const part = project.parts.find((p) => p.id === step.part);
+  const signal = (name: string) => nucleoSignal(name) ?? name;
+  // An input is in no frame, for the program does not move it: its level is asked for.
+  const asked = (step.pins ?? []).map(signal).join(" ");
+  useEffect(() => {
+    onProbe(asked.split(" ").filter(Boolean), "real");
+    return () => onProbe([], "real");
+  }, [asked]); // eslint-disable-line react-hooks/exhaustive-deps
   /** The pins that go up and down within a frame, frame after frame. */
   const fast = useRef(new Set<string>());
   const mixed = useRef(new Map<string, number>());
   const frames = (step.pins ?? []).flatMap((name) => {
-    const [, port, n] = /^P([A-H])(\d+)$/.exec(nucleoSignal(name) ?? name) ?? [];
+    const [, port, n] = /^P([A-H])(\d+)$/.exec(signal(name)) ?? [];
     const f = pins?.find((p) => p.port === port && p.pin === Number(n));
     return f ? [{ name, f }] : [];
   });
@@ -442,13 +472,22 @@ function Compare({ step, project, running, now, pins, visuals, onRun, onWatch }:
     const on = part && isOn(part.kind, visuals[part.id]);
     if (part && on !== null && on !== undefined) blinks.add(`part:${part.id}`, on, now);
   }, [now]); // eslint-disable-line react-hooks/exhaustive-deps
+  const HIGH = t("High (약 3.3V)");
   const pinWords = ({ name, f }: (typeof frames)[number]) => {
     if (/^A\d$/.test(name) && !f.driven) return t("전압을 재는 입력");
     // (A servo's pulses, 50 in a second: seen now and then, they would look like a slow blink.)
     if (fast.current.has(name)) return t("빠르게 바뀌는 중");
     const every = blinks.period(name);
     if (every !== null) return blinkWords(every);
-    return f.level ? t("High (약 3.3V)") : t("Low (0V)");
+    return f.level ? HIGH : t("Low (0V)");
+  };
+  const inputWords = (name: string) => {
+    if (/^A\d$/.test(name) && !step.press) return t("전압을 재는 입력");
+    const p = probes?.find((p) => p.name === signal(name));
+    if (!p) return "…";
+    if (p.synth) return t("통신에 쓰는 핀");
+    if (p.dense) return t("빠르게 바뀌는 중");
+    return (p.edges.at(-1)?.[1] ?? p.level0) ? HIGH : t("Low (0V)");
   };
   const def = part && PART_BY_KIND[part.kind];
   const words = def && stateWords(part.kind, visuals[part.id], { ...def.props, ...part.props }, def.ranges, blinks.period(`part:${part.id}`));
@@ -459,12 +498,12 @@ function Compare({ step, project, running, now, pins, visuals, onRun, onWatch }:
         <dl>
           {(step.pins ?? []).map((name) => {
             const x = frames.find((x) => x.name === name);
-            // (A pin is told of from its first change on.)
-            return <div key={name}><dt>{name}</dt><dd>{x ? pinWords(x) : step.press ? t("아직 바뀌지 않았습니다. 아래 버튼으로 가서 눌러 보면 바뀝니다.") : t("통신이나 입력에 쓰는 핀이라 여기에 값이 나오지 않습니다.")}</dd></div>;
+            return <div key={name}><dt>{name}</dt><dd>{x ? pinWords(x) : inputWords(name)}</dd></div>;
           })}
           {words && <div><dt>{t("부품")}</dt><dd>{words}</dd></div>}
         </dl>
       )}
+      {running && step.press && part && def?.pressable === "button" && <HoldButton label={t("누르고 있기")} kind={def.name} onHold={(down) => onPress(part.id, down)} />}
       <button onClick={onWatch}>{t("시뮬레이터에서 해 보기")}</button>
     </div>
   );

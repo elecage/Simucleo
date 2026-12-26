@@ -105,11 +105,49 @@ test("the key's own pin is named, and its value follows the key", async ({ page 
   await expect(guide).not.toContainText("다른 부품을 거쳐");
   const row = page.getByTestId("real-compare").locator("dl > div").first();
   await expect(row.locator("dt")).toHaveText("D4");
-  await expect(row.locator("dd")).toHaveText(/.+/);
+  // Pressed for real: the level goes down and comes back.
+  const hold = button(page, /누르고 있기/);
+  const press = async () => {
+    await expect(row.locator("dd")).toHaveText("High (약 3.3V)");
+    await hold.dispatchEvent("pointerdown", { pointerId: 1, isPrimary: true });
+    await expect(row.locator("dd")).toHaveText("Low (0V)");
+    await hold.dispatchEvent("pointerup", { pointerId: 1, isPrimary: true });
+    await expect(row.locator("dd")).toHaveText("High (약 3.3V)");
+  };
+  await press();
+  await fits(page);
   // The simulator stops again when one goes on plugging in.
   await button(page, "꽂기").tap();
   await expect(box(page).getByTestId("real-step")).toBeVisible();
   await expect(button(page, "▶ 실행").first()).toBeAttached();
+  for (const [name, pin] of [["hal-button-exti", "D2"], ["hal-relay", "D4"]]) {
+    await open(page, name);
+    await real(page);
+    await button(page, "안 될 때").tap();
+    await button(page, "버튼을 눌러도 반응이 없어요").tap();
+    await button(page, "괜찮아요, 다음").tap();
+    await expect(row.locator("dt")).toHaveText(pin);
+    await press();
+  }
+});
+
+test("a supply of its own: − first, a look, + last; moved wires one thing at a time", async ({ page }) => {
+  test.setTimeout(60_000);
+  await open(page, "app-robot-arm");
+  await real(page);
+  await button(page, "꽂으러 가기").tap();
+  const step = page.getByTestId("real-step");
+  const next = button(page, /^✓ (꽂|놓)았어요$/);
+  while (!(await page.getByTestId("real-acts").isVisible())) await next.tap();
+  await expect(page.getByTestId("real-acts").locator("li")).toHaveCount(3);
+  await expect(page.getByTestId("real-differs")).toContainText("그림은 원래 회로입니다");
+  await fits(page);
+  while (!(await step.textContent())!.includes("5V 전원의 −를 GND에 잇기")) await next.tap();
+  await expect(step).toContainText("콘센트에서 뺀 채로");
+  while ((await step.getAttribute("data-kind")) !== "check") await next.tap();
+  await button(page, "✓ 확인했어요").tap();
+  await expect(step.locator(".real-ends")).toContainText("5V 전원 · +");
+  await expect(step.locator(".real-ends")).not.toContainText("보드의 5V");
 });
 
 test("the battery's + comes after a look at it all, and a servo's pulses are no slow blink", async ({ page }) => {

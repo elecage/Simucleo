@@ -16,7 +16,9 @@ export interface RealPart {
   /** The pins that are screw terminals, where the others are header pins. */
   screw?: string[];
   /** Something the drawing does without and the table does not. `once`: one is enough for all of them. */
-  add?: { need: string; say: string; once?: boolean };
+  add?: { need: string; say: string; once?: boolean; /** Between which of its pins, as a step of its own (`say`: with the holes {a} and {b}). */ across?: { pins: [string, string]; say: (a: string, b: string) => string } };
+  /** To be got besides it. */
+  with?: { need: string; say: string }[];
   /** Stands for a model that is not sold like this. */
   model?: boolean;
 }
@@ -54,7 +56,7 @@ export const REAL: Record<string, RealPart> = {
   "rotary-encoder": { end: "pins", note: I2C },
   thermistor: { end: "bare", note: t("방향은 없습니다. 25 °C에서의 저항 값이 회로와 같은 것을 고르세요.") },
   "hc-sr04": { end: "pins", note: t("5V로 켜는 제품은 ECHO에서도 5V가 나옵니다. 그림에 정한 보드 핀을 그대로 쓰세요. 5V를 견디지 못하는 핀도 있습니다.") },
-  ds18b20: { end: "bare", add: { need: t("저항 4.7 kΩ (DS18B20의 DQ와 VDD 사이)"), say: t("회로 그림에 없는 저항이 하나 필요합니다. 4.7 kΩ 저항을 DQ와 VDD 사이에 꽂으세요. 센서가 여러 개여도 하나면 됩니다. 없으면 온도가 읽히지 않습니다. 저항이 붙은 모듈이면 따로 넣지 않아도 됩니다."), once: true }, turn: t("다리 이름을 데이터시트에서 확인하세요. GND와 VDD를 바꾸면 뜨거워집니다.") },
+  ds18b20: { end: "bare", add: { need: t("저항 4.7 kΩ (DS18B20의 DQ와 VDD 사이)"), say: t("회로 그림에 없는 저항이 하나 필요합니다. 4.7 kΩ 저항을 DQ와 VDD 사이에 꽂으세요. 센서가 여러 개여도 하나면 됩니다. 없으면 온도가 읽히지 않습니다. 저항이 붙은 모듈이면 따로 넣지 않아도 됩니다."), once: true, across: { pins: ["DQ", "VDD"], say: (a, b) => t("저항의 두 다리를 {a|과/와} {b}에 꽂기", { a, b }) } }, turn: t("다리 이름을 데이터시트에서 확인하세요. GND와 VDD를 바꾸면 뜨거워집니다.") },
   "stepper-28byj48": { end: "pins", mA: 250, note: t("ULN2003 드라이버 보드와 함께 파는 것을 고르세요.") },
   mpu6050: { end: "pins", note: I2C },
   max7219: { end: "pins", mA: 150, turn: t("DIN이 있는 쪽이 입력입니다. DOUT 쪽에 이으면 켜지지 않습니다.") },
@@ -68,7 +70,7 @@ export const REAL: Record<string, RealPart> = {
   bmp280: { end: "pins", note: I2C, only3v3: t("전압 변환기가 없는 작은 모듈이 많습니다.") },
   battery: { end: "bare", note: t("그림에 적힌 전압과 같은 것을 준비하세요."), turn: t("+와 −를 바꾸면 부품이 바로 상합니다.") },
   "stepper-nema17": { end: "plug", note: t("같은 코일의 두 선을 먼저 찾으세요. 멀티미터로 재면 같은 코일끼리만 이어져 있습니다.") },
-  a4988: { end: "pins", add: { need: t("전해 콘덴서 100 µF, 35 V 이상 (A4988의 VMOT와 GND 사이)"), say: t("회로 그림에 없는 콘덴서가 필요합니다. 100 µF 전해 콘덴서를 VMOT와 바로 옆 GND 사이에 꽂으세요. 띠가 있는 다리(−)가 GND 쪽입니다. 거꾸로 꽂으면 터질 수 있습니다.") }, turn: t("거꾸로 꽂으면 바로 탑니다. 핀 이름을 보고 방향을 두 번 확인하세요."), note: t("켜진 채로 모터 선을 빼지 마세요. 드라이버가 상합니다.") },
+  a4988: { end: "pins", add: { need: t("전해 콘덴서 100 µF, 35 V 이상 (A4988의 VMOT와 GND 사이)"), say: t("회로 그림에 없는 콘덴서가 필요합니다. 모터 전원이 튀는 것을 막아 드라이버를 지킵니다. 띠가 있는 다리(−)가 GND 쪽입니다. 거꾸로 꽂으면 터질 수 있습니다. 드라이버와 가까울수록 좋으니 짧은 점퍼선을 쓰세요."), across: { pins: ["VMOT", "GND2"], say: (a, b) => t("콘덴서의 긴 다리(+)를 {a}에, 띠가 있는 다리(−)를 {b}에 꽂기", { a, b }) } }, turn: t("거꾸로 꽂으면 바로 탑니다. 핀 이름을 보고 방향을 두 번 확인하세요."), note: t("켜진 채로 모터 선을 빼지 마세요. 드라이버가 상합니다.") },
   l298n: { end: "pins", mA: 40, screw: ["OUT1", "OUT2", "OUT3", "OUT4", "12V", "GND", "5V"], note: MOTOR },
   "esc-bldc": { end: "plug", note: t("프로펠러는 빼고 시험하세요. 다칠 수 있습니다.") },
   "bldc-hall": { end: "bare", mA: 20, note: MOTOR },
@@ -94,10 +96,10 @@ export const REAL: Record<string, RealPart> = {
   "fan-5v": { end: "bare", mA: 150, turn: t("빨간 선이 +입니다.") },
   "solenoid-lock": { end: "bare", mA: 500, add: { need: t("다이오드 1N4007 (솔레노이드 잠금의 두 선 사이)"), say: t("회로 그림에 없는 다이오드를 달아 두면 좋습니다. 띠가 있는 쪽을 +에, 다른 쪽을 −에 이으세요. 끌 때 튀는 전압을 막습니다.") }, note: t("오래 켜 두면 뜨거워집니다. 5V로 움직이는 제품인지 확인하세요. 12V 제품이 많습니다.") },
   "eeprom-24c32": { end: "pins", note: I2C },
-  pca9685: { end: "pins", note: t("칩의 전원은 VCC, 서보의 전원은 V+로 따로 들어갑니다. 서보는 PWM 줄마다 있는 세 핀에 그대로 꽂습니다.") },
+  pca9685: { end: "pins", note: t("칩의 전원은 VCC, 서보의 전원은 V+로 따로 들어갑니다. 여기서는 서보의 선을 하나씩 잇습니다. 서보 플러그를 PWM 줄의 세 핀에 그대로 꽂아도 되는데, 그때는 서보의 선 대신 드라이버의 V+와 GND를 전원에 이으세요.") },
   "motor-encoder": { end: "plug", mA: 250, note: MOTOR },
   "plant-pot": { end: "bare", model: true, mA: 250, note: t("토양 수분 센서, 작은 물 펌프, 펌프를 켜고 끌 릴레이나 MOSFET 모듈로 만듭니다.") },
   "heat-box": { end: "bare", model: true, mA: 450, note: t("온도 센서, 5V 팬, 히터 대신 쓸 것(예: LED)으로 만듭니다. 진짜 히터는 지켜보는 사람 없이 켜지 마세요.") },
   "water-tank": { end: "bare", model: true, mA: 450, note: t("수위 센서, 작은 물 펌프, 밸브와 그것을 켜고 끌 릴레이나 MOSFET 모듈로 만듭니다. 물과 보드는 멀리 두세요.") },
-  "robot-car": { end: "bare", model: true, mA: 600, note: t("바퀴 둘 달린 자동차 키트, 모터 드라이버, 초음파 센서, 선 센서 5개, 모터용 전지로 만듭니다. L_IA부터 R_IB까지는 모터 드라이버의 입력에, TRIG와 ECHO는 초음파 센서에, S1~S5는 선 센서에 이으세요. 모터 전원은 전지에서 드라이버로 넣고, 전지의 −를 보드의 GND와 이으세요.") },
+  "robot-car": { end: "bare", model: true, mA: 120, with: [{ need: t("모터용 전지와 홀더 (바퀴 모터의 전압에 맞는 것)"), say: t("바퀴 모터에만 씁니다. +는 모터 드라이버의 모터 전원에, −는 드라이버와 보드의 GND에 이으세요.") }], note: t("바퀴 둘 달린 자동차 키트, 모터 드라이버, 초음파 센서, 선 센서 5개, 모터용 전지로 만듭니다. L_IA부터 R_IB까지는 모터 드라이버의 입력에, TRIG와 ECHO는 초음파 센서에, S1~S5는 선 센서에 이으세요. 모터 전원은 전지에서 드라이버로 넣고, 전지의 −를 보드의 GND와 이으세요.") },
 };

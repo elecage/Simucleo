@@ -104,7 +104,7 @@ export function symptomsOf(parts: PlacedPart[], devices: Device[], names: Map<st
     tries: [
       same,
       { say: t("시리얼 프로그램(PuTTY, Tera Term 등)에서 ‘STLink Virtual COM Port’를 고르고 속도를 115200으로 맞추세요. 글자가 깨지면 속도가 다른 것입니다.") },
-      { say: t("D0과 D1에 꽂은 선을 빼세요. 콘솔이 쓰는 핀입니다."), pins: ["D0", "D1"] },
+      { say: t("D0과 D1에 꽂은 선을 빼세요. 콘솔이 쓰는 핀입니다.") },
       { say: t("프로그램이 시작할 때만 쓰는 글자는 이미 지나갔을 수 있습니다. 검은 버튼(RESET)을 누르세요.") },
     ],
   });

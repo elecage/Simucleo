@@ -103,6 +103,14 @@ export interface Leg {
   pin: string;
   hole: string;
 }
+/** One thing the hand does, where a step is more than its title. */
+export interface Act {
+  say: string;
+  /** An end taken out and plugged in elsewhere, a jumper more, or a part across two rows (`pinKey`s; the test follows them). */
+  move?: [from: string, to: string];
+  join?: [a: string, b: string];
+  across?: [a: string, b: string];
+}
 export type Step =
   | { key: string; kind: "place"; part: PlacedPart; name: string; legs: Leg[]; turn?: string; add?: string }
   | { key: string; kind: "stand"; part: PlacedPart; name: string; note?: string; turn?: string; add?: string }
@@ -114,13 +122,20 @@ export type Step =
       /** Where its ends go; not where they are drawn where something is there already (`full` says so). */
       from: string;
       to: string;
+      at: [from: PinRef, to: PinRef];
       /** From the board: the power comes last. */
       power: boolean;
       full?: string;
+      /** All there is to do, this wire the last of it; none: only this wire. */
+      acts?: Act[];
+      /** The drawing has an end of it elsewhere. */
+      differs?: boolean;
       /** To know before it is plugged in. */
       note?: string;
     }
-  /** Look at it all, before the battery's + is plugged in. */
+  /** What the drawing does not have: a capacitor, a resistor, the supply's −. `at`: its places that are drawn. */
+  | { key: string; kind: "more"; title: string; acts: Act[]; at: PinRef[]; note?: string }
+  /** Look at it all, before the + of a battery or a supply is plugged in. */
   | { key: string; kind: "check" };
 
 const POWER = new Set(["3V3", "5V", "VIN", "E5V", "U5V", "VDD", "AVDD", "IOREF", "VBAT"]);
@@ -134,6 +149,8 @@ const legsOf = (p: PlacedPart, parts: PlacedPart[]): Leg[] =>
 
 /** The breadboard that is needed only to bring wires together. */
 const EXTRA = "~extra";
+/** The 5 V supply that is used where the board's is not enough: its + stands for the board's 5V. */
+export const SUPPLY_5V = "~5v";
 
 interface Plan {
   steps: Step[];
@@ -145,14 +162,15 @@ interface Plan {
 
 /**
  * In the order of a careful hand: parts, wires on the breadboard, signals,
- * GND, the board's supply, and a battery's + when all has been looked at.
+ * GND, the board's supply, and the + of a battery or a supply of its own when
+ * all has been looked at.
  * The drawing lets wires meet at one pin; a real hole or pin takes one, and
  * the next one goes to another hole of the same row.
  */
 function planOf(c: Circuit): Plan {
   const parts: PlacedPart[] = [...c.parts, { id: EXTRA, kind: breadboardHalf.kind, x: 1e6, y: 0, props: {} }];
   const said = (r: PinRef) => placeName(r, r.part === EXTRA ? parts : c.parts, names);
-  const names = partNames(c.parts);
+  const names = partNames(c.parts).set(SUPPLY_5V, t("5V 전원"));
   const kindOf = (id: string) => parts.find((p) => p.id === id)?.kind;
   const things = c.parts.filter((p) => p.kind !== BOARD && !isBreadboard(p.kind) && PART_BY_KIND[p.kind]).sort((a, b) => a.x - b.x || a.y - b.y);
   // (Alike ones by their numbers: 1 before 2.)
@@ -162,22 +180,22 @@ function planOf(c: Circuit): Plan {
   });
   const placed: Step[] = [];
   const standing: Step[] = [];
-  const added = new Set<string>();
   for (const part of order) {
     const legs = legsOf(part, c.parts);
     const name = names.get(part.id)!;
     const real = REAL[part.kind];
-    const add = real?.add && !(real.add.once && added.has(part.kind)) && !hasPullUp(c, part) ? real.add.say : undefined;
-    added.add(part.kind);
+    const add = real?.add && !real.add.across ? real.add.say : undefined;
     if (legs.length) placed.push({ key: `place:${part.id}:${part.kind}:${legs.map((l) => `${l.pin}=${l.at}`).join()}`, kind: "place", part, name, legs, turn: real?.turn, add });
     else standing.push({ key: `stand:${part.id}:${part.kind}`, kind: "stand", part, name, note: real?.note, turn: real?.turn, add });
   }
 
   const signals = (w: WireModel) => [w.a, w.b].filter((r) => kindOf(r.part) === BOARD).map((r) => nucleoSignal(r.pin) ?? "");
   const battery = (w: WireModel, pin: string) => [w.a, w.b].some((r) => kindOf(r.part) === "battery" && r.pin === pin);
+  const heavy = loadOf(c);
+  const apart = heavy.mA > BOARD_MA;
   const rank = (w: WireModel) => {
     const s = signals(w);
-    if (battery(w, "+")) return 6;
+    if (battery(w, "+") || (apart && s.includes("5V"))) return 6;
     if (s.some((x) => POWER.has(x))) return 5;
     if (s.includes("GND") || battery(w, "-")) return 4;
     if (s.length) return 3;
@@ -194,6 +212,8 @@ function planOf(c: Circuit): Plan {
   const wanted = new Set([...legs, ...sorted.flatMap(({ w }) => [pinKey(w.a), pinKey(w.b)])]);
   /** Places with a wire (and where that wire's other end is) or a leg in them. */
   const used = new Map<string, PinRef | null>([...legs].map((k) => [k, null]));
+  /** What is plugged in at a place, in words. */
+  const there = new Map<string, string>();
   /** The row where a pin's wires are brought together. */
   const joints = new Map<string, string[]>();
   const stripOf = (r: PinRef) => (PART_BY_KIND[kindOf(r.part)!].buses ?? []).find((b) => b.includes(r.pin))!.map((pin) => pinKey({ part: r.part, pin }));
@@ -206,13 +226,14 @@ function planOf(c: Circuit): Plan {
     return refOf(free);
   };
   let extra = false;
-  /** An empty row: a rail for a supply or GND, a short one for a signal. */
-  const emptyStrip = (r: PinRef): string[] => {
+  /** An empty row: a rail for a supply or GND, a short one for a signal; on the same side of the channel as `beside`, for a part goes from one to the other. */
+  const emptyStrip = (r: PinRef, beside?: PinRef): string[] => {
+    const upper = (hole: string) => /^[a-e]/.test(hole);
     const s = kindOf(r.part) === BOARD ? (nucleoSignal(r.pin) ?? "") : "";
     const rail = POWER.has(s) ? "p" : s === "GND" ? "n" : null;
     const strips = (id: string) => (PART_BY_KIND[kindOf(id)!].buses ?? []).map((b) => b.map((pin) => pinKey({ part: id, pin })));
     const long = (keys: string[]) => /:[tb][pn]\d+$/.test(keys[0]);
-    const fits = (keys: string[]) => keys.every((k) => !wanted.has(k)) && (rail ? keys[0].includes(`:t${rail}`) || keys[0].includes(`:b${rail}`) : !long(keys));
+    const fits = (keys: string[]) => keys.every((k) => !wanted.has(k)) && (rail ? keys[0].includes(`:t${rail}`) || keys[0].includes(`:b${rail}`) : !long(keys)) && (!beside || !upper(beside.pin) === !upper(keys[0].slice(keys[0].indexOf(":") + 1)));
     for (const b of c.parts.filter((p) => isBreadboard(p.kind))) {
       const found = strips(b.id).filter(fits);
       if (found.length) return found[0];
@@ -221,8 +242,9 @@ function planOf(c: Circuit): Plan {
     return strips(EXTRA).find(fits) ?? strips(EXTRA).find((keys) => !long(keys) && keys.every((k) => !wanted.has(k)))!;
   };
   const jumpers: End[][] = [];
+  const theWire = (w: WireModel) => { const color = wireColorName(w.color); return color ? t("{color} 선", { color }) : t("선"); };
   /** `opposite`: the wire's other end. */
-  const put = (r: PinRef, opposite: PinRef): { at: PinRef; full?: string } => {
+  const put = (r: PinRef, opposite: PinRef): { at: PinRef; full?: string; acts?: Act[] } => {
     const key = pinKey(r);
     if (!used.has(key)) return { at: r };
     if (isBreadboard(kindOf(r.part))) {
@@ -235,50 +257,117 @@ function planOf(c: Circuit): Plan {
       if (at) return { at, full: t("{place}에 이을 선을 모은 줄입니다.", { place: said(r) }) };
     }
     const other = used.get(key);
+    const old = there.get(key) ?? t("선");
     if (!joint && other && isBreadboard(kindOf(other.part))) {
       const row = stripOf(other);
       const at = take(row, other);
       if (at) {
         joints.set(key, row);
-        return { at, full: t("{place}에는 이미 선이 있습니다. 그 선의 다른 쪽 끝이 꽂힌 줄이라 같은 곳에 이어집니다.", { place: said(r) }) };
+        return { at, full: t("{place}에는 이미 {wire|이/가} 있습니다. 그 선이 꽂힌 브레드보드 줄이라 같은 곳에 이어집니다.", { place: said(r), wire: old }) };
       }
     }
     // A terminal or a bare lead takes both.
     if (endFor(r, c.parts) === "bare") return { at: r, full: t("{place}에는 이미 선이 있습니다. 같은 자리에 두 선을 함께 이으세요.", { place: said(r) }) };
+    const why = t("{place}에는 이미 선이 있고, 핀 하나에는 선을 하나만 꽂을 수 있습니다. 그래서 브레드보드의 한 줄에 모읍니다.", { place: said(r) });
+    const pull = (to: PinRef): Act => ({ say: t("{place}에 꽂은 {wire|을/를} 빼서 {to}에 꽂기", { place: said(r), wire: old, to: said(to) }), move: [key, pinKey(to)] });
     // This wire comes from a row: what is at the pin goes there.
     if (!joint && isBreadboard(kindOf(opposite.part))) {
       const row = stripOf(opposite);
       const to = take(row, opposite);
       if (to) {
         joints.set(key, row);
-        return { at: r, full: t("{place}에는 이미 선이 있습니다. 먼저 그 선을 거기서 빼 {to}에 꽂고, 그 자리에 이 선을 꽂으세요.", { place: said(r), to: said(to) }) };
+        return { at: r, full: why, acts: [pull(to)] };
       }
     }
     const row = emptyStrip(r);
     const [moved, link, at] = [take(row)!, take(row)!, take(row)!];
     joints.set(key, row);
+    there.set(key, t("점퍼선"));
+    return { at, full: why, acts: [pull(moved), joinUp(link, r)] };
+  };
+  /** One jumper more, from a row to a pin. */
+  const joinUp = (hole: PinRef, r: PinRef): Act => {
     jumpers.push(["male", endFor(r, c.parts)]);
-    return { at, full: t("{place}에는 이미 선이 있습니다. 먼저 그 선을 거기서 빼 {moved}에 꽂고, 점퍼선 하나로 {link|과/와} {place|을/를} 이으세요. 그다음 이 선을 꽂으세요.", { place: said(r), moved: said(moved), link: said(link) }) };
+    return { say: t("점퍼선 하나로 {hole|과/와} {place} 잇기", { hole: said(hole), place: said(r) }), join: [pinKey(hole), pinKey(r)] };
   };
 
-  const heavy = loadOf(c);
+  // ---- what the drawing does without
+  const nets = projectNets(c);
+  const drawn = (r: PinRef) => c.parts.some((p) => p.id === r.part);
+  /** A free hole where that pin is or will be joined; else a new row for it (and the jumper to it). */
+  const holeFor = (r: PinRef, beside?: PinRef): { hole: PinRef; act?: Act } | null => {
+    const net = nets.find((n) => n.some((q) => pinKey(q) === pinKey(r))) ?? [];
+    const leg = holeAt(c.parts.find((p) => p.id === r.part)!, r.pin, c.parts);
+    // (A row close by before a rail.)
+    for (const near of [...(leg ? [leg] : []), ...net.filter((q) => isBreadboard(kindOf(q.part))).sort((x, y) => Number(/^[tb][pn]/.test(x.pin)) - Number(/^[tb][pn]/.test(y.pin)))]) {
+      const hole = take(stripOf(near), near);
+      if (hole) return { hole };
+    }
+    if (net.length < 2) return null;
+    const row = emptyStrip(r, beside);
+    const [link, hole] = [take(row)!, take(row)!];
+    joints.set(pinKey(r), row);
+    used.set(pinKey(r), null);
+    return { hole, act: joinUp(link, r) };
+  };
+  const more: Step[] = [];
+  for (const { part, add } of addsOf(c)) {
+    if (!add.across) continue;
+    const x = holeFor({ part: part.id, pin: add.across.pins[0] });
+    const y = holeFor({ part: part.id, pin: add.across.pins[1] }, x?.hole);
+    const acts: Act[] = [x, y].flatMap((e) => (e?.act ? [e.act] : []));
+    if (x && y) acts.push({ say: add.across.say(said(x.hole), said(y.hole)), across: [pinKey(x.hole), pinKey(y.hole)] });
+    more.push({ key: `add:${part.id}`, kind: "more", title: t("{name} 꽂기", { name: add.need }), acts, at: [x, y].flatMap((e) => (e && drawn(e.hole) ? [e.hole] : [])), note: add.say });
+  }
+
   const wires = sorted.map(({ w, r }): Step => {
     // From what is there already to the board.
-    const [a, b] = kindOf(w.a.part) === BOARD ? [w.b, w.a] : [w.a, w.b];
+    const [a, onBoard] = kindOf(w.a.part) === BOARD ? [w.b, w.a] : [w.a, w.b];
+    const own = apart && signals(w).includes("5V");
+    const b = own ? { part: SUPPLY_5V, pin: "+" } : onBoard;
     const [x, y] = [put(a, b), put(b, a)];
-    for (const [end, there] of [[a, y.at], [b, x.at]] as const) if (!used.has(pinKey(end))) used.set(pinKey(end), there);
+    for (const [end, far] of [[a, y.at], [b, x.at]] as const) if (!used.has(pinKey(end))) used.set(pinKey(end), far);
+    for (const e of [x, y]) if (!there.has(pinKey(e.at))) there.set(pinKey(e.at), theWire(w));
+    // (What was at the pin has gone to a row: this wire is there now.)
+    for (const [end, e] of [[a, x], [b, y]] as const) if (e.acts && pinKey(e.at) === pinKey(end)) there.set(pinKey(end), theWire(w));
     jumpers.push([x, y].map((e) => (e.at.part === EXTRA ? "male" : endFor(e.at, c.parts))));
     const ends = [`${w.a.part}:${w.a.pin}`, `${w.b.part}:${w.b.pin}`].sort().join("~");
-    const note = r === 6
-      ? t("전지나 어댑터의 + 선은 맨 마지막입니다. 어댑터는 콘센트에서 뺀 채로 꽂으세요. +와 −를 바꾸면 부품이 바로 상합니다.")
-      : heavy.mA > BOARD_MA && signals(w).includes("5V")
-        ? t("이 회로의 부품들은 움직일 때 보드가 USB로 줄 수 있는 것보다 전기를 많이 씁니다(대략 {mA} mA). 이 선은 보드 대신 따로 준비한 5V 전원의 +에 잇고, 그 전원의 −는 보드의 GND와 이으세요.", { mA: heavy.mA })
+    const note = own
+      ? t("이 회로의 부품들은 움직일 때 보드가 USB로 줄 수 있는 것보다 전기를 많이 씁니다(대략 {mA} mA). 그래서 보드의 5V 대신 따로 준비한 5V 전원을 씁니다. 전원은 콘센트에서 뺀 채로 이으세요.", { mA: heavy.mA })
+      : r === 6
+        ? t("전지나 어댑터의 + 선은 맨 마지막입니다. 어댑터는 콘센트에서 뺀 채로 꽂으세요. +와 −를 바꾸면 부품이 바로 상합니다.")
         : undefined;
-    return { key: `wire:${ends}`, kind: "wire", wire: w, color: wireColorName(w.color), from: said(x.at), to: said(y.at), power: r >= 5, full: [x.full, y.full].filter(Boolean).join(" ") || undefined, note };
+    const before = [...(x.acts ?? []), ...(y.acts ?? [])];
+    return {
+      key: `wire:${ends}`, kind: "wire", wire: w, color: wireColorName(w.color), from: said(x.at), to: said(y.at), at: [x.at, y.at], power: r >= 5,
+      full: [x.full, y.full].filter(Boolean).join(" ") || undefined,
+      acts: before.length ? [...before, { say: t("이 {wire|을/를} {from|과/와} {to}에 꽂기", { wire: theWire(w), from: said(x.at), to: said(y.at) }) }] : undefined,
+      differs: own || !!before.length || pinKey(x.at) !== pinKey(a) || pinKey(y.at) !== pinKey(b) || undefined,
+      note,
+    };
   });
+  if (apart) {
+    // The supply's − with the other GNDs, before any +.
+    const isGnd = (r: PinRef) => kindOf(r.part) === BOARD && nucleoSignal(r.pin) === "GND";
+    // (The rail with a wire to the board first.)
+    const rows = [...c.wires.flatMap((w) => (isGnd(w.a) ? [w.b] : isGnd(w.b) ? [w.a] : [])), ...nets.filter((n) => n.some(isGnd)).flat()].filter((r) => isBreadboard(kindOf(r.part)));
+    const rail = rows.find((r) => /^[tb]n/.test(r.pin)) ?? rows[0];
+    const minus = { part: SUPPLY_5V, pin: "-" };
+    const free = PART_BY_KIND[BOARD].pins.map((p) => ({ part: c.parts.find((p) => p.kind === BOARD)!.id, pin: p.id })).filter((r) => isGnd(r) && !used.has(pinKey(r)));
+    const hole = rail && take(stripOf(rail), rail);
+    const to = hole ? { at: hole } : put(free.find((r) => !r.pin.startsWith("CN")) ?? free[0], minus);
+    jumpers.push(["bare", endFor(to.at, c.parts)]);
+    const at = wires.findIndex((_, i) => sorted[i].r >= 5);
+    wires.splice(at, 0, {
+      key: "supply:-", kind: "more", title: t("5V 전원의 −를 GND에 잇기"),
+      acts: [{ say: t("선 하나로 {a|과/와} {b} 잇기", { a: placeName(minus, c.parts, names), b: said(to.at) }), join: [pinKey(minus), pinKey(to.at)] }],
+      at: drawn(to.at) ? [to.at] : [],
+      note: t("전원은 콘센트에서 뺀 채로 이으세요. +는 맨 마지막에 잇습니다."),
+    });
+  }
   const live = sorted.findIndex(({ r }) => r === 6);
-  if (live >= 0) wires.splice(live, 0, { key: "check:battery", kind: "check" });
-  return { steps: [...placed, ...standing, ...wires], jumpers, extra };
+  if (live >= 0) wires.splice(live + (apart ? 1 : 0), 0, { key: "check:battery", kind: "check" });
+  return { steps: [...placed, ...standing, ...more, ...wires], jumpers, extra };
 }
 export const stepsOf = (c: Circuit): Step[] => planOf(c).steps;
 
@@ -289,6 +378,17 @@ function hasPullUp(c: Circuit, p: PlacedPart): boolean {
   const near = (pin: string) => nets.find((n) => n.some((r) => r.part === p.id && r.pin === pin)) ?? [];
   const resistors = (pin: string) => near(pin).filter((r) => c.parts.find((q) => q.id === r.part)?.kind === "resistor").map((r) => r.part);
   return resistors("DQ").some((id) => resistors("VDD").includes(id));
+}
+
+/** What the drawing does without, for which part. */
+function addsOf(c: Circuit) {
+  const once = new Set<string>();
+  return c.parts.flatMap((part) => {
+    const add = REAL[part.kind]?.add;
+    if (!add || (add.once && once.has(part.kind)) || hasPullUp(c, part)) return [];
+    once.add(part.kind);
+    return [{ part, add }];
+  });
 }
 
 // ---------------------------------------------------------------- the power
@@ -359,6 +459,7 @@ export function needsOf(c: Circuit): Need[] {
   for (const p of c.parts) {
     if (p.kind === BOARD || isBreadboard(p.kind) || !PART_BY_KIND[p.kind]) continue;
     const name = shopName(p, true);
+    for (const x of REAL[p.kind]?.with ?? []) add(`with:${x.need}`, x.need, x.say);
     add(`${p.kind}:${name}`, REAL[p.kind]?.model ? t("{name} — 여러 부품으로 만드는 것", { name }) : name, REAL[p.kind]?.note);
   }
   const JUMPER: Record<string, string> = {
@@ -367,15 +468,9 @@ export function needsOf(c: Circuit): Need[] {
     "female-female": t("점퍼선 암-암 (양쪽이 구멍)"),
     bare: t("부품의 전선이나 단자에 잇는 선"),
   };
-  const once = new Set<string>();
-  for (const p of c.parts) {
-    const more = REAL[p.kind]?.add;
-    if (!more || (more.once && once.has(p.kind)) || hasPullUp(c, p)) continue;
-    once.add(p.kind);
-    add(`add:${p.kind}`, more.need, t("회로 그림에는 없지만 실물에는 필요합니다."));
-  }
+  for (const { part, add: more } of addsOf(c)) add(`add:${part.kind}`, more.need, t("회로 그림에는 없지만 실물에는 필요합니다."));
   const heavy = loadOf(c);
-  if (heavy.mA > BOARD_MA) add("supply", t("5V 전원 ({n} A 이상)", { n: Math.max(1, Math.ceil((heavy.mA * 2) / 1000)) }), t("모터나 LED를 돌릴 전원입니다. 보드의 5V로는 모자랍니다."));
+  if (heavy.mA > BOARD_MA) add("supply", t("5V 전원 ({n} A 이상)", { n: Math.max(1, Math.ceil((heavy.mA * 2) / 1000)) }), t("모터나 LED를 돌릴 전원입니다. 보드의 5V로는 모자랍니다. +와 − 선을 이을 단자가 있는 것이 편합니다."));
   for (const jumper of plan.jumpers) {
     const ends = [...jumper].sort();
     const kind = ends.includes("bare") ? "bare" : ends.join("-");
@@ -395,7 +490,7 @@ export interface Look {
 
 /** The most a supply pin takes (V), where it is more than what 5 V parts do. */
 const MOST: Record<string, Record<string, number>> = {
-  servo: { "V+": 6 }, l298n: { "12V": 35 }, a4988: { VMOT: 35 }, "bridge-3ph": { PVDD: 60 }, pir: { VCC: 20 }, "esc-bldc": { "BAT+": 17 },
+  servo: { "V+": 6 }, "dc-motor": { VCC: 12 }, l298n: { "12V": 35 }, a4988: { VMOT: 35 }, "bridge-3ph": { PVDD: 60 }, pir: { VCC: 20 }, "esc-bldc": { "BAT+": 17 },
   "solenoid-lock": { "+": 13 }, "buzzer-active": { "+": 6 }, hc05: { VCC: 6 }, hc595: { VCC: 6 }, pca9685: { "V+": 6 },
 };
 const LAMP_PINS: Record<string, { on: string[]; common: string[] }> = {
@@ -404,6 +499,14 @@ const LAMP_PINS: Record<string, { on: string[]; common: string[] }> = {
   "seven-segment": { on: ["a", "b", "c", "d", "e", "f", "g", "dp"], common: ["COM"] },
   "seven-segment-4": { on: ["a", "b", "c", "d", "e", "f", "g", "dp"], common: ["D1", "D2", "D3", "D4"] },
 };
+/** Loads that a pin cannot drive. */
+const LOADS = ["fan-5v", "solenoid-lock"];
+/** Dividers and modules whose analog output follows their supply. */
+const ANALOG: Record<string, { supply: string[]; out: string[] }> = {
+  potentiometer: { supply: ["1", "2"], out: ["W"] }, joystick: { supply: ["+5V"], out: ["VRx", "VRy"] },
+  ldr: { supply: ["1", "2"], out: ["1", "2"] }, thermistor: { supply: ["1", "2"], out: ["1", "2"] },
+};
+const MODULES = ["gas-mq2", "soil-moisture", "flame-sensor", "sound-sensor", "water-sensor"];
 const isPin = (signal: string) => /^P[A-H]\d+$/.test(signal);
 
 export function beforePower(c: Circuit): Look[] {
@@ -426,38 +529,56 @@ export function beforePower(c: Circuit): Look[] {
     const volts = Number(b.props.voltage);
     if (!net || !Number.isFinite(volts)) continue;
     const at = [...net.signals].filter((s) => s !== "GND" && !(s === "VIN" && volts >= 7 && volts <= 12) && !(s === "E5V" && volts >= 4.75 && volts <= 5.25));
-    if (at.length && !gnd(net)) bad(`battery:${b.id}`, t("{name}의 +({v} V)가 보드의 {pins}에 이어져 있습니다. 보드가 바로 상합니다.", { name: names.get(b.id)!, v: volts, pins: at.map((s) => (isPin(s) ? pinName(s) : s)).join(", ") }));
+    const five = volts >= 4.75 && volts <= 5.25;
+    if (at.length && !gnd(net)) {
+      const said = { name: names.get(b.id)!, v: volts, pins: at.map((s) => (isPin(s) ? pinName(s) : s)).join(", ") };
+      bad(`battery:${b.id}`, five && at.every((s) => s === "5V")
+        ? t("{name}의 +가 보드의 5V에 이어져 있습니다. USB와 함께 쓰면 두 전원이 부딪혀 상할 수 있습니다. E5V에 이으세요.", said)
+        : volts > 5.5
+          ? t("{name}의 +({v} V)가 보드의 {pins}에 이어져 있습니다. 보드가 바로 상합니다.", said)
+          : t("{name}의 +({v} V)가 보드의 {pins}에 이어져 있습니다. 전지를 잇는 핀이 아니라서 보드가 상할 수 있습니다.", said));
+    }
     for (const p of c.parts) {
       if (p.kind === BOARD || p.kind === "battery") continue;
       for (const pin of new Set([...SUPPLY, ...Object.keys(MOST[p.kind] ?? {})])) {
         if (netOf(p.id, pin) !== net) continue;
-        const most = MOST[p.kind]?.[pin] ?? 5.5;
-        if (volts > most) bad(`volts:${p.id}`, t("{name|은/는} {most} V까지 견디는데 {v} V에 이어져 있습니다. 부품이 상합니다.", { name: names.get(p.id)!, most, v: volts }));
+        const most = MOST[p.kind]?.[pin];
+        if (volts > (most ?? 5.5)) bad(`volts:${p.id}`, most
+          ? t("{name|은/는} 보통 {most} V까지 견디는데 {v} V에 이어져 있습니다. 부품이 상할 수 있습니다.", { name: names.get(p.id)!, most, v: volts })
+          : t("{name|은/는} 5V용으로 보이는데 {v} V에 이어져 있습니다. 제품이 견디는 전압을 확인하세요.", { name: names.get(p.id)!, v: volts }));
       }
     }
   }
+  const toPins = (n?: Net) => [...(n?.signals ?? [])].filter(isPin);
   const volts5 = (n?: Net) => !!n && ["5V", "VIN", "E5V", "U5V"].some((s) => n.signals.has(s));
   for (const p of c.parts) {
     const only = REAL[p.kind]?.only3v3;
     if (only && ["VCC", "3V3", "VIN"].some((pin) => volts5(netOf(p.id, pin)))) bad(`5v:${p.id}`, t("{name|은/는} 3.3V 부품인데 5V에 이어져 있습니다. {why}", { name: names.get(p.id)!, why: only }));
-    // A knob between 5 V and GND gives an analog pin up to 5 V.
-    const ends: [string[], string[]] | null = p.kind === "potentiometer" ? [["1", "2"], ["W"]] : p.kind === "joystick" ? [["+5V"], ["VRx", "VRy"]] : null;
-    if (ends && ends[0].some((pin) => volts5(netOf(p.id, pin))) && ends[1].some((pin) => [...(netOf(p.id, pin)?.signals ?? [])].some(isPin))) bad(`analog:${p.id}`, t("{name|이/가} 5V를 써서 보드의 아날로그 핀에 3.3V보다 높은 전압이 들어갈 수 있습니다. 5V 대신 3V3에 이으세요.", { name: names.get(p.id)! }));
+    // Between 5 V and GND it gives an analog pin up to 5 V.
+    const pins = ANALOG[p.kind];
+    if (pins && pins.supply.some((x) => volts5(netOf(p.id, x)) && pins.out.some((o) => o !== x && toPins(netOf(p.id, o)).length))) bad(`analog:${p.id}`, t("{name|이/가} 5V를 써서 보드의 아날로그 핀에 3.3V보다 높은 전압이 들어갈 수 있습니다. 5V 대신 3V3에 이으세요.", { name: names.get(p.id)! }));
   }
+  const high = c.parts.filter((p) => MODULES.includes(p.kind) && volts5(netOf(p.id, "VCC")) && toPins(netOf(p.id, "AO")).length);
+  if (high.length) out.push({ key: "analog", ok: null, say: t("5V로 켠 {names}의 AO에서는 3.3V보다 높은 전압이 나올 수 있습니다. 멀티미터로 재서 3.3V를 넘으면 저항 둘로 낮춰 이으세요.", { names: high.map((p) => names.get(p.id)).join(", ") }) });
+  const five = nets.find((n) => volts5(n) && !gnd(n) && toPins(n).length);
+  if (five) bad("pin5v", t("보드의 5V가 {pins}에 바로 이어져 있습니다. 핀이 상할 수 있습니다.", { pins: toPins(five).map(pinName).join(", ") }));
+  const loads = c.parts.filter((p) => LOADS.includes(p.kind) && ["+", "-"].some((x) => toPins(netOf(p.id, x)).length));
+  if (loads.length) bad("load", t("{names|을/를} 보드 핀에 바로 이었습니다. 핀이 줄 수 있는 것보다 전기를 많이 써서 보드가 상할 수 있습니다. 릴레이나 트랜지스터를 거치세요.", { names: loads.map((p) => names.get(p.id)).join(", ") }));
   const lamps = c.parts.filter((p) => LAMP_PINS[p.kind]);
+  const fed = (n?: Net) => !!n && (n.signals.size > 0 || n.pins.some((p) => c.parts.find((q) => q.id === p.part)?.kind === "battery"));
   const bare = lamps.filter((p) => {
     const { on, common } = LAMP_PINS[p.kind];
-    return on.some((a) => common.some((k) => { const [x, y] = [netOf(p.id, a), netOf(p.id, k)]; return !!x && !!y && x !== y && x.signals.size > 0 && y.signals.size > 0; }));
+    return on.some((a) => common.some((k) => { const [x, y] = [netOf(p.id, a), netOf(p.id, k)]; return x !== y && fed(x) && fed(y); }));
   });
-  if (bare.length) bad("led", t("저항 없이 이어진 LED가 있습니다: {names}. 220~330 Ω 저항을 넣으세요.", { names: bare.map((p) => names.get(p.id)).join(", ") }));
+  if (bare.length) bad("led", t("저항 없이 이어진 LED가 있습니다: {names}. 220~330 Ω 저항을 넣으세요.", { names: bare.map((p) => names.get(p.id)).join(", ") }) + (of("battery").some((b) => Number(b.props.voltage) > 5.5) ? ` ${t("전지에 이은 것은 더 큰 저항이 필요합니다. 12V면 1 kΩ쯤입니다.")}` : ""));
   for (const b of of("battery")) if (!gnd(netOf(b.id, "-"))) bad(`ground:${b.id}`, t("{name}의 −가 보드의 GND와 이어져 있지 않습니다. 신호의 기준이 달라 제대로 움직이지 않습니다.", { name: names.get(b.id)! }));
   // (What is right is said only as far as it was looked at.)
   if (!shorted) out.push({ key: "short", ok: true, say: t("회로 그림에서 전원과 GND가 바로 이어진 곳이 없습니다.") });
-  if (lamps.length && !bare.length) out.push({ key: "led", ok: true, say: t("LED마다 보드와 바로 이어지지 않고 저항이나 다른 부품을 거칩니다.") });
+  if (lamps.length && !bare.length) out.push({ key: "led", ok: true, say: t("LED마다 보드나 전지에 바로 이어지지 않고 저항이나 다른 부품을 거칩니다.") });
 
-  const { parts: fed, mA } = loadOf(c);
-  if (fed.length) {
-    const who = [...new Set(fed.map((p) => names.get(p.id)))].join(", ");
+  const { parts: hungry, mA } = loadOf(c);
+  if (hungry.length) {
+    const who = [...new Set(hungry.map((p) => names.get(p.id)))].join(", ");
     out.push({ key: "hungry", ok: null, say: mA > BOARD_MA
       ? t("5V로 움직이는 부품({names})이 대략 {mA} mA를 씁니다. 보드가 USB로 줄 수 있는 것은 300 mA쯤이라 모자랍니다. 5V 전원을 따로 쓰고, 그 전원의 −와 보드의 GND를 이었습니다.", { names: who, mA })
       : t("보드의 5V로 움직이는 부품({names})이 대략 {mA} mA를 씁니다. 보드가 USB로 줄 수 있는 것은 300 mA쯤입니다. 보드가 자꾸 다시 시작하면 5V 전원을 따로 쓰고 GND끼리 이으세요.", { names: who, mA }) });

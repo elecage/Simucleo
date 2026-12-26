@@ -717,8 +717,8 @@ li[data-pass=true] { color: #15803d; }
   .mobile.large :is(.gallery-body, .gallery-list) { flex: none; overflow: visible; }
   .mobile.large .tip span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
 }
-/* The narrower phones: the title in a row of its own. */
-@media (max-width: 360px) {
+/* The narrow phones: the title in a row of its own. */
+@media (max-width: 400px) {
   .mobile.large .bench > header .bench-title { order: -1; flex: 1 0 100%; }
 }
 .mobile .console input, .mobile .phone input { min-width: 0; }
@@ -738,7 +738,7 @@ li[data-pass=true] { color: #15803d; }
 /* ---- "실물 보드로 만들기" */
 .real-tabs { flex: none; margin: 8px 14px 0; }
 .mobile .real-tabs button { min-height: 44px; padding: 0 4px; font-size: calc(14px * var(--text-size, 1)); }
-.real-board h3 { color: var(--text); margin: 4px 0; font-size: calc(18px * var(--text-size, 1)); line-height: 1.35; }
+.real-board h3 { text-transform: none; color: var(--text); margin: 4px 0; font-size: calc(18px * var(--text-size, 1)); line-height: 1.35; }
 .real-board .wrong { color: #b91c1c; }
 .real-board small { display: block; color: var(--muted); font-size: calc(13px * var(--text-size, 1)); }
 .real-needs, .real-legs, .real-symptoms { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -769,7 +769,9 @@ li[data-pass=true] { color: #15803d; }
 @media (orientation: landscape) and (max-height: 480px) {
   .mobile .real-step { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
   .mobile .real-step > :first-child { grid-row: span 2; }
-  .real-drawing { height: 44dvh; }
+  .real-drawing { height: 38dvh; min-height: 120px; margin: 0 0 4px; }
+  .mobile .real-do { padding: 4px 14px; }
+  .mobile .real-do button { min-height: 44px; }
 }
 /* (The wire is looked at here, not moved.) */
 .real-drawing :is(.wire-handle, .wire-end) { display: none; }

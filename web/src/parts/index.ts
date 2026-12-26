@@ -1,5 +1,5 @@
 import { breadboardHalf } from "./breadboard";
-import { buzzerActive, buzzerPassive, led5mm, resistor, rgbLed, tactSwitch } from "./basic";
+import { buzzerActive, buzzerPassive, led5mm, resistor, rgbLed, tactSwitch, tactSwitch6mm } from "./basic";
 import { nucleoF401re, nucleoSignal } from "./nucleo";
 import { dcMotor, ldr, potentiometer, servo, tempSensor } from "./analog";
 import { aht20, oledI2c, oledSpi, rtc, sdCard } from "./bus";
@@ -23,11 +23,12 @@ export const PARTS: PartDef[] = [nucleoF401re, breadboardHalf, led5mm, rgbLed, r
   battery, stepperNema17, a4988, l298n, escBldc, bldcHall, bldcSensorless, bridge3ph, rfidRc522,
   tftSt7735, tftIli9341, max6675, max31855, canMcp2515, ...TIER10];
 
-export const PART_BY_KIND: Record<string, PartDef> = Object.fromEntries(PARTS.map((p) => [p.kind, p]));
+/** (With the one that is only drawn on the table: it is not offered as a part.) */
+export const PART_BY_KIND: Record<string, PartDef> = Object.fromEntries([...PARTS, tactSwitch6mm].map((p) => [p.kind, p]));
 
 /** Internal buses of every part kind, in the shape the Rust core expects. */
 export function busCatalog(): Record<string, string[][]> {
-  return Object.fromEntries(PARTS.filter((p) => p.buses).map((p) => [p.kind, p.buses!]));
+  return Object.fromEntries(Object.values(PART_BY_KIND).filter((p) => p.buses).map((p) => [p.kind, p.buses!]));
 }
 
 /** Board pin id → MCU/board signal (`D13` → `PA5`), for the simulator. */

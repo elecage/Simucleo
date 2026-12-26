@@ -28,7 +28,9 @@ test("the circuit is built on the table: parts, then wire after wire, going on w
   await button(page, "꽂으러 가기").tap();
   const step = page.getByTestId("real-step");
   await expect(step).toContainText("택트 스위치 꽂기");
-  await expect(step).toContainText("1a → 브레드보드 e6");
+  await expect(step).toContainText("왼쪽 위 다리 → 브레드보드 e6");
+  // The real one is two holes wide, and its GND goes to the leg across from the signal's.
+  await expect(step).toContainText("오른쪽 아래 다리 → 브레드보드 f8");
   await expect(box(page).getByText("USB와 전원을 빼 두세요")).toBeVisible();
   await button(page, "✓ 꽂았어요").tap();
   await expect(step).toContainText("LED 5mm 노랑 꽂기");
@@ -89,6 +91,67 @@ test("when it fails, one thing at a time is compared with the simulator", async 
   await button(page, "닫기").tap();
   // It ran before, and runs again.
   await expect(button(page, "⏸ 일시정지")).toBeVisible();
+});
+
+/** Opened at once, with no other tab looked at: what is on which pin must be known all the same. */
+test("the key's own pin is named, and its value follows the key", async ({ page }) => {
+  await open(page, "app-queue-number");
+  await real(page);
+  await button(page, "안 될 때").tap();
+  await button(page, "버튼을 눌러도 반응이 없어요").tap();
+  await button(page, "괜찮아요, 다음").tap();
+  const guide = page.getByTestId("real-trouble");
+  await expect(guide).toContainText("택트 스위치 1: 시뮬레이터에서 누를 때 D4의 값");
+  await expect(guide).not.toContainText("다른 부품을 거쳐");
+  const row = page.getByTestId("real-compare").locator("dl > div").first();
+  await expect(row.locator("dt")).toHaveText("D4");
+  await expect(row.locator("dd")).toHaveText(/.+/);
+  // The simulator stops again when one goes on plugging in.
+  await button(page, "꽂기").tap();
+  await expect(box(page).getByTestId("real-step")).toBeVisible();
+  await expect(button(page, "▶ 실행").first()).toBeAttached();
+});
+
+test("the battery's + comes after a look at it all, and a servo's pulses are no slow blink", async ({ page }) => {
+  await open(page, "hal-stepper-a4988");
+  await real(page);
+  await button(page, "꽂으러 가기").tap();
+  const step = page.getByTestId("real-step");
+  while ((await step.getAttribute("data-kind")) !== "check") await button(page, /^✓ (꽂|놓)았어요$/).tap();
+  await expect(step).toContainText("+ 선만 남았습니다");
+  await fits(page);
+  await button(page, "✓ 확인했어요").tap();
+  await expect(step).toContainText("VMOT");
+  await expect(step).toContainText("콘센트에서 뺀 채로");
+
+  await open(page, "hal-servos-multi");
+  await real(page);
+  await button(page, "안 될 때").tap();
+  await button(page, "모터나 릴레이가 안 움직여요").tap();
+  while (!(await page.getByTestId("real-compare").isVisible())) await button(page, "괜찮아요, 다음").tap();
+  await expect(page.getByTestId("real-compare").locator("dd").first()).toHaveText("빠르게 바뀌는 중", { timeout: 10_000 });
+});
+
+test("an example's code that was changed and not built is told of", async ({ page }) => {
+  await open(page, "hal-blinky");
+  const old = box(page).getByText("이 파일에는 고치기 전의 프로그램이 들어갑니다");
+  const code = page.getByRole("tab", { name: "코드" }).or(button(page, "코드")).first();
+  await code.tap();
+  await expect(page.locator(".cm-content")).toContainText("HAL_", { timeout: 20_000 });
+  // Opened, but as it was.
+  await real(page);
+  await button(page, "넣기").tap();
+  await expect(button(page, "⬇ 보드에 넣을 파일(.bin) 만들기")).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(old).toHaveCount(0);
+  await button(page, "닫기").tap();
+  await button(page, "⌨ 편집").tap();
+  await page.keyboard.press("Control+Home");
+  await page.keyboard.type("/* mine */ ");
+  await button(page, "✓ 편집 끝").tap();
+  await real(page);
+  await button(page, "넣기").tap();
+  await expect(old).toBeVisible();
 });
 
 test("the grader presses the second switch where the lesson says so", async ({ page }) => {

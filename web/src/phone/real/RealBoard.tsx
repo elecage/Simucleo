@@ -15,6 +15,8 @@ import type { Device } from "../snippets";
 import { Blinks, blinkWords, isOn, stateWords } from "../stateWords";
 import { beforePower, needsOf, partNames, stepsOf, type Step } from "./build";
 import { keepReal, loadReal } from "./kept";
+import { REAL } from "./parts";
+import { onTable } from "./table";
 import { symptomsOf, type Try } from "./trouble";
 
 const TABS = ["need", "plug", "flash", "trouble"] as const;
@@ -47,7 +49,8 @@ export function RealBoard(props: RealProps) {
   const { id, title, onClose } = props;
   // (As it was when this was opened: a knob that is turned meanwhile changes nothing here.)
   const [project] = useState(props.project);
-  const steps = useMemo(() => stepsOf(project), [project]);
+  const table = useMemo(() => onTable(project), [project]);
+  const steps = useMemo(() => stepsOf(table), [table]);
   const [tab, setTab] = useState<RealTab>("need");
   const [done, setDone] = useState<Set<string> | null>(null);
   const touched = useRef(false);
@@ -76,11 +79,17 @@ export function RealBoard(props: RealProps) {
   // Building takes a while: nothing runs meanwhile, but where it is compared with.
   const sim = useRef({ was: props.running, ...props });
   Object.assign(sim.current, props);
+  const watch = () => {
+    sim.current.was = true;
+    props.onWatch();
+  };
   useEffect(() => {
     const s = sim.current;
-    s.onPause();
-    return () => void (s.was && s.onRun());
+    return () => (s.was ? s.onRun() : s.onPause());
   }, []);
+  useEffect(() => {
+    if (tab !== "trouble") sim.current.onPause();
+  }, [tab]);
   const body = useRef<HTMLDivElement>(null);
   const go = (x: RealTab) => {
     setTab(x);
@@ -100,10 +109,10 @@ export function RealBoard(props: RealProps) {
         </div>
         <div className="new-body" ref={body}>
           {!done ? null
-            : tab === "need" ? <Needs project={project} title={title} left={props.left} done={done} onMark={mark} onNext={() => go("plug")} />
-            : tab === "plug" ? <Plug project={project} steps={steps} done={done} onMark={mark} onAgain={() => { touched.current = true; setDone(new Set([...done].filter((k) => k.startsWith("have:")))); }} onNext={() => go("flash")} />
+            : tab === "need" ? <Needs project={table} title={title} left={props.left} done={done} onMark={mark} onNext={() => go("plug")} />
+            : tab === "plug" ? <Plug project={table} steps={steps} done={done} onMark={mark} onAgain={() => { touched.current = true; setDone(new Set([...done].filter((k) => k.startsWith("have:")))); }} onNext={() => go("flash")} />
             : tab === "flash" ? <Flash {...props} project={project} onTrouble={() => go("trouble")} />
-            : <Trouble {...props} project={project} onPlug={() => go("plug")} />}
+            : <Trouble {...props} onWatch={watch} project={project} onPlug={() => go("plug")} />}
         </div>
       </div>
     </div>
@@ -115,7 +124,7 @@ function Needs({ project, title, left, done, onMark, onNext }: { project: Projec
   const [copied, setCopied] = useState<boolean | null>(null);
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText([title, ...needs.map((n) => `- ${n.name} × ${n.n}`)].join("\n"));
+      await navigator.clipboard.writeText([title, ...needs.map((n) => `- ${n.name} × ${n.n}${n.note ? ` (${n.note})` : ""}`)].join("\n"));
       setCopied(true);
     } catch {
       setCopied(false);
@@ -125,6 +134,7 @@ function Needs({ project, title, left, done, onMark, onNext }: { project: Projec
     <>
       <p className="touch-hint all">{t("화면의 회로를 책상 위의 진짜 보드로 만듭니다. 가진 것에 표시하세요. 표시는 이 폰에 저장됩니다.")}</p>
       {left > 0 && <p className="touch-hint all wrong">{t("실습에서 아직 꽂지 않은 선이 {n}개 있습니다. 그 선은 여기에 나오지 않으니 먼저 실습을 마치세요.", { n: left })}</p>}
+      <NotSold project={project} />
       <ul className="real-needs">
         {needs.map((n) => (
           <li key={n.key}>
@@ -142,6 +152,12 @@ function Needs({ project, title, left, done, onMark, onNext }: { project: Projec
       {copied !== null && <p className="touch-hint" role="status">{copied ? t("복사했습니다.") : t("복사하지 못했습니다.")}</p>}
     </>
   );
+}
+
+/** Some parts stand for several real ones: the steps are not all there is to do. */
+function NotSold({ project }: { project: Project }) {
+  const kinds = [...new Set(project.parts.map((p) => p.kind))].filter((k) => REAL[k]?.model);
+  return <>{kinds.map((k) => <p key={k} className="touch-hint all wrong" data-testid="real-model">{t("이 회로는 그대로 꽂아 만들 수 없습니다. ‘{name}’ 하나를 파는 곳이 없어서, 여러 부품으로 직접 만들어야 합니다.", { name: PART_BY_KIND[k].name })} {REAL[k].note}</p>)}</>;
 }
 
 /** Both hands are busy: the screen stays on. */
@@ -167,12 +183,14 @@ function useAwake() {
 }
 
 const say = (s: Step) =>
-  s.kind === "wire" ? (s.color ? t("{color} 선", { color: s.color }) : t("선")) + `: ${s.from} → ${s.to}` : s.kind === "place" ? t("{name} 꽂기", { name: s.name }) : t("{name} 옆에 놓기", { name: s.name });
+  s.kind === "check" ? t("+ 선을 꽂기 전에 확인하기") : s.kind === "wire" ? (s.color ? t("{color} 선", { color: s.color }) : t("선")) + `: ${s.from} → ${s.to}` : s.kind === "place" ? t("{name} 꽂기", { name: s.name }) : t("{name} 옆에 놓기", { name: s.name });
 
 function Plug({ project, steps, done, onMark, onAgain, onNext }: { project: Project; steps: Step[]; done: Set<string>; onMark: (key: string, yes: boolean) => void; onAgain: () => void; onNext: () => void }) {
   useAwake();
   const first = steps.findIndex((s) => !done.has(s.key));
   const [at, setAt] = useState(first < 0 ? steps.length : first);
+  const [began] = useState(at);
+  const [seen, setSeen] = useState<Set<string>>(new Set());
   const count = steps.filter((s) => done.has(s.key)).length;
   const top = useRef<HTMLDivElement>(null);
   const go = (i: number) => {
@@ -187,8 +205,14 @@ function Plug({ project, steps, done, onMark, onAgain, onNext }: { project: Proj
         <progress max={steps.length} value={count} aria-label={t("꽂은 것")} />
         <span>{t("{all}개 가운데 {n}개", { all: steps.length, n: count })}</span>
       </div>
-      {at === 0 && <p className="touch-hint all wrong">{t("꽂는 동안에는 USB와 전원을 빼 두세요.")}</p>}
-      {step ? (
+      {(at === 0 || at === began) && at < steps.length && <p className="touch-hint all wrong">{t("꽂는 동안에는 USB와 전원을 빼 두세요.")}</p>}
+      {step?.kind === "check" ? (
+        <section data-testid="real-step" data-kind="check">
+          <small>{at + 1} / {steps.length}</small>
+          <p className="touch-hint all">{t("전지나 어댑터의 + 선만 남았습니다. 아래를 모두 보고 꽂으세요.")}</p>
+          <Looks project={project} seen={seen} setSeen={setSeen} />
+        </section>
+      ) : step ? (
         <section className="real-step" data-testid="real-step" data-kind={step.kind}>
           <div aria-live="polite">
             <small>{at + 1} / {steps.length}</small>
@@ -197,25 +221,28 @@ function Plug({ project, steps, done, onMark, onAgain, onNext }: { project: Proj
                 <h3><i className="real-wire" style={{ background: step.wire.color }} /> {step.color ? t("{color} 선", { color: step.color }) : t("선")}</h3>
                 <p className="real-ends"><b>{step.from}</b> <span aria-hidden="true">→</span> <b>{step.to}</b></p>
                 {step.full && <p className="touch-hint all" data-testid="real-full">{step.full}</p>}
-                {step.power && <p className="touch-hint all">{t("전원 선입니다. 다른 것을 모두 꽂은 뒤 마지막에 꽂습니다.")}</p>}
+                {step.note ? <p className="touch-hint all wrong">{step.note}</p> : step.power && <p className="touch-hint all">{t("전원 선입니다. 다른 것을 모두 꽂은 뒤 마지막에 꽂습니다.")}</p>}
               </>
             ) : step.kind === "place" ? (
               <>
                 <h3>{t("{name} 꽂기", { name: step.name })}</h3>
                 <ul className="real-legs">{step.legs.map((l) => <li key={l.pin}><b>{l.pin}</b> → {l.hole}</li>)}</ul>
                 {step.turn && <p className="touch-hint all">{step.turn}</p>}
+                {step.add && <p className="touch-hint all wrong">{step.add}</p>}
               </>
             ) : (
               <>
                 <h3>{t("{name} 옆에 놓기", { name: step.name })}</h3>
                 <p className="touch-hint all">{t("브레드보드에 꽂지 않고 선으로 잇는 부품입니다.")} {step.note}</p>
+                {step.turn && <p className="touch-hint all">{step.turn}</p>}
+                {step.add && <p className="touch-hint all wrong">{step.add}</p>}
               </>
             )}
           </div>
           <Drawing key={step.key} project={project} steps={steps} at={at} />
         </section>
       ) : (
-        <Looks project={project} />
+        <Looks project={project} seen={seen} setSeen={setSeen} />
       )}
       <div className="own-do real-do">
         <button disabled={at === 0} onClick={() => go(at - 1)}>{t("‹ 이전")}</button>
@@ -233,7 +260,7 @@ function Plug({ project, steps, done, onMark, onAgain, onNext }: { project: Proj
                 go(at + 1);
               }}
             >
-              {step.kind === "stand" ? t("✓ 놓았어요") : t("✓ 꽂았어요")}
+              {step.kind === "check" ? t("✓ 확인했어요") : step.kind === "stand" ? t("✓ 놓았어요") : t("✓ 꽂았어요")}
             </button>
           )
         ) : <button className="primary" onClick={onNext}>{t("프로그램 넣으러 가기")}</button>}
@@ -257,12 +284,12 @@ const alone = (p: PinRef) => new Set([pinKey(p)]);
 
 /** What is on the table by now, with this step's part or wire marked. */
 function Drawing({ project, steps, at }: { project: Project; steps: Step[]; at: number }) {
-  const step = steps[at];
+  const step = steps[at] as Exclude<Step, { kind: "check" }>;
   const wire = step.kind === "wire" ? step.wire : null;
   const [look, setLook] = useState<"both" | "a" | "b">("both");
   const shown = useMemo((): Project => {
     const so = steps.slice(0, at + 1);
-    const parts = new Set(so.flatMap((s) => (s.kind === "wire" ? [] : [s.part.id])));
+    const parts = new Set(so.flatMap((s) => ("part" in s ? [s.part.id] : [])));
     const wires = new Set(so.flatMap((s) => (s.kind === "wire" ? [s.wire.id] : [])));
     const bench = (kind: string) => PART_BY_KIND[kind]?.category === "board" || kind.startsWith("breadboard");
     return { parts: project.parts.filter((p) => bench(p.kind) || parts.has(p.id)), wires: project.wires.filter((w) => wires.has(w.id)) };
@@ -295,9 +322,8 @@ function Drawing({ project, steps, at }: { project: Project; steps: Step[]; at: 
   );
 }
 
-function Looks({ project }: { project: Project }) {
+function Looks({ project, seen, setSeen }: { project: Project; seen: Set<string>; setSeen: (f: (s: Set<string>) => Set<string>) => void }) {
   const looks = useMemo(() => beforePower(project), [project]);
-  const [seen, setSeen] = useState<Set<string>>(new Set());
   return (
     <section data-testid="real-looks">
       <h3>{t("전원을 넣기 전에")}</h3>
@@ -397,21 +423,31 @@ function Compare({ step, project, running, now, pins, visuals, onRun, onWatch }:
   const [blinks] = useState(() => new Blinks());
   useEffect(() => onRun(), []); // eslint-disable-line react-hooks/exhaustive-deps
   const part = project.parts.find((p) => p.id === step.part);
+  /** The pins that go up and down within a frame, frame after frame. */
+  const fast = useRef(new Set<string>());
+  const mixed = useRef(new Map<string, number>());
   const frames = (step.pins ?? []).flatMap((name) => {
     const [, port, n] = /^P([A-H])(\d+)$/.exec(nucleoSignal(name) ?? name) ?? [];
     const f = pins?.find((p) => p.port === port && p.pin === Number(n));
     return f ? [{ name, f }] : [];
   });
   useEffect(() => {
-    for (const { name, f } of frames) blinks.add(name, f.level, now);
+    for (const { name, f } of frames) {
+      blinks.add(name, f.level, now);
+      const n = Math.max(0, Math.min(12, (mixed.current.get(name) ?? 0) + (f.duty > 0.005 && f.duty < 0.995 ? 2 : -1)));
+      mixed.current.set(name, n);
+      if (n >= 8) fast.current.add(name);
+      else if (n <= 2) fast.current.delete(name);
+    }
     const on = part && isOn(part.kind, visuals[part.id]);
     if (part && on !== null && on !== undefined) blinks.add(`part:${part.id}`, on, now);
   }, [now]); // eslint-disable-line react-hooks/exhaustive-deps
   const pinWords = ({ name, f }: (typeof frames)[number]) => {
     if (/^A\d$/.test(name) && !f.driven) return t("전압을 재는 입력");
+    // (A servo's pulses, 50 in a second: seen now and then, they would look like a slow blink.)
+    if (fast.current.has(name)) return t("빠르게 바뀌는 중");
     const every = blinks.period(name);
     if (every !== null) return blinkWords(every);
-    if (f.duty > 0.02 && f.duty < 0.98) return t("빠르게 바뀌는 중");
     return f.level ? t("High (약 3.3V)") : t("Low (0V)");
   };
   const def = part && PART_BY_KIND[part.kind];
@@ -421,7 +457,11 @@ function Compare({ step, project, running, now, pins, visuals, onRun, onWatch }:
       <b>{t("시뮬레이터에서는")}</b>
       {!running ? <p className="touch-hint all">{t("지금 멈춰 있습니다.")} <button onClick={onRun}>{t("▶ 실행")}</button></p> : (
         <dl>
-          {frames.map((x) => <div key={x.name}><dt>{x.name}</dt><dd>{pinWords(x)}</dd></div>)}
+          {(step.pins ?? []).map((name) => {
+            const x = frames.find((x) => x.name === name);
+            // (A pin is told of from its first change on.)
+            return <div key={name}><dt>{name}</dt><dd>{x ? pinWords(x) : step.press ? t("아직 바뀌지 않았습니다. 아래 버튼으로 가서 눌러 보면 바뀝니다.") : t("통신이나 입력에 쓰는 핀이라 여기에 값이 나오지 않습니다.")}</dd></div>;
+          })}
           {words && <div><dt>{t("부품")}</dt><dd>{words}</dd></div>}
         </dl>
       )}

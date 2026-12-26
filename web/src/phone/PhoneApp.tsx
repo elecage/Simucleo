@@ -10,7 +10,7 @@ import { defaultProject, pinKey, toCircuit, type PinRef, type PlacedPart, type P
 import { projectNets } from "../editor/nets";
 import { fromBase64, idbDelete, idbGet, idbSet, idbUpdate, parse, toBase64, type FirmwareRef, type Loaded, serialize } from "../editor/project";
 import { useCircuitHistory } from "../editor/history";
-import { CODE_ELF, isStale, lessonStarter, type CodeProject } from "../code/project";
+import { CODE_ELF, exampleFiles, isStale, lessonStarter, type CodeProject } from "../code/project";
 import { useCodeSources } from "../code/sources";
 import { t } from "../i18n";
 import { LangSelect } from "../i18n/LangSelect";
@@ -1247,7 +1247,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
   // A wire moved in the wiring tab: the code may still name the old pin.
   const mainText = tab === "edit" && project.code?.files.length === 1 ? project.code.files[0].text : "";
   const moved = /"kit\.h"/.test(mainText);
-  const wantsNets = !!lesson || schematicOn || seen.has("code") || seen.has("goals") || asking || moved;
+  const wantsNets = !!lesson || schematicOn || seen.has("code") || seen.has("goals") || asking || moved || real;
   const netlist = useMemo(
     () => ({ nets: wantsNets ? projectNets({ parts: project.parts, wires: project.wires }).map((pins) => ({ pins })) : [] }),
     [wantsNets, project.parts, project.wires],
@@ -1261,7 +1261,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
   }, [schematicOn, project, netlist]);
   const terminal = useCallback((r: PinRef) => schematic?.symbols.find((s) => s.part === r.part)?.pins.find((p) => p.ids.includes(r.pin))?.ids ?? [r.pin], [schematic]);
   const wiring = useWiring(project, editProject, schematicOn ? terminal : undefined);
-  const wiredPins = useMemo(() => (seen.has("code") || seen.has("goals") || asking || moved ? wiredPinsOf(project.parts, netlist.nets) : undefined), [seen, asking, moved, project.parts, netlist]);
+  const wiredPins = useMemo(() => (seen.has("code") || seen.has("goals") || asking || moved || real ? wiredPinsOf(project.parts, netlist.nets) : undefined), [seen, asking, moved, real, project.parts, netlist]);
   const devices = useDevices(wiredPins);
   const apart = useMemo(() => (mainText && devices.length ? pinCheck(mainText, devices).find((i) => i.fix) : undefined), [mainText, devices]);
   const onSetProp = (kind: string, prop: string, value: number | string, part?: string) =>
@@ -1337,6 +1337,17 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
   const btPart = tab.startsWith("bt:") ? tab.slice(3) : null;
   const left = asks.filter((a) => !picks[a.wire.id]).length;
   const { firmware, firmwareExample, firmwareBytes } = runner;
+  // The code is not what runs: changed since it was built, or never built and
+  // not the example's own (which the code tab opens untouched).
+  const [stale, setStale] = useState(false);
+  useEffect(() => {
+    const code = project.code;
+    if (!real || !code || code.built) return setStale(!!code && isStale(code));
+    let there = true;
+    const own = examples.find((e) => e.file === firmwareExample)?.code;
+    void (own ? exampleFiles(own) : Promise.resolve(null)).then((files) => there && setStale(isStale({ ...code, built: { key: "", files: files ?? [] } })));
+    return () => void (there = false);
+  }, [real, project.code, firmwareExample, examples]);
   const shareFirmware = useMemo(
     () => (firmware ? { name: firmware, example: firmwareExample ?? undefined, bytes: firmwareBytes ?? undefined } : undefined),
     [firmware, firmwareExample, firmwareBytes],
@@ -1751,7 +1762,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
           left={left}
           devices={devices}
           elf={firmwareBytes}
-          stale={!!project.code?.built && isStale(project.code)}
+          stale={stale}
           fileName={slug(opened.title)}
           running={running}
           now={runner.frame?.timeMs ?? 0}

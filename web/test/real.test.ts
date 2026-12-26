@@ -16,7 +16,7 @@ import type { Symptom } from "../src/phone/real/trouble.ts";
 const m = await loadAppModel();
 const full = (p: Project): Project => ({ parts: p.parts.map((x) => ({ ...x, props: { ...m.PART_BY_KIND[x.kind]?.props, ...x.props } })), wires: p.wires ?? [] }) as Project;
 const circuits: [string, Project][] = allCircuits().map(([name, , p]: [string, string, { project?: Project } & Project]) => [name, full(p.project ?? p)]);
-const steps = (p: Project): Step[] => m.stepsOf(p);
+const steps = (p: Project): Step[] => m.stepsOf(m.onTable(p));
 const looks = (p: Project): Look[] => m.beforePower(p);
 const base = (k: string) => k === "nucleo-f401re" || k.startsWith("breadboard");
 
@@ -29,8 +29,9 @@ test("every part and wire of every circuit is plugged in once, the board's power
   assert.ok(circuits.length > 100);
   for (const [name, p] of circuits) {
     const all = steps(p);
+    const table: Project = m.onTable(p);
     assert.equal(new Set(all.map((s) => s.key)).size, all.length, name);
-    const parts = all.flatMap((s) => (s.kind === "wire" ? [] : [s.part.id])).sort();
+    const parts = all.flatMap((s) => ("part" in s ? [s.part.id] : [])).sort();
     assert.deepEqual(parts, p.parts.filter((x) => !base(x.kind)).map((x) => x.id).sort(), name);
     const wires = all.flatMap((s) => (s.kind === "wire" ? [s] : []));
     assert.deepEqual(wires.map((s) => s.wire.id).sort(), p.wires.map((w) => w.id).sort(), name);
@@ -38,20 +39,27 @@ test("every part and wire of every circuit is plugged in once, the board's power
     assert.ok(all.findIndex((s) => s.kind === "wire") >= parts.length || !wires.length, name);
     const first = wires.findIndex((s) => s.power);
     if (first >= 0) assert.ok(wires.slice(first).every((s) => s.power), name);
-    const jumpers = (m.needsOf(p) as Need[]).filter((n) => n.key.startsWith("jumper:")).reduce((sum, n) => sum + n.n, 0);
-    assert.equal(jumpers, p.wires.length, name);
+    // A battery: its − with the GND, and its + after all has been looked at.
+    const cell = (s: Step, pin: string) => s.kind === "wire" && [s.wire.a, s.wire.b].some((r) => r.pin === pin && p.parts.find((x) => x.id === r.part)?.kind === "battery");
+    const check = all.findIndex((s) => s.kind === "check");
+    assert.equal(check >= 0, all.some((s) => cell(s, "+")), name);
+    if (check >= 0) assert.ok(all.every((s, i) => (cell(s, "+") ? i > check : i <= check)), name);
+    const links = wires.reduce((n, s) => n + (s.full?.split("점퍼선 하나로").length ?? 1) - 1, 0);
+    const jumpers = (m.needsOf(table) as Need[]).filter((n) => n.key.startsWith("jumper:")).reduce((sum, n) => sum + n.n, 0);
+    assert.equal(jumpers, p.wires.length + links, name);
   }
 });
 
 test("the places said are where the wire's ends are", () => {
-  for (const [name, p] of circuits) {
+  for (const [name, circuit] of circuits) {
+    const p: Project = m.onTable(circuit);
     for (const s of steps(p)) {
       if (s.kind !== "wire") continue;
-      const said = [s.from, s.to];
+      const said = [s.from, s.to, s.full ?? ""];
       for (const end of [s.wire.a, s.wire.b]) {
         const kind = p.parts.find((x) => x.id === end.part)!.kind;
         const morpho = /^(CN\d+)_(\d+)$/.exec(end.pin);
-        const word = kind !== "nucleo-f401re" ? (kind.startsWith("breadboard") ? "브레드보드" : ` · ${end.pin}`) : morpho ? `${morpho[1]}의 ${Number(morpho[2])}번` : end.pin.replace(/_.*/, "");
+        const word = kind !== "nucleo-f401re" ? (kind.startsWith("breadboard") ? "브레드보드" : ` · ${m.pinWord(kind, end.pin)}`) : morpho ? `${morpho[1]}의 ${Number(morpho[2])}번` : end.pin.replace(/_.*/, "");
         assert.ok(said.some((x) => x.includes(word)), `${name}: ${s.wire.id} ${word} in ${said}`);
       }
       assert.ok(s.color, `${name}: ${s.wire.color}`);
@@ -78,7 +86,93 @@ test("what must not be powered is said", () => {
   assert.deepEqual(wrong(circuit([board, part("l", "led-5mm"), part("r", "resistor")], [wire("l.A", "r.1"), wire("r.2", "mcu.D7"), wire("l.K", "mcu.GND_D")])), []);
   assert.deepEqual(wrong(circuit([board, part("r", "rfid-rc522")], [wire("r.3V3", "mcu.5V")])), ["5v"]);
   assert.deepEqual(wrong(circuit([board, part("b", "battery")], [wire("b.+", "b.-")])).includes("short"), true);
+  // A lamp of any kind, and a battery where it does harm.
+  assert.deepEqual(wrong(circuit([board, part("l", "rgb-led")], [wire("l.R", "mcu.D7"), wire("l.COM", "mcu.GND_D")])), ["led"]);
+  assert.deepEqual(wrong(circuit([board, part("l", "seven-segment")], [wire("l.a", "mcu.D7"), wire("l.COM2", "mcu.GND_D")])), ["led"]);
+  const cell = (volts: number, ...to: string[]) => wrong(circuit([board, part("b", "battery", { voltage: volts }), part("s", "servo"), part("d", "l298n")], [wire("b.-", "mcu.GND_D"), ...to.map((x) => wire("b.+", x))]));
+  for (const pin of ["mcu.5V", "mcu.3V3", "mcu.D7", "mcu.A0"]) assert.deepEqual(cell(9, pin), ["battery"], pin);
+  assert.deepEqual(cell(24, "mcu.VIN"), ["battery"]);
+  assert.deepEqual(cell(9, "mcu.VIN"), []);
+  assert.deepEqual(cell(12, "s.V+"), ["volts"]);
+  assert.deepEqual(cell(5, "s.V+"), []);
+  assert.deepEqual(cell(12, "d.12V"), []);
+  const knob = (supply: string) => wrong(circuit([board, part("v", "potentiometer")], [wire("v.1", supply), wire("v.2", "mcu.GND_D"), wire("v.W", "mcu.A0")]));
+  assert.deepEqual([knob("mcu.5V"), knob("mcu.3V3")], [["analog"], []]);
   assert.deepEqual(wrong(circuit([board, part("b", "battery"), part("d", "a4988")], [wire("b.+", "d.VMOT"), wire("b.-", "d.GND")])), ["ground"]);
+});
+
+/** What the circuit joins: the nets by the pins of its parts and the board. */
+const joined = (p: Project) => {
+  const kind = (id: string) => p.parts.find((x) => x.id === id)!.kind;
+  // (A switch by its contacts: which leg of one it is does not matter.)
+  const word = (r: { part: string; pin: string }) => `${r.part}.${kind(r.part).startsWith("tact-switch") ? r.pin[0] : r.pin}`;
+  return (m.projectNets(p) as { part: string; pin: string }[][])
+    .map((net) => [...new Set(net.filter((r) => !kind(r.part).startsWith("breadboard")).map(word))].sort().join(" "))
+    .filter((x) => x.includes(" ")).sort();
+};
+
+test("the real switch, joined across the channel, makes the circuit that is drawn", () => {
+  let switches = 0;
+  for (const [name, p] of circuits) {
+    const table: Project = m.onTable(p);
+    assert.deepEqual(joined(table), joined(p), name);
+    for (const s of steps(p)) {
+      if (s.kind !== "place" || !s.part.kind.startsWith("tact-switch")) continue;
+      switches++;
+      assert.equal(s.part.kind, "tact-switch-6mm", name);
+      // Two legs above the channel, two holes apart, and two right below them.
+      const [a, b, c, d] = s.legs.map((l) => l.at.split(":")[1]);
+      const col = Number(a.slice(1));
+      assert.deepEqual([a, b, c, d], [`e${col}`, `f${col}`, `e${col + 2}`, `f${col + 2}`], name);
+    }
+  }
+  assert.ok(switches > 40);
+});
+
+test("where the real switch does not fit, nothing is made up", () => {
+  // Another wire's row is where its right legs would be, whichever way.
+  const at = (id: string, kind: string, x: number, y: number) => ({ id, kind, x, y, props: {} });
+  const link = (a: string, b: string) => ({ id: `${a}${b}`, a: { part: "bb", pin: a }, b: { part: "bb", pin: b }, color: "#212121" });
+  const with_ = (...wires: ReturnType<typeof link>[]) => full({ parts: [at("bb", "breadboard-half", 0, 0), at("s", "tact-switch", 6, 8)], wires } as unknown as Project);
+  const kinds = (p: Project) => (m.onTable(p) as Project).parts.map((x) => x.kind);
+  assert.deepEqual(kinds(with_(link("a5", "tn1"), link("j5", "bn1"))), ["breadboard-half", "tact-switch-6mm"]);
+  assert.deepEqual((m.onTable(with_(link("a5", "tn1"), link("j5", "bn1"))) as Project).wires.map((w) => w.a.pin), ["a5", "j7"]);
+  // One row taken: a hole further on.
+  assert.deepEqual((m.onTable(with_(link("a5", "tn1"), link("j5", "bn1"), link("a7", "tp1"))) as Project).wires.map((w) => w.a.pin), ["a6", "j8", "a7"]);
+  assert.deepEqual(kinds(with_(link("a7", "tp1"), link("a6", "tp2"))), ["breadboard-half", "tact-switch"]);
+});
+
+test("no two things are told to go into one hole, and no pin takes two jumpers", () => {
+  for (const [name, p] of circuits) {
+    const holes = new Set<string>();
+    for (const s of steps(p)) {
+      const ends = s.kind === "place" ? s.legs.map((l) => l.hole) : s.kind === "wire" ? [s.from, s.to] : [];
+      // (A row's holes have no numbers here.)
+      for (const h of ends.filter((h) => /브레드보드 [a-j]\d+$/.test(h))) {
+        assert.ok(!holes.has(h), `${name}: ${h}`);
+        holes.add(h);
+      }
+      if (s.kind === "wire" && s.full) assert.doesNotMatch(s.full, /undefined|null/, name);
+    }
+  }
+});
+
+test("what the drawing does without and the table does not is said", () => {
+  const says = (name: string) => {
+    const p = circuits.find(([n]) => n.includes(name))![1];
+    return { needs: (m.needsOf(m.onTable(p)) as Need[]).map((x) => x.key), steps: steps(p) };
+  };
+  const wire1 = says("hal-onewire-multi");
+  assert.ok(wire1.needs.includes("add:ds18b20"));
+  assert.equal(wire1.steps.filter((s) => "add" in s && s.add).length, 1);
+  assert.ok(says("hal-stepper-a4988").needs.includes("add:a4988"));
+  const legs = says("app-quadruped");
+  assert.ok(legs.needs.includes("supply"));
+  assert.ok(legs.steps.some((s) => s.kind === "wire" && s.to.includes("5V") && s.note));
+  assert.ok(!says("hal-relay").needs.includes("supply"));
+  // A breadboard with nothing in it is not to be bought.
+  const board = { id: "b", kind: "breadboard-half", x: 0, y: 0, props: {} };
+  assert.deepEqual((m.needsOf(m.onTable(full({ parts: [board], wires: [] } as unknown as Project))) as Need[]).map((x) => x.key), []);
 });
 
 test("a second wire at one pin is told to go elsewhere", () => {

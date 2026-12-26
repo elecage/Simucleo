@@ -7,6 +7,8 @@ import { REAL } from "./parts";
 
 export interface Try {
   say: string;
+  /** What makes the pins' values change: to be pressed in the simulator. */
+  press?: boolean;
   /** Board pins to compare with the simulator ("D7"). */
   pins?: string[];
   /** The part to compare. */
@@ -34,14 +36,14 @@ export function symptomsOf(parts: PlacedPart[], devices: Device[], names: Map<st
   const which = (kinds: string[]) => parts.filter((p) => kinds.includes(p.kind));
   const name = (p: PlacedPart) => names.get(p.id) ?? p.id;
   /** The same for each part: what to compare. */
-  const compare = (ps: PlacedPart[], say: (p: PlacedPart, pins: string) => string): Try[] => ps.slice(0, 4).map((p) => {
+  const compare = (ps: PlacedPart[], say: (p: PlacedPart, pins: string) => string, press?: boolean): Try[] => ps.slice(0, 4).map((p) => {
       const pins = on(p.id);
       return pins.length
-        ? { say: say(p, pins.join(", ")), pins, part: p.id }
+        ? { say: say(p, pins.join(", ")), pins, part: p.id, press }
         : { say: t("{name|은/는} 보드 핀이 아니라 다른 부품을 거쳐 움직입니다. 그 사이의 부품이 먼저 제대로 움직이는지 보세요.", { name: name(p) }), part: p.id, wires: true };
     });
   const turns = (ps: PlacedPart[]): Try[] => [...new Set(ps.map((p) => p.kind))].flatMap((k) => (REAL[k]?.turn ? [{ say: REAL[k].turn! }] : []));
-  const notes = (ps: PlacedPart[]): Try[] => [...new Set(ps.map((p) => p.kind))].flatMap((k) => (REAL[k]?.note ? [{ say: REAL[k].note! }] : []));
+  const notes = (ps: PlacedPart[]): Try[] => [...new Set(ps.map((p) => p.kind))].flatMap((k) => [...(REAL[k]?.add ? [{ say: REAL[k].add!.say }] : []), ...(REAL[k]?.note ? [{ say: REAL[k].note! }] : [])]);
   const power: Try = { say: t("부품의 전원과 GND를 확인하세요. 브레드보드의 + 줄과 − 줄이 보드와 이어져 있나요? 긴 브레드보드는 줄이 가운데에서 끊긴 것도 있습니다."), wires: true };
   const loose: Try = { say: t("선을 하나씩 살짝 눌러 보고, 한 칸 옆에 꽂히지 않았는지 세어 보세요. 가장 흔한 원인입니다."), wires: true };
   const same: Try = { say: t("시뮬레이터에서는 되나요? 거기서도 안 되면 배선이 아니라 회로나 코드를 고쳐야 합니다.") };
@@ -92,7 +94,7 @@ export function symptomsOf(parts: PlacedPart[], devices: Device[], names: Map<st
   ]);
   add("pixel", t("NeoPixel이 안 켜지거나 색이 이상해요"), PIXELS, (ps) => [same, power, ...turns(ps), ...compare(ps, (p, pins) => t("{name}: 신호선이 보드 핀 {pins}에 꽂혀 있나요?", { name: name(p), pins })), { say: t("보드의 신호는 3.3V라 5V로 켠 NeoPixel이 못 알아듣기도 합니다. 전원을 조금 낮추거나 전압 변환기(74AHCT125)를 넣어 보세요.") }, loose]);
   add("screen", t("화면이 비어 있어요"), SCREENS, (ps) => [same, power, ...compare(ps, (p, pins) => t("{name}: 보드 핀 {pins}에 꽂혀 있나요?", { name: name(p), pins })), ...i2c(ps), ...(ps.some((p) => p.kind === "lcd-i2c") ? [{ say: t("LCD 뒷면의 파란 나사를 조금씩 돌려 보세요. 뒷불만 켜지고 글자가 안 보이는 것은 대부분 진하기 문제입니다.") }] : []), ...turns(ps), loose]);
-  add("key", t("버튼을 눌러도 반응이 없어요"), KEYS, (ps) => [same, ...compare(ps, (p, pins) => t("{name}: 시뮬레이터에서 누를 때 {pins}의 값이 바뀌는 것을 보세요. 실물에서도 그 핀과 GND 사이의 전압이 같이 바뀌어야 합니다.", { name: name(p), pins })), ...turns(ps), power, loose]);
+  add("key", t("버튼을 눌러도 반응이 없어요"), KEYS, (ps) => [same, ...compare(ps, (p, pins) => t("{name}: 시뮬레이터에서 누를 때 {pins}의 값이 바뀌는 것을 보세요. 실물에서도 그 핀과 GND 사이의 전압이 같이 바뀌어야 합니다.", { name: name(p), pins }), true), ...turns(ps), power, loose]);
   add("sensor", t("센서 값이 이상해요"), SENSORS, (ps) => [same, power, ...compare(ps, (p, pins) => t("{name}: 보드 핀 {pins}에 꽂혀 있나요?", { name: name(p), pins })), ...i2c(ps), ...notes(ps), { say: t("값이 나오지만 조금 다르면 고장이 아닐 수 있습니다. 실물은 온도, 빛, 제품에 따라 다릅니다. 코드의 기준값을 실물에 맞추세요.") }, loose]);
   add("move", t("모터나 릴레이가 안 움직여요"), MOVERS, (ps) => [same, { say: t("움직이려 할 때 보드가 꺼졌다 켜지거나 떨기만 하면 전기가 모자란 것입니다. 5V 전원을 따로 쓰고 GND끼리 이으세요.") }, power, ...compare(ps, (p, pins) => t("{name}: 신호선이 보드 핀 {pins}에 꽂혀 있나요?", { name: name(p), pins })), ...notes(ps), ...turns(ps), loose]);
   add("sound", t("소리가 안 나요"), SOUND, (ps) => [same, ...compare(ps, (p, pins) => t("{name}: 보드 핀 {pins}에 꽂혀 있나요?", { name: name(p), pins })), ...notes(ps), ...turns(ps), loose]);

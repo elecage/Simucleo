@@ -54,7 +54,7 @@ import { ShareDialog } from "../share/ShareDialog";
 import { unlockAudio, useBuzzerAudio } from "../sim/audio";
 import { partAction, partVisuals } from "../sim/partState";
 import { formatRatio } from "../sim/perf";
-import { usePerf } from "../sim/perfStore";
+import { usePerf, usePerfLite } from "../sim/perfStore";
 import { useRunner, type Runner } from "../sim/useRunner";
 import { wiredPinsOf } from "../cube/wiredPins";
 import type { WiredPins } from "../cube/wiring";
@@ -74,6 +74,12 @@ import { addResults, type Kept } from "./results";
 import { draftGoals, draftKey, TaskMaker } from "./TaskMaker";
 import { canBeFelt } from "./feel";
 import { Plot, usePrinted } from "./Plot";
+import { TAGS } from "../parts/rfidTags";
+import { PartStates } from "./PartStates";
+import { PhoneCheck } from "./PhoneCheck";
+import { behindBy } from "./speed";
+import { SpeedBox } from "./SpeedBox";
+import { SIZES, setTextSize, useTextSize } from "./textSize";
 import { SenseBox, SOURCE_OF, stopLabel, useSense } from "./SenseBox";
 import { TiltBox, useTilt } from "./TiltBox";
 import { canShake, useFeel } from "./useFeel";
@@ -728,8 +734,16 @@ export function PhoneApp() {
     </div>
   );
 
+  const lite = usePerfLite();
+  const size = useTextSize();
+  useEffect(() => {
+    document.documentElement.style.setProperty("--text-size", String(size));
+    return () => void document.documentElement.style.removeProperty("--text-size");
+  }, [size]);
+  const [checking, setChecking] = useState(false);
+
   return (
-    <div className="mobile">
+    <div className={`mobile${lite ? " perf-lite" : ""}${size > 1 ? " large" : ""}`}>
       <div className="mobile-list" inert={opened !== null || courseId !== null}>
         {list === "lessons" ? (
           <div className="gallery-page">
@@ -786,6 +800,14 @@ export function PhoneApp() {
           page={brand}
         />}
         <footer className="mobile-foot">
+          <div className="segmented text-size" role="group" aria-label={t("글자 크기")}>
+            {SIZES.map((s, i) => (
+              <button key={s} className={s === size ? "on" : ""} aria-pressed={s === size} aria-label={[t("글자 보통"), t("글자 크게"), t("글자 아주 크게")][i]} onClick={() => setTextSize(s)}>
+                <span style={{ fontSize: 13 + 4 * i }}>{t("가")}</span>
+              </button>
+            ))}
+          </div>
+          <button onClick={() => setChecking(true)}>{t("📋 이 폰 점검하기")}</button>
           <Offline />
         </footer>
         {error && !opened && <p className="mobile-error" role="alert">{error}</p>}
@@ -887,6 +909,7 @@ export function PhoneApp() {
           }}
         />
       )}
+      {checking && !opened && <PhoneCheck onClose={() => setChecking(false)} />}
       {making !== null && (
         <NewProject
           name={making}
@@ -1153,7 +1176,10 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
   const [chosen, setChosen] = useState<string | null>(null);
   /** The big button held down: its part is marked in the circuit. */
   const [held, setHeld] = useState<string | null>(null);
-  const ratio = usePerf().ratio;
+  const perf = usePerf();
+  const { ratio } = perf;
+  /** The speed, and the check of the phone, are open. */
+  const [speeding, setSpeeding] = useState<"speed" | "check" | null>(null);
 
   const board = project.parts.find((p) => p.kind === "nucleo-f401re");
   const visuals = useMemo(() => partVisuals(runner.frame, board?.id), [runner.frame, board?.id]);
@@ -1365,6 +1391,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
     onCode: () => show("code"),
     onWiring: () => show("edit"),
   };
+  const slow = running && behindBy(perf) !== null;
   const marked = held ?? (tab === "operate" && !folded ? (panel?.id ?? null) : null);
 
   return (
@@ -1376,7 +1403,8 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
         <b className="bench-title">{opened.title}</b>
         <button className="icon" onClick={() => setMenu(true)} aria-label={t("회로 메뉴")}>⋯</button>
         <button className="icon" onClick={runner.reset} disabled={!loaded} aria-label={t("리셋")}>↺</button>
-        <button className="primary run" onClick={() => (running ? pause() : run())} disabled={!loaded}>
+        {/* (As wide as the wider of its two words: the buttons beside it must not move from under a finger.) */}
+        <button className="primary run" data-other={running ? t("▶ 실행") : t("⏸ 일시정지")} onClick={() => (running ? pause() : run())} disabled={!loaded}>
           {running ? t("⏸ 일시정지") : t("▶ 실행")}
         </button>
         {tryIt.length > 0 && <Tips tips={[...withPhone, ...tryIt]} onInside={() => show("inside")} />}
@@ -1415,7 +1443,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
           onViewCenter={(p) => (wiring.center.current = p)}
           reveal={wiring.reveal}
         />}
-        <span className="bench-status" data-testid="bench-status">
+        <button className={slow ? "bench-status slow" : "bench-status"} data-testid="bench-status" onClick={() => setSpeeding("speed")} title={t("시뮬레이션 속도")}>
           {!loaded && opened.unbuilt
             ? opened.code ? t("코드 탭에서 빌드하면 실행됩니다") : t("펌웨어가 없습니다")
             : !runner.ready || (!loaded && !error)
@@ -1423,7 +1451,8 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
             : f
               ? `${(f.timeMs / 1000).toFixed(1)} s${running && ratio !== null ? ` · ${formatRatio(ratio)}` : ""}`
               : ""}
-        </span>
+          {slow && ` · ${t("느림")}`}
+        </button>
         <div className="tilt-stops">
           {letGo && <p role="status">{t("채점하는 동안 폰의 센서를 껐습니다.")}</p>}
           {following.filter((x) => !(tab === "operate" && !folded && panel?.id === x.on)).map((x) => <button key={x.label} onClick={x.stop}>{x.label}</button>)}
@@ -1648,6 +1677,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
                     <Enlarged key={panel.id} part={panel} project={project} visuals={visuals} dark={dark} onPropChange={onPropChange} onAction={onAction} />
                   </>
                 )}
+                <PartStates parts={project.parts} visuals={visuals} now={runner.frame?.timeMs ?? 0} label={(p) => partLabel(p, project.parts)} />
               </>
             )}
             {tab === "console" && (
@@ -1668,6 +1698,18 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
           </div>
         )}
       </section>
+      {speeding === "speed" && (
+        <SpeedBox
+          running={running}
+          onCheck={() => {
+            // (It needs the processor to itself.)
+            pause();
+            setSpeeding("check");
+          }}
+          onClose={() => setSpeeding(null)}
+        />
+      )}
+      {speeding === "check" && <PhoneCheck onClose={() => setSpeeding(null)} />}
       {menu && (
         <CircuitMenu
           title={opened.title}
@@ -1875,7 +1917,11 @@ function Enlarged({ part, project, visuals, dark, onPropChange, onAction }: {
     setHeight(Math.min(440, ((def.h + 3) * PITCH * KEY_PX) / smallest, (el.clientWidth * (def.h + 3)) / (def.w + 2)));
   }, [part.kind]);
   const alone = useMemo(() => ({ ...project, parts: [part], wires: [] }), [project, part]);
-  return (
+  // Its keys as buttons too: the drawing is out of a screen reader's reach.
+  const [keys, setKeys] = useState<string[]>([]);
+  useEffect(() => setKeys([...new Set([...box.current!.querySelectorAll("[data-action]")].map((k) => k.getAttribute("data-action")!))]), [part.kind]);
+  const disturb = DISTURB[part.kind];
+  return (<>
     <div ref={box} className="enlarged" data-testid="enlarged" data-part={part.id} style={{ minHeight: height }}>
       <Canvas
         project={alone}
@@ -1893,30 +1939,65 @@ function Enlarged({ part, project, visuals, dark, onPropChange, onAction }: {
         still
       />
     </div>
-  );
+    {(keys.length > 0 || disturb || part.kind === "rfid-rc522") && (
+      <details className="part-states" data-testid="part-keys">
+        <summary>{t("그림 대신 버튼으로 누르기")}</summary>
+        <div className="key-buttons">
+          {keys.map((k) => <HoldButton key={k} label={keyName(k)} kind="" onHold={(down) => onAction(part.id, k, down)} />)}
+          {/* (Water and warmth take their time.) */}
+          {disturb && <HoldButton label={disturb} kind="" bare={4000} onHold={(down) => onPropChange(part.id, "disturb", down ? 1 : 0)} />}
+          {part.kind === "rfid-rc522" && [{ n: 0, label: t("카드 치우기") }, ...TAGS].map((x) => (
+            <button key={x.n} className={Number(part.props.card ?? 0) === x.n ? "on" : ""} aria-pressed={Number(part.props.card ?? 0) === x.n} onClick={() => onPropChange(part.id, "card", x.n)}>{x.label}</button>
+          ))}
+        </div>
+      </details>
+    )}
+  </>);
 }
+/** What is done to a world part by holding a spot of its drawing. */
+const DISTURB: Record<string, string> = { "water-tank": t("🚿 물 쓰기"), "plant-pot": t("☀ 햇볕"), "heat-box": t("문 열기") };
+const keyName = (action: string) => (action.startsWith("key:") ? action.slice(4) : action === "cw" ? t("오른쪽으로 돌리기") : action === "ccw" ? t("왼쪽으로 돌리기") : t("누르기"));
 
 /** A button held for as long as the finger (or the space bar) is down. */
-function HoldButton({ label, kind, blue, onHold }: { label: ReactNode; kind: string; blue?: boolean; onHold: (down: boolean) => void }) {
+/** `bare`: how long (ms) a bare "click" holds it. */
+function HoldButton({ label, kind, blue, bare = 200, onHold }: { label: ReactNode; kind: string; blue?: boolean; bare?: number; onHold: (down: boolean) => void }) {
   const [down, setDown] = useState(false);
   const held = useRef(false);
   const latest = useRef(onHold);
   latest.current = onHold;
+  const since = useRef(0);
+  const later = useRef<ReturnType<typeof setTimeout>>(undefined);
   const set = (v: boolean) => {
-    if (held.current === v) return;
+    if (held.current === v) return void (v && clearTimeout(later.current));
+    // Down and up at once (a screen reader's double tap): held long enough for a program to see.
+    const left = v ? 0 : since.current + 120 - performance.now();
+    clearTimeout(later.current);
+    if (left > 0) return void (later.current = setTimeout(() => set(false), left));
     held.current = v;
+    since.current = performance.now();
     setDown(v);
     latest.current(v);
   };
+  // A screen reader or a switch only says "click": a short press.
+  const touched = useRef(-Infinity);
+  const tap = () => {
+    if (performance.now() - touched.current < 1000) return;
+    set(true);
+    clearTimeout(later.current);
+    later.current = setTimeout(() => set(false), bare);
+  };
   // Gone while held (another tab): let go.
   useEffect(() => () => {
+    clearTimeout(later.current);
     if (held.current) latest.current(false);
     held.current = false;
   }, []);
   return (
     <button
       className={`hold${down ? " down" : ""}${blue ? " blue" : ""}`}
+      onClick={tap}
       onPointerDown={(e) => {
+        touched.current = Infinity;
         try {
           e.currentTarget.setPointerCapture(e.pointerId);
         } catch {
@@ -1924,12 +2005,26 @@ function HoldButton({ label, kind, blue, onHold }: { label: ReactNode; kind: str
         }
         set(true);
       }}
-      onPointerUp={() => set(false)}
-      onPointerCancel={() => set(false)}
+      onPointerUp={() => {
+        // (No finger is so quick: a screen reader's "click", which follows, says how long.)
+        touched.current = performance.now() - since.current < 20 ? -Infinity : performance.now();
+        set(false);
+      }}
+      onPointerCancel={() => {
+        touched.current = performance.now();
+        set(false);
+      }}
       onLostPointerCapture={() => set(false)}
       onContextMenu={(e) => e.preventDefault()}
-      onKeyDown={(e) => (e.key === " " || e.key === "Enter") && set(true)}
-      onKeyUp={() => set(false)}
+      onKeyDown={(e) => {
+        if (e.key !== " " && e.key !== "Enter") return;
+        touched.current = Infinity;
+        set(true);
+      }}
+      onKeyUp={() => {
+        touched.current = performance.now();
+        set(false);
+      }}
       onBlur={() => set(false)}
     >
       <b>{label}</b>

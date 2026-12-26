@@ -53,7 +53,7 @@ export function NewProject({ name, onMake, onClose }: Props) {
   };
   const chosen = kinds.length ? devices(project) : [];
   return (
-    <div className="overlay new-project" role="dialog" aria-label={t("새 프로젝트")}>
+    <div className="overlay new-project" role="dialog" aria-modal="true" aria-label={t("새 프로젝트")}>
       <Back to={onClose} />
       <div className="overlay-box">
         <header>

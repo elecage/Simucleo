@@ -28,7 +28,7 @@ export function ReceiveDialog({ incoming, current, lessonTitle, onOpen, onCancel
   /** A result from a student, for the teacher: collecting it is what the link is for. */
   const collect = !!r?.result?.file && !!onAddResult;
   return (
-    <div className="overlay" role="dialog" aria-label={task?.inCourse ? t("고친 과제 열기") : t("공유 링크 열기")}>
+    <div className="overlay" role="dialog" aria-modal="true" aria-label={task?.inCourse ? t("고친 과제 열기") : t("공유 링크 열기")}>
       <div className="overlay-box share-box receive-box">
         <header>
           <b>{task?.inCourse ? t("고친 과제 열기") : t("🔗 공유 링크 열기")}</b>

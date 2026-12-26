@@ -94,7 +94,7 @@ export function TaskMaker({ id, title, project, devices, done, onSend, onTry, on
     </label>
   );
   return (
-    <div className="overlay new-project task-maker" role="dialog" aria-label={t("과제로 내기")}>
+    <div className="overlay new-project task-maker" role="dialog" aria-modal="true" aria-label={t("과제로 내기")}>
       <Back to={onClose} />
       <div className="overlay-box">
         <header>

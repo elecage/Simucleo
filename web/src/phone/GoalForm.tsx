@@ -7,7 +7,7 @@ import { t } from "../i18n";
 import { cannotShow, LAMPS, LEVELS, levelAsks, literal, literalOf, ON } from "../lessons/behaviour";
 import type { BehaviourCheck } from "../lessons/types";
 import { WhenField } from "../lessons/WhenField";
-import { whenError, whenRange } from "../lessons/when";
+import { TIME, whenError, whenRange } from "../lessons/when";
 import { Back } from "./back";
 import { nameOf } from "./lessons";
 import { lcdInCode, sayGoal, watched } from "./ownGoals";
@@ -110,11 +110,13 @@ interface Props {
   check?: BehaviourCheck;
   /** The parts in use. */
   parts: Part[];
+  /** It can go by the clock of the grading run. */
+  timed?: boolean;
   onDone: (c: BehaviourCheck) => void;
   onCancel: () => void;
 }
 
-export function GoalForm({ check, parts, onDone, onCancel }: Props) {
+export function GoalForm({ check, parts, timed, onDone, onCancel }: Props) {
   const targets = targetsOf(parts);
   const asked = check && (check.type === "console" ? CONSOLE : "kind" in check ? `${check.kind}${"color" in check && check.color ? `:${check.color}` : ""}` : "");
   const [target, setTarget] = useState(asked || targets[0].id);
@@ -133,7 +135,8 @@ export function GoalForm({ check, parts, onDone, onCancel }: Props) {
     : way === "text" && !value.trim() ? t("나와야 할 글자를 쓰세요.")
     : way === "text" && target === CONSOLE && !(Number(count) >= 1 && Number(count) <= 30) ? t("횟수는 1에서 30 사이로 쓰세요.")
     : way === "text" && cannotShow(target, value) ? cannotShow(target, value)
-    : when && whenError(when) ? [t("‘언제’에 쓴 값이 그 부품의 범위를 벗어났습니다."), whenRange(when)].join(" ")
+    : when && whenError(when) ? [when.kind === TIME ? t("‘언제’의 시간을 확인하세요.") : t("‘언제’에 쓴 값이 그 부품의 범위를 벗어났습니다."), whenRange(when)].join(" ")
+    : when?.kind === TIME && way === "blink" && when.to! - when.from! < 2500 * n ? t("이 깜빡임을 확인하려면 {s}초 넘게 봐야 합니다. 시간을 늘리세요.", { s: +(2.5 * n).toFixed(1) })
     : null;
   const made = make(target, way, value, count, { ...check, when } as BehaviourCheck);
   const [kind, color] = target.split(":");
@@ -190,7 +193,7 @@ export function GoalForm({ check, parts, onDone, onCancel }: Props) {
       )}
       <label>
         <span>{t("언제")}</span>
-        <WhenField when={when} kinds={[...new Set(parts.map((p) => p.kind))]} onChange={setWhen} />
+        <WhenField when={when} kinds={[...new Set(parts.map((p) => p.kind))]} timed={timed} onChange={setWhen} />
       </label>
       <p className={wrong ? "goal-say no" : "goal-made"} role="status">{wrong ?? sayGoal({ ...made, label: undefined })}</p>
       {!wrong && notes.map((n) => <p key={n} className="touch-hint">{n}</p>)}

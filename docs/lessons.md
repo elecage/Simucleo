@@ -377,6 +377,7 @@ GND에 있는지는 `{ "type": "series", "from": "3V3", "to": "GND", "through": 
 - `{ "kind": "tact-switch", "how": "on" }`: 누르고 있을 때. `"off"`는 놓았을 때, `"tap"`은 한 번 눌렀다 뗀 뒤.
   `B1`, `tact-switch`, `touch-ttp223`, `pir`, `joystick`, `reed-switch`에 씁니다
 - `{ "kind": "temp-sensor", "prop": "temp", "value": 31 }`: 센서나 손잡이가 이 값일 때. 쓸 수 있는 부품과 값은 `web/src/lessons/when.ts`에 있습니다
+- `{ "kind": "time", "from": 1300, "to": 1900 }`: 채점 1.3초에서 1.9초 사이(ms). 채점기가 입력을 움직이지 않으므로 `grade.stimuli`로 정한 조작의 앞뒤를 볼 때 씁니다
 
 `when`마다 채점 시간을 따로 두고 차례로 채점합니다. 순서는 놓았을 때, 정한 값일 때, 누르고 있을 때, 누른 뒤이고, `when`이 없는 검사가 맨 먼저입니다.
 
@@ -402,7 +403,7 @@ GND에 있는지는 `{ "type": "series", "from": "3V3", "to": "GND", "through": 
 - `press`: 그 종류의 첫 부품(또는 보드의 파란 버튼 `B1`)을 `ms`(기본 100) 동안 누름. 키패드는 `"keypad-4x4:5"`처럼
   종류와 키를 함께 씁니다(M32)
 - `set`: 그 종류의 첫 부품의 속성을 바꿈(가변저항 `position` 0–1, LDR `lux`, 온도센서 `temp`, 초음파 `distance`, PIR
-  `motion`·`person`, 조이스틱 `x`·`y` 등 속성 창에 있는 값). 채점이 끝나도 바뀐 값은 그대로입니다
+  `motion`·`person`, 조이스틱 `x`·`y` 등 속성 창에 있는 값). 시작 회로가 `project`나 `"empty"`면 그 속성의 처음 값에서 채점을 시작하고, 끝나면 학생이 둔 값으로 돌아갑니다
 - `send`(M32): 한 줄을 입력합니다(끝에 CR LF가 붙음). `to`가 없거나 `"console"`이면 가상 콘솔(USART2)에,
   `"hc05"`면 그 블루투스 모듈의 휴대폰에서 보냅니다. 예: `{ "at": 600, "send": "led on" }`
 - `connect`(M32): 그 종류의 첫 블루투스 모듈에 휴대폰을 연결합니다(`{ "at": 300, "connect": "hc05" }`). `send`로

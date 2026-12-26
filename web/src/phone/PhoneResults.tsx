@@ -78,7 +78,7 @@ export function PhoneResults({ onOpen, onReply, onClose }: Props) {
   };
 
   return (
-    <div className="overlay new-project phone-results" role="dialog" aria-label={t("결과 모아 보기")}>
+    <div className="overlay new-project phone-results" role="dialog" aria-modal="true" aria-label={t("결과 모아 보기")}>
       <Back to={onClose} />
       <div className="overlay-box">
         <header>

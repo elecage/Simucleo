@@ -11,16 +11,16 @@
 .code-files { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; flex: 0 1 auto; }
 .code-file { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: 4px 4px 0 0; background: var(--panel); }
 .code-file.on { border-bottom-color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
-.code-file button { border: 0; background: transparent; padding: 2px 6px; font-family: ui-monospace, monospace; font-size: 12px; }
+.code-file button { border: 0; background: transparent; padding: 2px 6px; font-family: ui-monospace, monospace; font-size: calc(12px * var(--text-size, 1)); }
 .code-file .code-file-x { padding: 2px 4px; color: var(--muted); }
-.header-file { padding: 2px 6px; font-family: ui-monospace, monospace; font-size: 12px; }
+.header-file { padding: 2px 6px; font-family: ui-monospace, monospace; font-size: calc(12px * var(--text-size, 1)); }
 /* M36: more files (a configuration-tool project) scroll in the file list;
    the buttons never wrap, so the bar keeps its height. */
 .code-bar > button, .code-bar > details, .code-files > button, .code-files > select { flex: 0 0 auto; white-space: nowrap; }
 .code-files .code-file { flex: 0 0 auto; white-space: nowrap; }
 .code-files select { max-width: 11em; }
 .code-cube-start { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-.code-status { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); text-align: right; }
+.code-status { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(12px * var(--text-size, 1)); color: var(--muted); text-align: right; }
 .code-status.error { color: #c62828; }
 .code-menu { position: relative; }
 .code-menu > summary { cursor: pointer; list-style: none; padding: 2px 8px; border: 1px solid var(--border); border-radius: 4px; user-select: none; }
@@ -31,7 +31,7 @@
 .code-main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 34%); gap: 6px; }
 .code-editor { min-height: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 4px; background: var(--panel); }
 .code-editor .cm-editor { height: 100%; }
-.code-problems { min-height: 0; overflow: auto; border: 1px solid var(--border); border-radius: 4px; background: var(--panel); padding: 4px 6px; font-size: 12px; }
+.code-problems { min-height: 0; overflow: auto; border: 1px solid var(--border); border-radius: 4px; background: var(--panel); padding: 4px 6px; font-size: calc(12px * var(--text-size, 1)); }
 .code-problems-title { font-weight: 600; margin-bottom: 2px; }
 .code-problems ul { list-style: none; margin: 0; padding: 0; }
 .problem { padding: 2px 0; border-bottom: 1px dashed var(--border); }
@@ -41,12 +41,12 @@
 .problem.p-info b { color: var(--accent); }
 .problem-source { color: var(--muted); }
 .problem-msg { font-family: ui-monospace, monospace; }
-.why { font-size: 11px; padding: 0 6px; }
+.why { font-size: calc(11px * var(--text-size, 1)); padding: 0 6px; }
 .why-text { margin: 4px 0; padding: 4px 6px; background: var(--bg); border-radius: 4px; line-height: 1.5; }
-.cm-signature { padding: 4px 8px; font-size: 12px; max-width: 560px; }
+.cm-signature { padding: 4px 8px; font-size: calc(12px * var(--text-size, 1)); max-width: 560px; }
 .cm-signature b { color: var(--accent); }
 .cm-signature-doc { color: var(--muted); margin-top: 2px; }
-.cm-sym-info { max-width: 420px; font-size: 12px; }
+.cm-sym-info { max-width: 420px; font-size: calc(12px * var(--text-size, 1)); }
 .cm-sym-info code { display: block; white-space: pre-wrap; margin-bottom: 4px; }
 .cm-sym-info p { margin: 0; }
 @media (prefers-color-scheme: dark) {

@@ -16,6 +16,7 @@ import { Back } from "./back";
 import { ConfirmButton } from "./ConfirmButton";
 import { formFits, GoalForm } from "./GoalForm";
 import { context, nameOf, onBoard } from "./lessons";
+import { Stimuli } from "./Stimuli";
 import { partsInUse, sayGoal } from "./ownGoals";
 import { devicesOf, starterCode } from "./snippets";
 
@@ -74,7 +75,9 @@ export function LessonMaker({ lesson, circuit, onChange, onTry, onSend, onFile, 
   const [l, setL0] = useState(lesson);
   const setL = (f: (old: Lesson) => Lesson) => setL0((old) => ({ ...f(old), changed: new Date().toISOString() }));
   /** Something is in a form that is not put in yet. */
-  const [busy, setBusy] = useState(false);
+  const [checking, setBusy] = useState(false);
+  const [acting, setActing] = useState(false);
+  const busy = checking || acting;
   const latest = useRef({ l, kept: l, onChange });
   latest.current = { ...latest.current, l, onChange };
   const keep = () => {
@@ -139,7 +142,7 @@ export function LessonMaker({ lesson, circuit, onChange, onTry, onSend, onFile, 
   const wiring = useMemo(() => (circuit ? checksFromWiring(context(circuit)) : []).filter((c) => start === "empty" || c.type !== "part"), [circuit, start]);
   const used = new Set(l.steps.flatMap((s) => s.checks.map((c) => JSON.stringify(c))));
   const unused = start === "whole" ? [] : wiring.filter((c) => !used.has(JSON.stringify(c)));
-  const wrong = busy ? [t("만들던 확인 항목을 먼저 넣거나 취소하세요.")] : lacks(l);
+  const wrong = busy ? [t("만들던 확인 항목이나 조작을 먼저 넣거나 취소하세요.")] : lacks(l);
   const [tried, setTried] = useState(false);
   const go = (f: (l: Lesson) => void) => () => {
     setTried(true);
@@ -149,7 +152,7 @@ export function LessonMaker({ lesson, circuit, onChange, onTry, onSend, onFile, 
   };
 
   return (
-    <div className="overlay new-project task-maker lesson-maker" role="dialog" aria-label={t("레슨 만들기")}>
+    <div className="overlay new-project task-maker lesson-maker" role="dialog" aria-modal="true" aria-label={t("레슨 만들기")}>
       <Back to={() => onClose(l)} />
       <div className="overlay-box">
         <header>
@@ -227,7 +230,7 @@ export function LessonMaker({ lesson, circuit, onChange, onTry, onSend, onFile, 
             {t("＋ 단계 더하기")}
           </button>
           <MoreFields lesson={l} onChange={set} />
-          {!!l.grade?.stimuli?.length && <p className="touch-hint">{t("PC에서 정한 채점 중 조작 {n}개는 그대로 둡니다.", { n: l.grade.stimuli.length })}</p>}
+          {code !== "none" && <Stimuli lesson={l} parts={parts} onBusy={setActing} onChange={(grade) => setL(({ grade: _, ...rest }) => ({ ...rest, ...(grade ? { grade } : {}) }))} />}
           <button className="add-goal" onClick={go(onFile)}>{t("💾 레슨 파일로 저장 (PC의 레슨 편집기에서도 열립니다)")}</button>
         </div>
         <footer>
@@ -271,6 +274,7 @@ function Checks({ checks, parts, unused, code, onBusy, onChange }: ChecksProps) 
           key={i}
           check={c as BehaviourCheck | undefined}
           parts={parts}
+          timed
           onDone={(made) => {
             if (c) change(i, made);
             else onChange([...checks, made]);

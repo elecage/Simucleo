@@ -51,7 +51,7 @@ export function CourseMaker({ course, bundled, mine, onChange, onSend, onClose }
   const wrong = !c.title.trim() ? t("묶음 이름을 쓰세요.") : !c.items.length ? t("레슨이나 과제를 하나 이상 넣으세요.") : null;
   const apart = tellApart(c.items, taskPart);
   return (
-    <div className="overlay new-project task-maker course-maker" role="dialog" aria-label={t("수업 묶음 만들기")}>
+    <div className="overlay new-project task-maker course-maker" role="dialog" aria-modal="true" aria-label={t("수업 묶음 만들기")}>
       <Back to={onClose} />
       <div className="overlay-box">
         <header>

@@ -57,7 +57,17 @@ function ensureWorker(): Worker {
       done?.({ ok: m.ok, elf: m.elf, diagnostics: m.diagnostics, log: m.log, ms: m.ms });
     }
   };
-  w.onerror = (e) => set({ phase: "failed", error: e.message || t("컴파일러 워커를 시작하지 못했습니다") });
+  // It never started (no connection) or died: it will answer nothing more. The next build begins with a new one.
+  w.onerror = (e) => {
+    if (worker !== w) return;
+    const error = e.message || t("컴파일러 워커를 시작하지 못했습니다");
+    w.terminate();
+    worker = null;
+    const waiting = [...pending.values()];
+    pending.clear();
+    set({ phase: "failed", error, starting: false, building: false });
+    for (const done of waiting) done({ ok: false, elf: null, diagnostics: [], log: error, ms: { compile: 0, link: 0, total: 0 } });
+  };
   worker = w;
   return w;
 }

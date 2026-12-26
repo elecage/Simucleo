@@ -3,23 +3,37 @@
 import { t } from "../i18n";
 import { nameOf } from "../phone/lessons";
 import type { When } from "./types";
-import { QUANTITIES, quantityOf, SWITCHES, whenSaid } from "./when";
+import { QUANTITIES, quantityOf, SWITCHES, TIME, whenSaid } from "./when";
 
 interface Props {
   when?: When;
   /** The kinds there are; all when left out. */
   kinds?: string[];
+  /** By the clock of the grading run too. */
+  timed?: boolean;
   onChange(w: When | undefined): void;
 }
 
-const key = ({ value: _, ...w }: When) => JSON.stringify([w.kind, w.how ?? null, w.prop ?? null]);
+const key = ({ value: _, from: __, to: ___, ...w }: When) => JSON.stringify([w.kind, w.how ?? null, w.prop ?? null]);
 
-export function WhenField({ when, kinds, onChange }: Props) {
+export function WhenField({ when, kinds, timed, onChange }: Props) {
   const there = (k: string) => !kinds || k === "B1" || kinds.includes(k) || k === when?.kind;
   const states: When[] = [
     ...Object.entries(SWITCHES).flatMap(([kind, s]) => (there(kind) ? (["on", "off", "tap"] as const).flatMap((how) => (s.said[how] ? [{ kind, how }] : [])) : [])),
     ...Object.entries(QUANTITIES).flatMap(([kind, list]) => (there(kind) ? list.map((q) => ({ kind, prop: q.prop, value: q.start })) : [])),
+    ...(timed || when?.kind === TIME ? [{ kind: TIME, from: 1000, to: 3000 }] : []),
   ];
+  const seconds = (which: "from" | "to", label: string) => (
+    <input
+      type="number"
+      inputMode="decimal"
+      step="any"
+      min={0}
+      defaultValue={when![which]! / 1000}
+      onChange={(e) => onChange({ ...when!, [which]: e.target.value === "" ? Number.NaN : Math.round(Number(e.target.value) * 1000) })}
+      aria-label={label}
+    />
+  );
   const q = when && quantityOf(when);
   const scale = q?.scale ?? 1;
   return (
@@ -32,10 +46,13 @@ export function WhenField({ when, kinds, onChange }: Props) {
         <option value="">{t("언제나")}</option>
         {states.map((s) => (
           <option key={key(s)} value={key(s)}>
-            {s.how ? whenSaid(s) : t("{part}: {name|이/가} 아래 값일 때", { part: nameOf(s.kind), name: quantityOf(s)!.name })}
+            {s.kind === TIME ? t("채점하는 동안 정한 시간에만") : s.how ? whenSaid(s) : t("{part}: {name|이/가} 아래 값일 때", { part: nameOf(s.kind), name: quantityOf(s)!.name })}
           </option>
         ))}
       </select>
+      {when?.kind === TIME && (
+        <span className="when-time">{seconds("from", t("시작 (초)"))} {t("초에서")} {seconds("to", t("끝 (초)"))} {t("초까지")}</span>
+      )}
       {q && (
         <label>
           <input

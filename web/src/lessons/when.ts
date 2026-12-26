@@ -53,10 +53,16 @@ export const QUANTITIES: Record<string, Quantity[]> = {
 };
 export const quantityOf = (w: When) => QUANTITIES[w.kind]?.find((q) => !w.prop || q.prop === w.prop);
 
+/** A part of the grading run, by the clock. */
+export const TIME = "time";
+export const LONGEST = 60_000;
+const timeRange = () => t("0에서 {max}초 사이에서, 끝을 시작보다 0.1초 넘게 뒤로 정하세요.", { max: LONGEST / 1000 });
+
 /** What is wrong with a "when" (of a file or a link). */
 export function whenError(raw: unknown): string | null {
   const w = raw as Partial<When> | null;
   if (!w || typeof w !== "object" || typeof w.kind !== "string") return t("'when'에는 'kind'가 있어야 합니다");
+  if (w.kind === TIME) return typeof w.from === "number" && typeof w.to === "number" && w.from >= 0 && w.to >= w.from + 100 && w.to <= LONGEST ? null : t("'when.from'과 'when.to'(ms)는 {range}", { range: timeRange() });
   if (Object.hasOwn(SWITCHES, w.kind)) return typeof w.how === "string" && Object.hasOwn(SWITCHES[w.kind].said, w.how) ? null : t("'when.how'는 \"off\", \"on\" 또는 \"tap\"입니다");
   const q = Object.hasOwn(QUANTITIES, w.kind) ? quantityOf(w as When) : undefined;
   if (!q) return t("'when'에 쓸 수 없는 입력 '{kind}'", { kind: w.kind });
@@ -65,12 +71,14 @@ export function whenError(raw: unknown): string | null {
 
 /** The values one may choose, as they are shown. */
 export function whenRange(w: When): string {
+  if (w.kind === TIME) return timeRange();
   const q = quantityOf(w);
   return q ? t("{min}에서 {max} 사이의 숫자를 쓰세요.", { min: +(q.min * (q.scale ?? 1)).toFixed(1), max: +(q.max * (q.scale ?? 1)).toFixed(1) }) : "";
 }
 
 /** "스위치를 누르고 있을 때", "온도가 30 °C일 때". */
 export function whenSaid(w: When): string {
+  if (w.kind === TIME) return t("채점 {from}초에서 {to}초 사이에", { from: +(w.from! / 1000).toFixed(2), to: +(w.to! / 1000).toFixed(2) });
   const s = SWITCHES[w.kind]?.said[w.how ?? "on"];
   if (s) return s();
   const q = quantityOf(w);
@@ -96,9 +104,12 @@ export interface GradePlan {
  */
 export function planGrade(checks: BehaviourCheck[], base: number, windowOf: (c: BehaviourCheck) => number, grade?: GradeSettings, now?: (kind: string, prop: string) => number | string | undefined): GradePlan {
   const groups = new Map<string, BehaviourCheck[]>();
-  for (const c of checks) if (c.when) groups.set(JSON.stringify(c.when), [...(groups.get(JSON.stringify(c.when)) ?? []), c]);
+  const timed = (c: BehaviourCheck) => c.when?.kind === TIME;
+  const whole = (c: BehaviourCheck): [number, number] | null => (timed(c) ? [c.when!.from!, c.when!.to!] : null);
+  base = Math.max(base, ...checks.filter(timed).map((c) => c.when!.to! + 100));
+  for (const c of checks) if (c.when && !timed(c)) groups.set(JSON.stringify(c.when), [...(groups.get(JSON.stringify(c.when)) ?? []), c]);
   const stimuli = [...(grade?.stimuli ?? [])];
-  if (!groups.size) return { ms: base, stimuli, span: () => null };
+  if (!groups.size) return { ms: base, stimuli, span: whole };
   const list = [...groups.values()].sort((a, b) => ORDER.indexOf(a[0].when!.how) - ORDER.indexOf(b[0].when!.how));
   const spans = new Map<BehaviourCheck, [number, number]>();
   let at = Math.max(base, 1000);
@@ -123,5 +134,5 @@ export function planGrade(checks: BehaviourCheck[], base: number, windowOf: (c: 
     for (const c of group) spans.set(c, [events(c) ? at : seen, end]);
     at = end + 300;
   }
-  return { ms: at, stimuli, span: (c) => spans.get(c) ?? (c.when ? null : [0, base]) };
+  return { ms: at, stimuli, span: (c) => whole(c) ?? spans.get(c) ?? (c.when ? null : [0, base]) };
 }

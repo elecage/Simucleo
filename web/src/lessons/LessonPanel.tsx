@@ -364,6 +364,20 @@ export function LessonPanel({
     // Nobody is there to continue from a breakpoint left behind.
     runner.holdBreaks(true);
     let finished = false;
+    // What the lesson itself sets begins as the lesson gives it, however the
+    // student has left it; afterwards it is as it was left.
+    const { start } = lesson;
+    const first = start === "empty" ? [] : "project" in start ? start.project.parts : null;
+    const before = new Map<string, { kind: string; prop: string; value: number | string }>();
+    for (const { s } of stimuli) {
+      if (!("set" in s) || before.has(`${s.set.kind}.${s.set.prop}`)) continue;
+      const { kind, prop } = s.set;
+      const now = project.parts.find((p) => p.kind === kind)?.props[prop];
+      if (now === undefined) continue;
+      before.set(`${kind}.${prop}`, { kind, prop, value: now });
+      const given = first && lesson.grade?.stimuli?.includes(s) ? (first.find((p) => p.kind === kind)?.props?.[prop] ?? PART_BY_KIND[kind]?.props?.[prop]) : undefined;
+      if (given !== undefined && given !== now) onSetProp(kind, prop, given);
+    }
     /** Let go of whatever grading still holds and stop the run. */
     const stop = () => {
       finished = true;
@@ -373,12 +387,8 @@ export function LessonPanel({
       runner.setSpeedCap(Infinity);
       runner.holdBreaks(false);
       runner.setProbes([], "lesson");
-      // What the run set for a check's "when" goes back to where it was.
-      for (const { s, done } of stimuli)
-        if (done && "set" in s && !lesson.grade?.stimuli?.includes(s)) {
-          const old = project.parts.find((p) => p.kind === s.set.kind)?.props[s.set.prop];
-          if (old !== undefined) onSetProp(s.set.kind, s.set.prop, old);
-        }
+      // What the run set goes back to where it was.
+      for (const { kind, prop, value } of before.values()) onSetProp(kind, prop, value);
       for (const st of stimuli) {
         if ("press" in st.s && st.done && !st.released) {
           st.released = true;

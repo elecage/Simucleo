@@ -1,20 +1,21 @@
 // "실물 보드로 만들기": from the circuit on the screen to the one on the
 // table. What to get, what goes where, one thing at a time; the program as a
 // file for the board; and what to look at when it does not work.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Canvas } from "../../editor/Canvas";
 import { pinKey, pinPosition, type PinRef, type Project } from "../../editor/model";
 import { t } from "../../i18n";
 import { PART_BY_KIND } from "../../parts";
 import { nucleoSignal } from "../../parts/nucleo";
 import type { VisualState } from "../../parts/types";
-import type { PinFrame, ProbeFrame } from "../../sim/protocol";
+import type { AnalogFrame, PinFrame, ProbeFrame } from "../../sim/protocol";
+import type { Runner } from "../../sim/useRunner";
 import { Back } from "../back";
 import { handOver } from "../handOver";
 import { HoldButton } from "../HoldButton";
 import type { Device } from "../snippets";
 import { Blinks, blinkWords, isOn, stateWords } from "../stateWords";
-import { beforePower, needsOf, partNames, stepsOf, type Act, type Step } from "./build";
+import { beforePower, needsOf, partNames, stepsOf, SUPPLY_5V, type Act, type Step } from "./build";
 import { keepReal, loadReal } from "./kept";
 import { REAL } from "./parts";
 import { onTable } from "./table";
@@ -42,7 +43,15 @@ export interface RealProps {
   /** The levels of the pins asked for with `onProbe` ("PA5"). */
   probes: ProbeFrame[] | undefined;
   onProbe: (pins: string[], owner: string) => void;
+  /** Voltages, the same way ("V(PA5)"). */
+  volts: AnalogFrame[] | undefined;
+  onVolts: (pins: string[], owner: string) => void;
+  onFrame: Runner["onFrame"];
   onPress: (part: string, down: boolean) => void;
+  /** The part's own controls, for one that is more than a button. */
+  controls: (part: string) => ReactNode;
+  /** A part as it is now (`project` is as it was). */
+  liveProps: (part: string) => Record<string, string | number> | undefined;
   visuals: Record<string, VisualState>;
   onRun: () => void;
   onPause: () => void;
@@ -254,7 +263,7 @@ function Plug({ project, steps, done, onMark, onAgain, onNext }: { project: Proj
           {/* (In one box: held sideways, all of it is beside the words.) */}
           {step.kind !== "more" || step.at.length ? (
             <div>
-              {step.kind === "wire" && step.differs && <p className="touch-hint all" data-testid="real-differs">{t("그림은 원래 회로입니다. 선은 그림이 아니라 글로 적힌 곳에 꽂으세요.")}</p>}
+              {step.kind === "wire" && step.differs && <p className="touch-hint all" data-testid="real-differs">{step.at[1].part === SUPPLY_5V && !step.acts ? t("따로 쓰는 5V 전원은 그림에 없습니다. 그림에는 이 선의 다른 쪽 끝만 표시했습니다.") : t("그림은 원래 회로입니다. 선은 그림이 아니라 글로 적힌 곳에 꽂으세요.")}</p>}
               <Drawing key={step.key} project={project} steps={steps} at={at} />
             </div>
           ) : null}
@@ -311,17 +320,20 @@ function Drawing({ project, steps, at }: { project: Project; steps: Step[]; at: 
   const shown = useMemo((): Project => {
     const so = steps.slice(0, at + 1);
     const parts = new Set(so.flatMap((s) => ("part" in s ? [s.part.id] : [])));
-    const wires = new Set(so.flatMap((s) => (s.kind === "wire" ? [s.wire.id] : [])));
+    const wires = new Set(so.flatMap((s) => (s.kind === "wire" && s.at[1].part !== SUPPLY_5V ? [s.wire.id] : [])));
     const bench = (kind: string) => PART_BY_KIND[kind]?.category === "board" || kind.startsWith("breadboard");
     return { parts: project.parts.filter((p) => bench(p.kind) || parts.has(p.id)), wires: project.wires.filter((w) => wires.has(w.id)) };
   }, [project, steps, at]);
   const partOf = (id: string) => project.parts.find((p) => p.id === id)!;
   const point = (r: PinRef) => pinPosition(partOf(r.part), r.pin)!;
   // (The board's end is the second one named above.)
-  const ends = step.kind === "more" ? step.at : wire && (partOf(wire.a.part).kind === "nucleo-f401re" ? [wire.b, wire.a] : [wire.a, wire.b]);
+  // (A supply of its own is not in the drawing: that wire's other end is not the board's 5V.)
+  const own = (s: Step) => s.kind === "wire" && s.at[1].part === SUPPLY_5V;
+  const both = wire && (partOf(wire.a.part).kind === "nucleo-f401re" ? [wire.b, wire.a] : [wire.a, wire.b]);
+  const ends = step.kind === "more" ? step.at : own(step) ? both!.slice(0, 1) : both;
   const box = useMemo(() => {
     const around = (ps: { x: number; y: number }[], by: number) => ({ x0: Math.min(...ps.map((p) => p.x)) - by, y0: Math.min(...ps.map((p) => p.y)) - by, x1: Math.max(...ps.map((p) => p.x)) + by, y1: Math.max(...ps.map((p) => p.y)) + by });
-    if (ends) return look === "both" ? around([...ends.map(point), ...(wire?.points ?? [])], wire ? 3 : 6) : around([point(ends[look === "a" ? 0 : 1])], 6);
+    if (ends) return look === "both" ? around([...ends.map(point), ...(ends.length > 1 ? wire?.points ?? [] : [])], ends.length > 1 && wire ? 3 : 6) : around([point(ends[look === "a" ? 0 : 1])], 6);
     const p = (step as Extract<Step, { kind: "place" | "stand" }>).part;
     const def = PART_BY_KIND[p.kind];
     return around([{ x: p.x, y: p.y }, { x: p.x + def.w, y: p.y + def.h }], look === "both" ? 5 : 1.5);
@@ -330,7 +342,7 @@ function Drawing({ project, steps, at }: { project: Project; steps: Step[]; at: 
     () => new Set(ends ? ends.map(pinKey) : step.kind === "place" ? PART_BY_KIND[step.part.kind].pins.map((p) => `${step.part.id}:${p.id}`) : []),
     [step], // eslint-disable-line react-hooks/exhaustive-deps
   );
-  const views: [typeof look, string][] = step.kind === "more" ? [] : ends ? [["both", t("선 전체")], ["a", t("한쪽 끝")], ["b", t("다른 쪽 끝")]] : [["both", t("둘레까지")], ["a", t("크게")]];
+  const views: [typeof look, string][] = step.kind === "more" || own(step) ? [] : ends ? [["both", t("선 전체")], ["a", t("한쪽 끝")], ["b", t("다른 쪽 끝")]] : [["both", t("둘레까지")], ["a", t("크게")]];
   return (
     <>
       <div className="real-drawing" data-testid="real-drawing">
@@ -441,8 +453,12 @@ function Trouble(props: RealProps & { onPlug: () => void }) {
   );
 }
 
+/** For how long a change is said, and how many of them in that time are a steady signal. */
+const SEEN_MS = 1000;
+const MANY = 12;
+
 /** The same place in the simulator, now. */
-function Compare({ step, project, running, now, pins, probes, visuals, onRun, onWatch, onProbe, onPress }: RealProps & { step: Try }) {
+function Compare({ step, project, running, now, pins, probes, volts, visuals, onRun, onWatch, onProbe, onVolts, onFrame, onPress, controls, liveProps }: RealProps & { step: Try }) {
   const [blinks] = useState(() => new Blinks());
   useEffect(() => onRun(), []); // eslint-disable-line react-hooks/exhaustive-deps
   const part = project.parts.find((p) => p.id === step.part);
@@ -453,6 +469,11 @@ function Compare({ step, project, running, now, pins, probes, visuals, onRun, on
     onProbe(asked.split(" ").filter(Boolean), "real");
     return () => onProbe([], "real");
   }, [asked]); // eslint-disable-line react-hooks/exhaustive-deps
+  const measured = (step.volts ?? []).map(signal).join(" ");
+  useEffect(() => {
+    onVolts(measured.split(" ").filter(Boolean), "real");
+    return () => onVolts([], "real");
+  }, [measured]); // eslint-disable-line react-hooks/exhaustive-deps
   /** The pins that go up and down within a frame, frame after frame. */
   const fast = useRef(new Set<string>());
   const mixed = useRef(new Map<string, number>());
@@ -472,9 +493,27 @@ function Compare({ step, project, running, now, pins, probes, visuals, onRun, on
     const on = part && isOn(part.kind, visuals[part.id]);
     if (part && on !== null && on !== undefined) blinks.add(`part:${part.id}`, on, now);
   }, [now]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A turned knob's or a scanned key's pulses are over before one looks: when each input changed (every frame counts, not only those drawn).
+  const changes = useRef(new Map<string, number[]>());
+  const pulses = !!step.press && !!part && PART_BY_KIND[part.kind]?.pressable !== "button";
+  useEffect(() => {
+    if (!pulses) return;
+    return onFrame((f) => {
+      const at = performance.now();
+      for (const p of f.frame.probes ?? []) {
+        const n = p.dense ? MANY : p.edges.length;
+        const kept = (changes.current.get(p.name) ?? []).filter((x) => at - x < SEEN_MS);
+        if (n || kept.length) changes.current.set(p.name, [...kept, ...Array<number>(Math.min(n, MANY)).fill(at)]);
+      }
+    });
+  }, [pulses, onFrame]);
   const HIGH = t("High (약 3.3V)");
+  const voltWords = (name: string) => {
+    const a = volts?.find((a) => a.name === `V(${signal(name)})`);
+    return a ? t("약 {v} V", { v: (a.samples.at(-1)?.[1] ?? a.v0).toFixed(1) }) : t("전압을 재는 입력");
+  };
   const pinWords = ({ name, f }: (typeof frames)[number]) => {
-    if (/^A\d$/.test(name) && !f.driven) return t("전압을 재는 입력");
+    if (step.volts?.includes(name) && !f.driven) return voltWords(name);
     // (A servo's pulses, 50 in a second: seen now and then, they would look like a slow blink.)
     if (fast.current.has(name)) return t("빠르게 바뀌는 중");
     const every = blinks.period(name);
@@ -482,28 +521,32 @@ function Compare({ step, project, running, now, pins, probes, visuals, onRun, on
     return f.level ? HIGH : t("Low (0V)");
   };
   const inputWords = (name: string) => {
-    if (/^A\d$/.test(name) && !step.press) return t("전압을 재는 입력");
+    if (step.volts?.includes(name)) return voltWords(name);
     const p = probes?.find((p) => p.name === signal(name));
     if (!p) return "…";
     if (p.synth) return t("통신에 쓰는 핀");
     if (p.dense) return t("빠르게 바뀌는 중");
-    return (p.edges.at(-1)?.[1] ?? p.level0) ? HIGH : t("Low (0V)");
+    const level = (p.edges.at(-1)?.[1] ?? p.level0) ? HIGH : t("Low (0V)");
+    const recent = (changes.current.get(p.name) ?? []).filter((x) => performance.now() - x < SEEN_MS).length;
+    return recent >= MANY ? t("빠르게 바뀌는 중") : recent ? t("{level} · 방금 바뀜", { level }) : level;
   };
   const def = part && PART_BY_KIND[part.kind];
-  const words = def && stateWords(part.kind, visuals[part.id], { ...def.props, ...part.props }, def.ranges, blinks.period(`part:${part.id}`));
+  const words = def && stateWords(part.kind, visuals[part.id], { ...def.props, ...part.props, ...liveProps(part.id) }, def.ranges, blinks.period(`part:${part.id}`));
   return (
-    <div className="real-compare" data-testid="real-compare">
+    <div className={`real-compare${pulses ? " worked" : ""}`} data-testid="real-compare">
       <b>{t("시뮬레이터에서는")}</b>
       {!running ? <p className="touch-hint all">{t("지금 멈춰 있습니다.")} <button onClick={onRun}>{t("▶ 실행")}</button></p> : (
-        <dl>
+        <dl className={(step.pins ?? []).length > 4 ? "many" : undefined}>
           {(step.pins ?? []).map((name) => {
             const x = frames.find((x) => x.name === name);
             return <div key={name}><dt>{name}</dt><dd>{x ? pinWords(x) : inputWords(name)}</dd></div>;
           })}
-          {words && <div><dt>{t("부품")}</dt><dd>{words}</dd></div>}
+          {/* (Worked here, it is seen.) */}
+          {words && !pulses && <div><dt>{t("부품")}</dt><dd>{words}</dd></div>}
         </dl>
       )}
       {running && step.press && part && def?.pressable === "button" && <HoldButton label={t("누르고 있기")} kind={def.name} onHold={(down) => onPress(part.id, down)} />}
+      {running && step.press && part && def?.pressable !== "button" && controls(part.id)}
       <button onClick={onWatch}>{t("시뮬레이터에서 해 보기")}</button>
     </div>
   );

@@ -120,8 +120,8 @@ export interface Runner {
   /** Pins whose edges the frames report; each `owner` (default: the
    * waveform view) keeps its own list and the union is probed. */
   setProbes(pins: string[], owner?: string): void;
-  /** Analog probes (net voltages): "PA1" or "part.pin". */
-  setAnalogProbes(specs: string[]): void;
+  /** Analog probes (net voltages): "PA1" or "part.pin"; owners as for `setProbes`. */
+  setAnalogProbes(specs: string[], owner?: string): void;
   /** Oscilloscope trigger over the probed pins (null: none); re-arms. */
   setTrigger(config: TriggerConfig | null): void;
   /** Wait for the next trigger (after a Single capture). */
@@ -239,6 +239,7 @@ export function useRunner(): Runner {
   /** The `gen` of the last trigger message sent (see `FrameMsg.triggerGen`). */
   const triggerGen = useRef(0);
   const probeOwners = useRef(new Map<string, string[]>());
+  const analogOwners = useRef(new Map<string, string[]>());
   const worker = useRef<Worker | null>(null);
   const [ready, setReady] = useState(false);
   const [firmware, setFirmware] = useState<string | null>(null);
@@ -450,7 +451,10 @@ export function useRunner(): Runner {
         probeOwners.current.set(owner, pins);
         send({ type: "probes", pins: [...new Set([...probeOwners.current.values()].flat())] });
       },
-      setAnalogProbes: (specs: string[]) => send({ type: "analogProbes", specs }),
+      setAnalogProbes: (specs: string[], owner = "waveform") => {
+        analogOwners.current.set(owner, specs);
+        send({ type: "analogProbes", specs: [...new Set([...analogOwners.current.values()].flat())] });
+      },
       setTrigger: (config: TriggerConfig | null) => send({ type: "trigger", config, gen: ++triggerGen.current }),
       armTrigger: () => send({ type: "armTrigger", gen: ++triggerGen.current }),
       sendConsole: (text: string) => send({ type: "console", text }),

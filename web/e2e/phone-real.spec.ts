@@ -131,6 +131,65 @@ test("the key's own pin is named, and its value follows the key", async ({ page 
   }
 });
 
+/** "안 될 때" up to the part that is pressed or moved. */
+const atKey = async (page: Page, example: string) => {
+  await open(page, example);
+  await real(page);
+  await button(page, "안 될 때").tap();
+  await button(page, "버튼을 눌러도 반응이 없어요").tap();
+  await button(page, "괜찮아요, 다음").tap();
+  const compare = page.getByTestId("real-compare");
+  const value = (pin: string) => compare.locator("dl > div").filter({ has: page.locator("dt", { hasText: new RegExp(`^${pin}$`) }) }).locator("dd");
+  /** Down on a spot of the part's drawing, as a finger is. */
+  const down = async (spot: string) => {
+    const at = compare.getByTestId("enlarged").locator(spot).first();
+    await at.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    const b = (await at.boundingBox())!;
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.mouse.down();
+    return b;
+  };
+  return { value, down };
+};
+
+test("a joystick's pins are voltages, and move with it", async ({ page }) => {
+  for (const example of ["app-pan-tilt", "hal-joystick-oled", "lesson-joystick-servos"]) {
+    const { value, down } = await atKey(page, example);
+    await expect(page.locator(".real-try")).toContainText("움직일 때");
+    for (const pin of ["A0", "A1"]) await expect(value(pin)).toHaveText(/^약 1\.[67] V$/);
+    const b = await down('[data-drag="stick"]');
+    await page.mouse.move(b.x + b.width * 2, b.y + b.height / 2, { steps: 4 });
+    await expect(value("A0")).toHaveText("약 3.3 V");
+    await page.mouse.up();
+    await expect(value("A0")).toHaveText(/^약 1\.[67] V$/);
+    await fits(page);
+  }
+});
+
+test("a keypad and an encoder are worked where their pins are shown", async ({ page }) => {
+  const pad = await atKey(page, "app-keypad-lock");
+  await expect(pad.value("D9")).toHaveText("High (약 3.3V)");
+  await pad.down('[data-action="key:A"]');
+  await expect(pad.value("D9")).toHaveText("빠르게 바뀌는 중");
+  await expect(pad.value("D8")).toHaveText("High (약 3.3V)");
+  await expect(pad.value("D9")).toBeInViewport();
+  await page.mouse.up();
+  await expect(pad.value("D9")).toHaveText("High (약 3.3V)");
+  await fits(page);
+
+  const knob = await atKey(page, "app-kitchen-timer");
+  await expect(page.locator(".real-try")).toContainText("돌리거나 누르는 동안만");
+  for (const pin of ["D8", "D7"]) await expect(knob.value(pin)).toHaveText("High (약 3.3V)");
+  await knob.down('[data-action="cw"]');
+  await page.mouse.up();
+  for (const pin of ["D8", "D7"]) await expect(knob.value(pin)).toHaveText(/ · 방금 바뀜$/, { timeout: 1000 });
+  for (const pin of ["D8", "D7"]) await expect(knob.value(pin)).toHaveText("High (약 3.3V)");
+  await knob.down('[data-action="press"]');
+  await expect(knob.value("D4")).toContainText("Low (0V)");
+  await page.mouse.up();
+  await expect(knob.value("D4")).toHaveText("High (약 3.3V)");
+});
+
 test("a supply of its own: − first, a look, + last; moved wires one thing at a time", async ({ page }) => {
   test.setTimeout(60_000);
   await open(page, "app-robot-arm");
@@ -146,8 +205,14 @@ test("a supply of its own: − first, a look, + last; moved wires one thing at a
   await expect(step).toContainText("콘센트에서 뺀 채로");
   while ((await step.getAttribute("data-kind")) !== "check") await next.tap();
   await button(page, "✓ 확인했어요").tap();
-  await expect(step.locator(".real-ends")).toContainText("5V 전원 · +");
+  await expect(step.locator(".real-ends")).toContainText("5V 전원의 +");
   await expect(step.locator(".real-ends")).not.toContainText("보드의 5V");
+  // The drawing marks the part's end only: the supply is not in it, and the board's 5V is not where this goes.
+  const drawing = page.getByTestId("real-drawing");
+  await expect(drawing.locator(".pin.marked")).toHaveCount(1);
+  await expect(drawing.locator('.pin.marked[data-pin="5V"]')).toHaveCount(0);
+  await expect(drawing.locator(".wire.selected")).toHaveCount(0);
+  await expect(page.getByTestId("real-differs")).toContainText("5V 전원은 그림에 없습니다");
 });
 
 test("the battery's + comes after a look at it all, and a servo's pulses are no slow blink", async ({ page }) => {

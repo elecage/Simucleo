@@ -1770,7 +1770,20 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
           pins={runner.frame?.pins}
           probes={runner.frame?.probes}
           onProbe={runner.setProbes}
+          volts={runner.frame?.analog}
+          onVolts={runner.setAnalogProbes}
+          onFrame={runner.onFrame}
           onPress={press}
+          controls={(id) => {
+            const p = project.parts.find((p) => p.id === id);
+            return p && (
+              <>
+                <Hints hints={touchHints(PART_BY_KIND[p.kind])} />
+                <Enlarged part={p} project={project} visuals={visuals} dark={dark} onPropChange={onPropChange} onAction={onAction} />
+              </>
+            );
+          }}
+          liveProps={(id) => project.parts.find((p) => p.id === id)?.props}
           visuals={visuals}
           onRun={run}
           onPause={pause}

@@ -40,9 +40,9 @@ test("every part and wire of every circuit is plugged in once, the board's power
     const first = wires.findIndex((s) => s.power);
     if (first >= 0) assert.ok(wires.slice(first).every((s) => s.power), name);
     // A battery or a supply: its − with the GND, and its + after all has been looked at.
-    const cell = (s: Step, pin: string) => s.kind === "wire" && (s.to === `5V 전원 · ${pin}` || [s.wire.a, s.wire.b].some((r) => r.pin === pin && p.parts.find((x) => x.id === r.part)?.kind === "battery"));
+    const cell = (s: Step, pin: string) => s.kind === "wire" && (s.to === `5V 전원의 ${pin}` || [s.wire.a, s.wire.b].some((r) => r.pin === pin && p.parts.find((x) => x.id === r.part)?.kind === "battery"));
     const supply = all.findIndex((s) => s.key === "supply:-");
-    assert.equal(supply >= 0, wires.some((s) => s.to === "5V 전원 · +"), name);
+    assert.equal(supply >= 0, wires.some((s) => s.to === "5V 전원의 +"), name);
     assert.ok(supply < all.findIndex((s) => cell(s, "+")) || supply < 0, name);
     if (supply >= 0) assert.ok(!wires.some((s) => s.to === "보드의 5V"), name);
     const check = all.findIndex((s) => s.kind === "check");
@@ -64,7 +64,7 @@ test("the places said are where the wire's ends are", () => {
         const kind = p.parts.find((x) => x.id === end.part)!.kind;
         const morpho = /^(CN\d+)_(\d+)$/.exec(end.pin);
         const word = kind !== "nucleo-f401re" ? (kind.startsWith("breadboard") ? "브레드보드" : ` · ${m.pinWord(kind, end.pin)}`) : morpho ? `${morpho[1]}의 ${Number(morpho[2])}번` : end.pin.replace(/_.*/, "");
-        if (word === "5V" && said.includes("5V 전원 · +")) continue;
+        if (word === "5V" && said.includes("5V 전원의 +")) continue;
         assert.ok(said.some((x) => x.includes(word)), `${name}: ${s.wire.id} ${word} in ${said}`);
       }
       assert.ok(s.color, `${name}: ${s.wire.color}`);
@@ -163,13 +163,18 @@ test("where the real switch does not fit, nothing is made up", () => {
 });
 
 /** The guide followed to the letter, hole by hole: what is joined on the table at the end. */
-test("done as the steps say, the table has the circuit that is drawn", () => {
+function follow(name: string, circuit: Project, all: Step[]): number {
   let moved = 0;
-  for (const [name, circuit] of circuits) {
+  {
     const p: Project = m.onTable(circuit);
-    const all = steps(circuit);
     const kind = (id: string) => p.parts.find((x) => x.id === id)?.kind ?? (id === "~extra" ? "breadboard-half" : "");
     const key = (r: { part: string; pin: string }) => `${r.part}:${r.pin}`;
+    const pinOf = (k: string) => ({ part: k.slice(0, k.indexOf(":")), pin: k.slice(k.indexOf(":") + 1) });
+    const withExtra = [...p.parts, { id: "~extra", kind: "breadboard-half", x: 1e6, y: 0, props: {} }];
+    /** What a place is called: the words must name the holes that the data (followed below) has. */
+    const called = (k: string): string => m.placeName(pinOf(k), k.startsWith("~extra:") ? withExtra : p.parts, m.partNames(p.parts));
+    const says = (say: string, shape: RegExp, ends: readonly string[]) =>
+      assert.deepEqual(shape.exec(say)?.slice(1).map((x) => x.replace(/[과와]$/, "")), ends.map(called), `${name}: ${say}`);
     /** Wires by their ends, and which wire is where. (A bare lead or a terminal takes more than one.) */
     const wires: [string, string][] = [];
     const across: [string, string][] = [];
@@ -185,6 +190,9 @@ test("done as the steps say, the table has the circuit that is drawn", () => {
     for (const s of all) if (s.kind === "place") for (const l of s.legs) plug(l.at, [l.at, l.at]);
     for (const s of all) {
       for (const a of "acts" in s ? (s.acts ?? []) : []) {
+        if (a.move) says(a.say, /^(.+)에 꽂은 .+? 빼서 (.+)에 꽂기$/, a.move);
+        if (a.join) says(a.say, new RegExp(`^(?:점퍼)?선 하나로 (.{${called(a.join[0]).length}}[과와]) (.+) 잇기$`), a.join);
+        if (a.across) says(a.say, a.say.startsWith("콘덴서") ? /^콘덴서의 긴 다리\(\+\)를 (.+)에, 띠가 있는 다리\(−\)를 (.+)에 꽂기$/ : /^저항의 두 다리를 (.+?[과와]) (.+)에 꽂기$/, a.across);
         if (a.move) {
           const w = at.get(a.move[0])!;
           assert.ok(w, `${name}: nothing at ${a.move[0]}`);
@@ -201,6 +209,7 @@ test("done as the steps say, the table has the circuit that is drawn", () => {
       }
       if (s.kind !== "wire") continue;
       const w: [string, string] = [key(s.at[0]), key(s.at[1])];
+      assert.deepEqual([s.from, s.to], w.map(called), `${name}: ${s.from} → ${s.to}`);
       wires.push(w);
       for (const e of w) plug(e, w);
       // What the last thing to do says is what the title says.
@@ -209,10 +218,23 @@ test("done as the steps say, the table has the circuit that is drawn", () => {
       const drawn = [s.wire.a, s.wire.b].map(key).sort().join() === [...w].sort().join();
       assert.equal(!!s.differs, !drawn || !!s.acts, `${name}: ${s.from} → ${s.to}`);
     }
+    // A supply of its own: its − is joined once, to a GND, before any +; and nothing is left at the board's 5V.
+    const own = wires.filter((w) => w.includes("~5v:+"));
+    const minus = wires.filter((w) => w.includes("~5v:-"));
+    assert.equal(minus.length, own.length ? 1 : 0, `${name}: the supply's −`);
+    if (own.length) {
+      assert.ok(wires.indexOf(minus[0]) < wires.indexOf(own[0]), `${name}: + before −`);
+      const rest = wires.filter((w) => !w.some((k) => k.startsWith("~5v:")));
+      const nets = m.projectNets({ parts: withExtra, wires: rest.map(([a, b], i) => ({ id: `r${i}`, a: pinOf(a), b: pinOf(b), color: "#212121" })) }) as { part: string; pin: string }[][];
+      const far = minus[0].find((k) => k !== "~5v:-")!;
+      const mcu = p.parts.find((x) => x.kind === "nucleo-f401re")!.id;
+      assert.ok(nets.some((n) => n.some((r) => key(r) === far) && n.some((r) => r.part === mcu && /^GND/.test(r.pin))), `${name}: the supply's − goes to ${far}`);
+      assert.ok(!rest.some((w) => w.includes(`${mcu}:5V`)), `${name}: the board's 5V beside the supply's`);
+    }
     // As a circuit again: the supply of its own is the board's, and another breadboard is one more.
     const board = p.parts.find((x) => x.kind === "nucleo-f401re");
-    const ref = (k: string) => (k === "~5v:+" ? { part: board!.id, pin: "5V" } : k === "~5v:-" ? { part: board!.id, pin: "GND_P1" } : { part: k.slice(0, k.indexOf(":")), pin: k.slice(k.indexOf(":") + 1) });
-    const table = { parts: [...p.parts, { id: "~extra", kind: "breadboard-half", x: 1e6, y: 0, props: {} }], wires: wires.map(([a, b], i) => ({ id: `t${i}`, a: ref(a), b: ref(b), color: "#212121" })) } as unknown as Project;
+    const ref = (k: string) => (k === "~5v:+" ? { part: board!.id, pin: "5V" } : k === "~5v:-" ? { part: board!.id, pin: "GND_P1" } : pinOf(k));
+    const table = { parts: withExtra, wires: wires.map(([a, b], i) => ({ id: `t${i}`, a: ref(a), b: ref(b), color: "#212121" })) } as unknown as Project;
     assert.deepEqual(joined(table), joined(p), name);
     // The resistor and the capacitor are where they belong.
     const nets = m.projectNets(table) as { part: string; pin: string }[][];
@@ -222,7 +244,43 @@ test("done as the steps say, the table has the circuit that is drawn", () => {
       assert.ok(has(x, one) && has(y, other), `${name}: ${x} ${y}`);
     }
   }
+  return moved;
+}
+
+test("done as the steps say, the table has the circuit that is drawn", () => {
+  let moved = 0;
+  for (const [name, circuit] of circuits) moved += follow(name, circuit, steps(circuit));
   assert.ok(moved > 50);
+});
+
+test("one wrong word in the steps is found out", () => {
+  const next = (s: string, end: string) => s.replace(new RegExp(`(\\d+)${end}`), (_, n) => `${Number(n) + 1}${end}`);
+  const eachAct = (f: (say: string) => string) => (all: Step[]) => all.map((s) => ("acts" in s && s.acts ? { ...s, acts: s.acts.map((a) => ({ ...a, say: f(a.say) })) } : s) as Step);
+  const wrong: [string, string, (all: Step[]) => Step[]][] = [
+    ["the capacitor one row off", "hal-stepper-a4988", eachAct((s) => next(s, "에, 띠"))],
+    ["a wire moved to the wrong hole", "app-robot-arm", eachAct((s) => (s.includes("빼서") ? next(s, "에 꽂기") : s))],
+    ["the supply's − at a +", "app-robot-arm", eachAct((s) => (s.includes("5V 전원의 −") ? s.replace("− 줄 잇기", "+ 줄 잇기") : s))],
+    ["no −", "app-robot-arm", (all) => all.filter((s) => s.key !== "supply:-")],
+    ["one + at the board", "app-robot-arm", (all) => all.map((s) => (s.kind === "wire" && s.to.startsWith("5V 전원") ? { ...s, to: "보드의 5V" } : s))],
+    ["another pin of the board", "hal-relay", (all) => all.map((s) => (s.kind === "wire" ? { ...s, to: s.to.replace(/^보드의 D\d+/, "보드의 D99") } : s))],
+  ];
+  for (const [what, example, change] of wrong) {
+    const [name, circuit] = circuits.find(([n]) => n.includes(example))!;
+    const all = steps(circuit);
+    const changed = change(all);
+    assert.notDeepEqual(changed, all, `${what}: nothing was changed`);
+    assert.throws(() => follow(name, circuit, changed), assert.AssertionError, what);
+  }
+});
+
+test("a pin's reason is given once, and a driver's two GNDs are told apart", () => {
+  for (const [name, p] of circuits) for (const s of steps(p)) if (s.kind === "wire" && s.full) assert.ok(s.full.split("하나만 꽂을 수").length <= 2, `${name}: ${s.full}`);
+  for (const example of ["app-bluetooth-home", "app-conveyor"]) {
+    const both = steps(circuits.find(([n]) => n.includes(example))![1]).find((s) => s.kind === "wire" && s.acts?.length === 5);
+    assert.match((both as { full: string }).full, /^.+ · .+[과와] .+ · .+에는 이미 선이 있고/, example);
+  }
+  const cap = steps(circuits.find(([n]) => n.includes("hal-stepper-a4988"))![1]).find((s) => s.key.startsWith("add:")) as { acts: { say: string }[] };
+  assert.ok(cap.acts.some((a) => a.say.includes("VMOT 바로 옆 GND")));
 });
 
 test("no two things are told to go into one hole, and no pin takes two jumpers", () => {
@@ -254,7 +312,7 @@ test("what the drawing does without and the table does not is said", () => {
   assert.ok(says("hal-stepper-a4988").needs.includes("add:a4988"));
   const legs = says("app-quadruped");
   assert.ok(legs.needs.includes("supply"));
-  assert.ok(legs.steps.some((s) => s.kind === "wire" && s.to === "5V 전원 · +" && s.note));
+  assert.ok(legs.steps.some((s) => s.kind === "wire" && s.to === "5V 전원의 +" && s.note));
   assert.ok(!says("hal-relay").needs.includes("supply"));
   const car = says("app-line-follower").needs;
   assert.ok(car.some((k) => k.startsWith("with:모터용 전지")) && !car.includes("supply"));
@@ -284,10 +342,25 @@ test("when it does not work: something to look at for every circuit, with pins t
       assert.ok(s.tries.length >= 3, `${name}: ${s.id}`);
       for (const x of s.tries) {
         assert.ok(x.say && !/undefined|\{|–에/.test(x.say), `${name}: ${x.say}`);
+        assert.ok((x.volts ?? []).every((v) => x.pins!.includes(v)), name);
         for (const pin of x.pins ?? []) assert.match(pin, /^([AD]\d+|P[A-H]\d+)$/, name);
       }
     }
   }
+});
+
+test("what is moved or turned is not said to be pressed, and a joystick's axes are voltages", () => {
+  const key = (example: string) => {
+    const p = circuits.find(([n]) => n.includes(example))![1];
+    const list: Symptom[] = m.symptomsOf(p.parts, m.devicesOf(m.wiredPinsOf(p.parts, m.projectNets(p).map((pins: unknown) => ({ pins })))), m.partNames(p.parts));
+    return list.find((s) => s.id === "key")!.tries.filter((x) => x.press);
+  };
+  for (const e of ["app-pan-tilt", "hal-joystick-oled", "lesson-joystick-servos"]) assert.deepEqual(key(e).map((x) => x.volts), [["A0", "A1"]], e);
+  for (const e of ["app-pan-tilt", "app-door-alarm"]) assert.match(key(e)[0].say, /움직일 때/);
+  assert.match(key("app-kitchen-timer")[0].say, /돌리거나 누르는 동안만/);
+  assert.match(key("app-keypad-lock")[0].say, /누르는 동안만/);
+  assert.match(key("hal-relay")[0].say, /누를 때/);
+  assert.deepEqual(key("hal-relay")[0].volts, []);
 });
 
 /** The least of an ELF: a header and loaded segments. */

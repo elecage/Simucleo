@@ -77,15 +77,19 @@ export function boardPlace(pin: string): string {
 }
 
 const SWITCH_LEG: Record<string, string> = { "1a": t("왼쪽 위 다리"), "1b": t("왼쪽 아래 다리"), "2a": t("오른쪽 위 다리"), "2b": t("오른쪽 아래 다리") };
+/** Both are printed "GND", and the motor's belongs with VMOT. */
+const DRIVER_GND: Record<string, string> = { GND: t("VMOT 바로 옆 GND"), GND2: t("VDD 바로 옆 GND") };
 /** A part's pin as it is printed there: the second GND is a GND too. */
 export function pinWord(kind: string, pin: string): string {
   if (kind === "tact-switch-6mm") return SWITCH_LEG[pin];
+  if (kind === "a4988" && DRIVER_GND[pin]) return DRIVER_GND[pin];
   const first = PART_BY_KIND[kind]?.buses?.find((b) => b.includes(pin))?.[0];
   return first && pin.startsWith(first) ? first : pin;
 }
 
 /** Any end of a wire, in words. */
 export function placeName(r: PinRef, parts: PlacedPart[], names = partNames(parts)): string {
+  if (r.part === SUPPLY_5V) return r.pin === "+" ? t("5V 전원의 +") : t("5V 전원의 −");
   const kind = parts.find((p) => p.id === r.part)?.kind;
   if (kind === BOARD) return boardPlace(r.pin);
   if (isBreadboard(kind)) {
@@ -170,7 +174,7 @@ interface Plan {
 function planOf(c: Circuit): Plan {
   const parts: PlacedPart[] = [...c.parts, { id: EXTRA, kind: breadboardHalf.kind, x: 1e6, y: 0, props: {} }];
   const said = (r: PinRef) => placeName(r, r.part === EXTRA ? parts : c.parts, names);
-  const names = partNames(c.parts).set(SUPPLY_5V, t("5V 전원"));
+  const names = partNames(c.parts);
   const kindOf = (id: string) => parts.find((p) => p.id === id)?.kind;
   const things = c.parts.filter((p) => p.kind !== BOARD && !isBreadboard(p.kind) && PART_BY_KIND[p.kind]).sort((a, b) => a.x - b.x || a.y - b.y);
   // (Alike ones by their numbers: 1 before 2.)
@@ -243,8 +247,8 @@ function planOf(c: Circuit): Plan {
   };
   const jumpers: End[][] = [];
   const theWire = (w: WireModel) => { const color = wireColorName(w.color); return color ? t("{color} 선", { color }) : t("선"); };
-  /** `opposite`: the wire's other end. */
-  const put = (r: PinRef, opposite: PinRef): { at: PinRef; full?: string; acts?: Act[] } => {
+  /** `opposite`: the wire's other end. `row`: what is at the pin goes to a row, which is all that `full` says. */
+  const put = (r: PinRef, opposite: PinRef): { at: PinRef; full?: string; acts?: Act[]; row?: boolean } => {
     const key = pinKey(r);
     if (!used.has(key)) return { at: r };
     if (isBreadboard(kindOf(r.part))) {
@@ -276,14 +280,14 @@ function planOf(c: Circuit): Plan {
       const to = take(row, opposite);
       if (to) {
         joints.set(key, row);
-        return { at: r, full: why, acts: [pull(to)] };
+        return { at: r, full: why, row: true, acts: [pull(to)] };
       }
     }
     const row = emptyStrip(r);
     const [moved, link, at] = [take(row)!, take(row)!, take(row)!];
     joints.set(key, row);
     there.set(key, t("점퍼선"));
-    return { at, full: why, acts: [pull(moved), joinUp(link, r)] };
+    return { at, full: why, row: true, acts: [pull(moved), joinUp(link, r)] };
   };
   /** One jumper more, from a row to a pin. */
   const joinUp = (hole: PinRef, r: PinRef): Act => {
@@ -340,7 +344,10 @@ function planOf(c: Circuit): Plan {
     const before = [...(x.acts ?? []), ...(y.acts ?? [])];
     return {
       key: `wire:${ends}`, kind: "wire", wire: w, color: wireColorName(w.color), from: said(x.at), to: said(y.at), at: [x.at, y.at], power: r >= 5,
-      full: [x.full, y.full].filter(Boolean).join(" ") || undefined,
+      // (One reason for both ends is given once.)
+      full: x.row && y.row
+        ? t("{a|과/와} {b}에는 이미 선이 있고, 핀 하나에는 선을 하나만 꽂을 수 있습니다. 그래서 핀마다 브레드보드의 한 줄에 모읍니다.", { a: said(a), b: said(b) })
+        : [x.full, y.full].filter(Boolean).join(" ") || undefined,
       acts: before.length ? [...before, { say: t("이 {wire|을/를} {from|과/와} {to}에 꽂기", { wire: theWire(w), from: said(x.at), to: said(y.at) }) }] : undefined,
       differs: own || !!before.length || pinKey(x.at) !== pinKey(a) || pinKey(y.at) !== pinKey(b) || undefined,
       note,

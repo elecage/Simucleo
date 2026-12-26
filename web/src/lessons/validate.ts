@@ -77,6 +77,7 @@ export function validateLesson(raw: unknown, kinds?: Set<string>): string[] {
       (Array.isArray(g.stimuli) ? g.stimuli : []).forEach((st, i) => {
         const at = t("조작 {n}", { n: i + 1 });
         const x = st as Record<string, unknown>;
+        if (x?.part !== undefined && typeof x.part !== "string") errors.push(t("{at}: 'part'는 부품 id(문자열)여야 합니다", { at }));
         if (typeof x?.at !== "number") errors.push(t("{at}: 'at'(ms, 숫자)이 없습니다", { at }));
         if (typeof x?.press === "string") {
           if (x.ms !== undefined && typeof x.ms !== "number") errors.push(t("{at}: 'ms'는 숫자여야 합니다", { at }));

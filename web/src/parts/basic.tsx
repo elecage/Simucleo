@@ -150,6 +150,28 @@ export const tactSwitch: PartDef = {
   ),
 };
 
+/**
+ * The same switch as it is on the table, for "실물 보드로 만들기" only: its legs
+ * are 4.5 mm (two holes) apart along the board, and the two that face each
+ * other across the channel are the ones joined inside. The contacts keep
+ * their numbers; what is where differs (src/phone/real/table.ts).
+ */
+export const tactSwitch6mm: PartDef = {
+  ...tactSwitch,
+  kind: "tact-switch-6mm",
+  w: 2,
+  pins: [
+    { id: "1a", x: 0, y: 0 }, { id: "1b", x: 0, y: 3 },
+    { id: "2a", x: 2, y: 0 }, { id: "2b", x: 2, y: 3 },
+  ],
+  render: () => (
+    <g>
+      <rect x={-0.2 * PITCH} y={-0.2 * PITCH} width={2.4 * PITCH} height={3.4 * PITCH} rx={2} className="btn-body" />
+      <circle cx={PITCH} cy={1.5 * PITCH} r={0.8 * PITCH} className="btn-cap" />
+    </g>
+  ),
+};
+
 export const rgbLed: PartDef = {
   kind: "rgb-led",
   name: "RGB LED",

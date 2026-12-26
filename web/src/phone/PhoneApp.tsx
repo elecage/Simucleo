@@ -3,13 +3,14 @@
 // fitted to a phone, a whole circuit's knobs and keys are too small to hit.
 // A lesson opens the same way, with its steps, its wires to choose and its
 // code. Same simulator, parts, examples and lessons as the desktop (../App).
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { workedPart } from "../lessons/stimuli";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas } from "../editor/Canvas";
 import { defaultProject, pinKey, toCircuit, type PinRef, type PlacedPart, type Project } from "../editor/model";
 import { projectNets } from "../editor/nets";
 import { fromBase64, idbDelete, idbGet, idbSet, idbUpdate, parse, toBase64, type FirmwareRef, type Loaded, serialize } from "../editor/project";
 import { useCircuitHistory } from "../editor/history";
-import { CODE_ELF, isStale, lessonStarter, type CodeProject } from "../code/project";
+import { CODE_ELF, exampleFiles, isStale, lessonStarter, type CodeProject } from "../code/project";
 import { useCodeSources } from "../code/sources";
 import { t } from "../i18n";
 import { LangSelect } from "../i18n/LangSelect";
@@ -75,6 +76,9 @@ import { draftGoals, draftKey, TaskMaker } from "./TaskMaker";
 import { canBeFelt } from "./feel";
 import { Plot, usePrinted } from "./Plot";
 import { TAGS } from "../parts/rfidTags";
+import { HoldButton } from "./HoldButton";
+import { RealBoard } from "./real/RealBoard";
+import { dropReal } from "./real/kept";
 import { PartStates } from "./PartStates";
 import { PhoneCheck } from "./PhoneCheck";
 import { behindBy } from "./speed";
@@ -784,6 +788,7 @@ export function PhoneApp() {
                   void idbDelete(circuitKey(id));
                   void dropWork(`lesson:${id}`);
                   void dropStates(`lesson:${id}`);
+                  void dropReal(`lesson:${id}`);
                   void changeMyLessons((all) => removeLesson(all, id));
                 }}
               />
@@ -886,6 +891,7 @@ export function PhoneApp() {
             const id = opened.saveAs!;
             latest.current = { ...latest.current, opened: null };
             void dropStates(id);
+            void dropReal(id);
             void idbDelete(draftKey(id));
             void dropWork(id).then(() => setListSeq((n) => n + 1));
             setOpened(null);
@@ -1155,6 +1161,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
   const [wire, setWire] = useState<string | null>(() => asks.find((a) => !picks[a.wire.id])?.wire.id ?? null);
   const [said, setSaid] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [real, setReal] = useState(false);
   const [past, setPast] = useState(false);
   /** "과제로 내기" is open. */
   const [asking, setAsking] = useState(false);
@@ -1241,7 +1248,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
   // A wire moved in the wiring tab: the code may still name the old pin.
   const mainText = tab === "edit" && project.code?.files.length === 1 ? project.code.files[0].text : "";
   const moved = /"kit\.h"/.test(mainText);
-  const wantsNets = !!lesson || schematicOn || seen.has("code") || seen.has("goals") || asking || moved;
+  const wantsNets = !!lesson || schematicOn || seen.has("code") || seen.has("goals") || asking || moved || real;
   const netlist = useMemo(
     () => ({ nets: wantsNets ? projectNets({ parts: project.parts, wires: project.wires }).map((pins) => ({ pins })) : [] }),
     [wantsNets, project.parts, project.wires],
@@ -1255,12 +1262,12 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
   }, [schematicOn, project, netlist]);
   const terminal = useCallback((r: PinRef) => schematic?.symbols.find((s) => s.part === r.part)?.pins.find((p) => p.ids.includes(r.pin))?.ids ?? [r.pin], [schematic]);
   const wiring = useWiring(project, editProject, schematicOn ? terminal : undefined);
-  const wiredPins = useMemo(() => (seen.has("code") || seen.has("goals") || asking || moved ? wiredPinsOf(project.parts, netlist.nets) : undefined), [seen, asking, moved, project.parts, netlist]);
+  const wiredPins = useMemo(() => (seen.has("code") || seen.has("goals") || asking || moved || real ? wiredPinsOf(project.parts, netlist.nets) : undefined), [seen, asking, moved, real, project.parts, netlist]);
   const devices = useDevices(wiredPins);
   const apart = useMemo(() => (mainText && devices.length ? pinCheck(mainText, devices).find((i) => i.fix) : undefined), [mainText, devices]);
-  const onSetProp = (kind: string, prop: string, value: number | string) =>
+  const onSetProp = (kind: string, prop: string, value: number | string, part?: string) =>
     setProject((p) => {
-      const id = p.parts.find((q) => q.kind === kind)?.id;
+      const id = workedPart(p.parts, kind, part)?.id;
       return id ? { ...p, parts: p.parts.map((q) => (q.id === id ? { ...q, props: { ...q.props, [prop]: value } } : q)) } : p;
     });
   const asked = asks.find((a) => a.wire.id === wire);
@@ -1331,6 +1338,17 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
   const btPart = tab.startsWith("bt:") ? tab.slice(3) : null;
   const left = asks.filter((a) => !picks[a.wire.id]).length;
   const { firmware, firmwareExample, firmwareBytes } = runner;
+  // The code is not what runs: changed since it was built, or never built and
+  // not the example's own (which the code tab opens untouched).
+  const [stale, setStale] = useState(false);
+  useEffect(() => {
+    const code = project.code;
+    if (!real || !code || code.built) return setStale(!!code && isStale(code));
+    let there = true;
+    const own = examples.find((e) => e.file === firmwareExample)?.code;
+    void (own ? exampleFiles(own) : Promise.resolve(null)).then((files) => there && setStale(isStale({ ...code, built: { key: "", files: files ?? [] } })));
+    return () => void (there = false);
+  }, [real, project.code, firmwareExample, examples]);
   const shareFirmware = useMemo(
     () => (firmware ? { name: firmware, example: firmwareExample ?? undefined, bytes: firmwareBytes ?? undefined } : undefined),
     [firmware, firmwareExample, firmwareBytes],
@@ -1718,6 +1736,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
           onTask={own && !opened.task ? () => setAsking(true) : undefined}
           onLesson={(own && !opened.task) || myLesson ? { change: !!lesson, go: onLesson } : undefined}
           onCopyLesson={onCopyLesson}
+          onReal={() => setReal(true)}
           onSave={saveFile}
           onPicture={savePicture}
           onIde={project.code ? saveIde : undefined}
@@ -1734,6 +1753,45 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
           }}
           onElf={own || opened.wantsElf ? onElf : undefined}
           onClose={() => setMenu(false)}
+        />
+      )}
+      {real && (
+        <RealBoard
+          id={opened.guest ? undefined : opened.saveAs}
+          title={opened.title}
+          project={project}
+          left={left}
+          devices={devices}
+          elf={firmwareBytes}
+          stale={stale}
+          fileName={slug(opened.title)}
+          running={running}
+          now={runner.frame?.timeMs ?? 0}
+          pins={runner.frame?.pins}
+          probes={runner.frame?.probes}
+          onProbe={runner.setProbes}
+          volts={runner.frame?.analog}
+          onVolts={runner.setAnalogProbes}
+          onFrame={runner.onFrame}
+          onPress={press}
+          controls={(id) => {
+            const p = project.parts.find((p) => p.id === id);
+            return p && (
+              <>
+                <Hints hints={touchHints(PART_BY_KIND[p.kind])} />
+                <Enlarged part={p} project={project} visuals={visuals} dark={dark} onPropChange={onPropChange} onAction={onAction} />
+              </>
+            );
+          }}
+          liveProps={(id) => project.parts.find((p) => p.id === id)?.props}
+          visuals={visuals}
+          onRun={run}
+          onPause={pause}
+          onWatch={() => {
+            setReal(false);
+            show("operate");
+          }}
+          onClose={() => setReal(false)}
         />
       )}
       {past && (
@@ -1958,77 +2016,3 @@ function Enlarged({ part, project, visuals, dark, onPropChange, onAction }: {
 const DISTURB: Record<string, string> = { "water-tank": t("🚿 물 쓰기"), "plant-pot": t("☀ 햇볕"), "heat-box": t("문 열기") };
 const keyName = (action: string) => (action.startsWith("key:") ? action.slice(4) : action === "cw" ? t("오른쪽으로 돌리기") : action === "ccw" ? t("왼쪽으로 돌리기") : t("누르기"));
 
-/** A button held for as long as the finger (or the space bar) is down. */
-/** `bare`: how long (ms) a bare "click" holds it. */
-function HoldButton({ label, kind, blue, bare = 200, onHold }: { label: ReactNode; kind: string; blue?: boolean; bare?: number; onHold: (down: boolean) => void }) {
-  const [down, setDown] = useState(false);
-  const held = useRef(false);
-  const latest = useRef(onHold);
-  latest.current = onHold;
-  const since = useRef(0);
-  const later = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const set = (v: boolean) => {
-    if (held.current === v) return void (v && clearTimeout(later.current));
-    // Down and up at once (a screen reader's double tap): held long enough for a program to see.
-    const left = v ? 0 : since.current + 120 - performance.now();
-    clearTimeout(later.current);
-    if (left > 0) return void (later.current = setTimeout(() => set(false), left));
-    held.current = v;
-    since.current = performance.now();
-    setDown(v);
-    latest.current(v);
-  };
-  // A screen reader or a switch only says "click": a short press.
-  const touched = useRef(-Infinity);
-  const tap = () => {
-    if (performance.now() - touched.current < 1000) return;
-    set(true);
-    clearTimeout(later.current);
-    later.current = setTimeout(() => set(false), bare);
-  };
-  // Gone while held (another tab): let go.
-  useEffect(() => () => {
-    clearTimeout(later.current);
-    if (held.current) latest.current(false);
-    held.current = false;
-  }, []);
-  return (
-    <button
-      className={`hold${down ? " down" : ""}${blue ? " blue" : ""}`}
-      onClick={tap}
-      onPointerDown={(e) => {
-        touched.current = Infinity;
-        try {
-          e.currentTarget.setPointerCapture(e.pointerId);
-        } catch {
-          // Not a live pointer (a synthetic event).
-        }
-        set(true);
-      }}
-      onPointerUp={() => {
-        // (No finger is so quick: a screen reader's "click", which follows, says how long.)
-        touched.current = performance.now() - since.current < 20 ? -Infinity : performance.now();
-        set(false);
-      }}
-      onPointerCancel={() => {
-        touched.current = performance.now();
-        set(false);
-      }}
-      onLostPointerCapture={() => set(false)}
-      onContextMenu={(e) => e.preventDefault()}
-      onKeyDown={(e) => {
-        if (e.key !== " " && e.key !== "Enter") return;
-        touched.current = Infinity;
-        set(true);
-      }}
-      onKeyUp={() => {
-        touched.current = performance.now();
-        set(false);
-      }}
-      onBlur={() => set(false)}
-    >
-      <b>{label}</b>
-      <span>{kind}</span>
-    </button>
-  );
-}

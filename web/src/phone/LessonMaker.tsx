@@ -15,7 +15,7 @@ import { PART_BY_KIND } from "../parts";
 import { Back } from "./back";
 import { ConfirmButton } from "./ConfirmButton";
 import { formFits, GoalForm } from "./GoalForm";
-import { context, nameOf, onBoard } from "./lessons";
+import { context, nameOf, onBoard, partName } from "./lessons";
 import { Stimuli } from "./Stimuli";
 import { partsInUse, sayGoal } from "./ownGoals";
 import { devicesOf, starterCode } from "./snippets";
@@ -139,6 +139,12 @@ export function LessonMaker({ lesson, circuit, onChange, onTry, onSend, onFile, 
     const named = l.steps.flatMap((s) => s.checks).flatMap((c) => ("kind" in c ? [c.kind] : c.type === "series" ? c.through.map((x) => x.split(":")[0]) : []));
     return [...there, ...[...new Set(named)].filter((k) => !there.some((p) => p.kind === k)).map((kind) => ({ id: kind, kind, props: {} }))];
   }, [circuit, given, l.steps]);
+  /** "스위치 2 (D3)". */
+  const partWords = (id: string) => {
+    if (!parts.some((p) => p.id === id)) return id;
+    const pins = circuit ? [...new Set(Object.values(devicesIn(circuit).find((d) => d.part === id)?.pins ?? {}))] : [];
+    return partName(id, parts) + (pins.length ? ` (${pins.join(", ")})` : "");
+  };
   const wiring = useMemo(() => (circuit ? checksFromWiring(context(circuit)) : []).filter((c) => start === "empty" || c.type !== "part"), [circuit, start]);
   const used = new Set(l.steps.flatMap((s) => s.checks.map((c) => JSON.stringify(c))));
   const unused = start === "whole" ? [] : wiring.filter((c) => !used.has(JSON.stringify(c)));
@@ -230,7 +236,7 @@ export function LessonMaker({ lesson, circuit, onChange, onTry, onSend, onFile, 
             {t("＋ 단계 더하기")}
           </button>
           <MoreFields lesson={l} onChange={set} />
-          {code !== "none" && <Stimuli lesson={l} parts={parts} onBusy={setActing} onChange={(grade) => setL(({ grade: _, ...rest }) => ({ ...rest, ...(grade ? { grade } : {}) }))} />}
+          {code !== "none" && <Stimuli lesson={l} parts={parts} names={partWords} onBusy={setActing} onChange={(grade) => setL(({ grade: _, ...rest }) => ({ ...rest, ...(grade ? { grade } : {}) }))} />}
           <button className="add-goal" onClick={go(onFile)}>{t("💾 레슨 파일로 저장 (PC의 레슨 편집기에서도 열립니다)")}</button>
         </div>
         <footer>

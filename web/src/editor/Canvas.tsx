@@ -30,6 +30,10 @@ interface Props {
   onPartAction?: (partId: string, action: string, down: boolean) => void;
   /** Changes when a different project is loaded: zoom to fit it. */
   fitKey?: number;
+  /** What to fit instead of the whole circuit (grid units). */
+  box?: { x0: number; y0: number; x1: number; y1: number };
+  /** With `operate`: what a screen reader says of the drawing. */
+  said?: string;
   /** Reports the centre of the visible area (grid units) when it moves. */
   onViewCenter?: (p: Point) => void;
   /** Bring this part into view if it is not (e.g. just added). */
@@ -248,6 +252,8 @@ export function Canvas({
   visuals,
   onPartAction,
   fitKey,
+  box,
+  said,
   onViewCenter,
   reveal,
   marks,
@@ -491,6 +497,7 @@ export function Canvas({
         y1 = Math.max(y1, q.y + 1);
       }
     }
+    if (box) ({ x0, y0, x1, y1 } = box);
     const [w, h] = [(x1 - x0) * PITCH, (y1 - y0) * PITCH];
     // Below the row of view and zoom buttons.
     const top = operate ? 0 : Math.min(44, el.clientHeight / 4);
@@ -1035,7 +1042,7 @@ export function Canvas({
       <svg
         ref={svgRef}
         className="canvas"
-        {...(operate ? { role: "img", "aria-label": t("회로 그림. 부품의 상태는 ‘조작’ 탭의 ‘부품 상태를 글로 보기’에 있습니다.") } : {})}
+        {...(operate ? { role: "img", "aria-label": said ?? t("회로 그림. 부품의 상태는 ‘조작’ 탭의 ‘부품 상태를 글로 보기’에 있습니다.") } : {})}
         viewBox={`${view.x} ${view.y} ${(svgRef.current?.clientWidth ?? 1200) / view.scale} ${(svgRef.current?.clientHeight ?? 800) / view.scale}`}
         onPointerDown={(e) => {
           if (e.target !== svgRef.current) return;

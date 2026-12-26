@@ -43,7 +43,6 @@ export const PHONECHECK: Record<string, string> = {
   "블루투스로 보내기 전에 ‘블루투스 연결하기’를 먼저 넣으세요.": "Add “Connect over Bluetooth” before anything is sent over it.",
   "채점은 {s}초 동안 합니다. 조작에 넣은 센서는 레슨의 처음 값에서 시작하고, 끝나면 학생이 둔 값으로 돌아갑니다.": "Grading takes {s} s. The sensors it sets begin with the lesson's own values, and afterwards are as the student left them.",
   "다른 ‘언제’로 하는 확인은 여기 적은 조작이 모두 끝난 뒤, 그 상태에서 이어서 합니다. 눌러서 켜고 끄는 코드라면 켜진 채로 시작할 수 있습니다.": "Checks with another “When” come after all the actions here, and begin with what those left behind: a light toggled on by a press may still be on.",
-  "같은 부품이 {n}개면 첫 번째({id})에 합니다. 다른 것도 눌러야 하면 보드의 B1을 쓰세요.": "Of {n} such parts the first ({id}) is worked. If another must be pressed too, use B1 on the board.",
   "1초마다 나오는 글을 {n}번 세려면 {s}초 넘게 잡으세요.": "To count {n} lines that come once a second, allow more than {s} s.",
   "정한 시간이 끝날 때도 나와 있어야 합니다.": "It must still be there as the set time ends.",
   "{name}에 잠깐 나왔지만 정한 시간이 끝날 때는 없었습니다.{now}": "It was on the {name} for a moment, but not as the set time ended.{now}",

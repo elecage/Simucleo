@@ -70,17 +70,19 @@ export function holeName(pin: string): string {
   return rail ? RAIL[`${rail[1]}${rail[2] === "p" ? "+" : "-"}` as keyof typeof RAIL] : `${t("브레드보드")} ${pin}`;
 }
 
+/** A part by its colour where that tells it from the others (LEDs), else numbered. */
+export function partName(id: string, parts: { id: string; kind: string; props: Record<string, string | number> }[]): string {
+  const { kind, props } = parts.find((p) => p.id === id)!;
+  const same = parts.filter((p) => p.kind === kind);
+  if (same.length < 2) return nameOf(kind);
+  const color = COLOR_NAME[String(props.color)];
+  return color && same.filter((p) => p.props.color === props.color).length === 1 ? `${nameOf(kind)} ${color}` : `${nameOf(kind)} ${same.map((p) => p.id).sort((a, b) => a.localeCompare(b, "en", { numeric: true })).indexOf(id) + 1}`;
+}
+
 /** What each wire leads to, in words. `circuit`: without the wires asked for. */
 export function askLabels(asks: Ask[], circuit: Circuit): string[] {
   const nets = projectNets(circuit);
-  /** By its colour where that tells it from the others (LEDs), else numbered. */
-  const part = (id: string) => {
-    const { kind, props } = circuit.parts.find((p) => p.id === id)!;
-    const same = circuit.parts.filter((p) => p.kind === kind);
-    if (same.length < 2) return nameOf(kind);
-    const color = COLOR_NAME[String(props.color)];
-    return color && same.filter((p) => p.props.color === props.color).length === 1 ? `${nameOf(kind)} ${color}` : `${nameOf(kind)} ${same.map((p) => p.id).sort((a, b) => a.localeCompare(b, "en", { numeric: true })).indexOf(id) + 1}`;
-  };
+  const part = (id: string) => partName(id, circuit.parts);
   return asks.map((ask) => {
     const x = target(ask, circuit, nets);
     if (x.rail) {

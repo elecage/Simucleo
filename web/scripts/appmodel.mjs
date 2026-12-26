@@ -24,6 +24,10 @@ export { handedIn, ofStudent } from "./src/phone/results.ts";
 export { pinCheck, renamePin } from "./src/phone/pinCheck.ts";
 export { wiredPinsOf } from "./src/cube/wiredPins.ts";
 export { defaultProject } from "./src/editor/model.ts";
+export { beforePower, loadOf, needsOf, stepsOf, partNames, pinWord, placeName, wireColorName } from "./src/phone/real/build.ts";
+export { onTable } from "./src/phone/real/table.ts";
+export { REAL } from "./src/phone/real/parts.ts";
+export { symptomsOf } from "./src/phone/real/trouble.ts";
 export { pinChoices, withPicks, without } from "./src/phone/wires.ts";
 `;
 

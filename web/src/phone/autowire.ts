@@ -244,13 +244,13 @@ class Wirer {
     this.project = { ...p, wires: [...p.wires, { id, a, b, color, ...(points.length ? { points } : {}) }] };
   }
 
-  /** A pin of the board with this supply: a free one, on the Arduino headers if it can be. */
+  /** A pin of the board with this supply: the one with its name, or a free one, on the Arduino headers if it can be. (AREF has 3.3 V too, and is not a supply.) */
   private board(signal: Supply): PinRef | null {
     const board = this.project.parts.find((p) => p.kind === BOARD);
     if (!board) return null;
-    const all = defOf(board).pins.map((p) => p.id).filter((id) => nucleoSignal(id) === signal);
+    const all = defOf(board).pins.map((p) => p.id).filter((id) => nucleoSignal(id) === signal && !/^(AREF|CN10_7)$/.test(id));
     const free = all.filter((id) => !this.project.wires.some((w) => [w.a, w.b].some((e) => e.part === board.id && e.pin === id)));
-    const pin = free.find((id) => !id.startsWith("CN")) ?? free[0] ?? all[0];
+    const pin = free.find((id) => id === signal) ?? free.find((id) => !id.startsWith("CN")) ?? free[0] ?? all[0];
     return pin ? { part: board.id, pin } : null;
   }
 

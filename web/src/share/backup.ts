@@ -29,6 +29,8 @@ export type Catalog = Record<string, CatalogEntry | undefined>;
 const WORK = /^phone:(my|ex|lesson):[A-Za-z0-9_-]{1,120}$/;
 const DRAFT = /^task-draft:my:[A-Za-z0-9_-]{1,120}$/;
 const CIRCUIT = /^lesson-circuit:[A-Za-z0-9_-]{1,120}$/;
+/** Steps done with the real board (phone/real/kept.ts). */
+const REAL = /^phone-real:(my|ex|lesson):[A-Za-z0-9_-]{1,120}$/;
 const LESSONS = "lessons:mine";
 const PROGRESS = "lessons:progress";
 const STUDENT = "lessons:student";
@@ -38,7 +40,7 @@ const COURSES = "courses";
 const SENT = "tasks-sent";
 const REPLIES = ["replies-sent", "replies-got"];
 /** Is it something a backup has? (Not what is made again: the last builds' states, the editor's autosave.) */
-export const belongs = (key: string) => WORK.test(key) || DRAFT.test(key) || CIRCUIT.test(key) || [LESSONS, PROGRESS, STUDENT, RESULTS, ROSTERS, COURSES, SENT, ...REPLIES].includes(key);
+export const belongs = (key: string) => WORK.test(key) || DRAFT.test(key) || CIRCUIT.test(key) || REAL.test(key) || [LESSONS, PROGRESS, STUDENT, RESULTS, ROSTERS, COURSES, SENT, ...REPLIES].includes(key);
 
 const b64 = (bytes: Uint8Array) => {
   let s = "";
@@ -183,6 +185,7 @@ export async function readBackup(text: string, catalog: Catalog): Promise<{ at: 
     let to: unknown = null;
     if (WORK.test(key)) to = workOf(v, catalog);
     else if (CIRCUIT.test(key)) to = typeof v === "string" && /^[A-Za-z0-9_-]{1,120}$/.test(v) ? v : null;
+    else if (REAL.test(key)) to = list(v).filter((x) => typeof x === "string" && x.length <= 2000).slice(0, 500);
     else if (DRAFT.test(key)) {
       // (What is in it is read again when the task is made: only its goals run.)
       const d = object(v);

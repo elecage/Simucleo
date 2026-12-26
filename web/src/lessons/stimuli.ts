@@ -4,6 +4,10 @@ import { t } from "../i18n/index.ts";
 import type { Stimulus } from "./types.ts";
 import { QUANTITIES, SWITCHES, type Quantity } from "./when.ts";
 
+/** The part of `kind` that is worked: the one asked for, else the first. */
+export const workedPart = <P extends { id: string; kind: string }>(parts: P[], kind: string, id?: string): P | undefined =>
+  (id !== undefined && parts.find((p) => p.id === id && p.kind === kind)) || parts.find((p) => p.kind === kind);
+
 /** One thing to do; `needs`: what is asked besides the time. */
 export interface Act {
   id: string;
@@ -52,7 +56,13 @@ export function actsFor(kinds: string[], nameOf: (kind: string) => string): Act[
 }
 
 /** Which of `acts` a stimulus is, and what was filled in; null: one the form cannot show. */
-export function readAct(s: Stimulus, acts: Act[]): { act: Act; n: number; text: string } | null {
+export function readAct(s: Stimulus, acts: Act[]): { act: Act; n: number; text: string; part?: string } | null {
+  const part = "part" in s ? s.part : undefined;
+  if (part !== undefined) {
+    const { part: _, ...rest } = s as Stimulus & { part?: string };
+    const read = readAct(rest as Stimulus, acts);
+    return read && { ...read, part };
+  }
   const [id, n, text] =
     "press" in s ? [`press:${s.press.split(":")[0]}`, (s.ms ?? 100) / 1000, s.press.split(":")[1] ?? ""]
     : "send" in s ? [`send:${s.to ?? "console"}`, 0, s.send]
@@ -80,7 +90,11 @@ export function actError(act: Act, at: number, v: { n: number; text: string }): 
 }
 
 /** "1초: 스위치를 0.2초 동안 누르기". */
-export function saidStimulus(s: Stimulus, nameOf: (kind: string) => string): string {
+export function saidStimulus(s: Stimulus, nameOf: (kind: string) => string, partName?: (id: string) => string): string {
+  if ("part" in s && s.part !== undefined) {
+    const { part, ...rest } = s;
+    return `${saidStimulus(rest as Stimulus, nameOf)} · ${partName?.(part) ?? part}`;
+  }
   const at = sec(s.at);
   if ("press" in s) {
     const [kind, key] = s.press.split(":");

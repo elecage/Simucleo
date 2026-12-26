@@ -27,6 +27,21 @@ const apply = (text: string, i: Insertion) => [...i.changes].reverse().reduce((s
 const lineOf = (text: string, needle: string) => text.slice(0, text.indexOf(needle)).split("\n").length;
 const KINDS = Object.keys(m.RECIPES);
 
+test("3.3 V and 5 V are taken from the pins with those names, never from AREF", () => {
+  const all = [...KINDS.map((k) => [k]), ...KINDS.flatMap((a) => KINDS.map((b) => [a, b])), ["dht", "lcd-i2c"], ["ldr", "led-5mm"], ["hc-sr04", "buzzer-passive", "led-5mm"]];
+  let supplied = 0;
+  for (const kinds of all) {
+    let p = m.defaultProject();
+    for (const k of kinds) p = m.addWired(p, k)?.project ?? p;
+    const board = p.parts.find((x: { kind: string }) => x.kind === "nucleo-f401re").id;
+    const pins = p.wires.flatMap((w: { a: { part: string; pin: string }; b: { part: string; pin: string } }) => [w.a, w.b]).filter((r: { part: string }) => r.part === board).map((r: { pin: string }) => r.pin);
+    for (const pin of pins) assert.ok(!/^(AREF|IOREF|CN10_7)$/.test(pin), `${kinds}: ${pin}`);
+    supplied += Number(pins.includes("3V3"));
+  }
+  assert.ok(supplied > 50);
+});
+
+
 /** The board's signals on the net of a part's pin. */
 const at = (p: Project, part: string, pin: string) => {
   const net: PinRef[] = m.projectNets(p).find((n: PinRef[]) => n.some((q) => q.part === part && q.pin === pin)) ?? [];

@@ -1,6 +1,7 @@
 // "실습": guided exercises with automatic grading (M16). Wiring checks
 // follow the circuit live; "채점" runs the firmware for long enough and
 // judges the behaviour checks on what the frames showed.
+import { workedPart } from "./stimuli";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Project } from "../editor/model";
 import { lang, t } from "../i18n";
@@ -55,7 +56,8 @@ interface Props {
   /** Load the lesson's starting circuit and firmware; false if the student cancelled. */
   onStart(lesson: Lesson): Promise<boolean>;
   /** Change a property of the first part of `kind` (grading stimuli). */
-  onSetProp(kind: string, prop: string, value: number | string): void;
+  /** `part`: which one of the kind (its id); without it the first. */
+  onSetProp(kind: string, prop: string, value: number | string, part?: string): void;
   /** A grading run is going on, or no more. */
   onGrading?(on: boolean): void;
   /** A project saved before the last lesson replaced it, if any. */
@@ -349,10 +351,10 @@ export function LessonPanel({
     const epoch = (Date.now() % 1_000_000_000) + 1;
     const partOf = (kind: string) => project.parts.find((p) => p.kind === kind)?.id;
     // `B1`, a kind (its first part), or a kind and a key (`keypad-4x4:5`).
-    const target = (press: string) => {
+    const target = ({ press, part }: { press: string; part?: string }) => {
       if (press === "B1") return "B1";
       const [kind, key] = press.split(":");
-      const id = partOf(kind);
+      const id = workedPart(project.parts, kind, part)?.id;
       return id ? (key !== undefined ? `${id}:${key}` : id) : press;
     };
     setGrading({ elapsed: 0, total });
@@ -368,15 +370,17 @@ export function LessonPanel({
     // student has left it; afterwards it is as it was left.
     const { start } = lesson;
     const first = start === "empty" ? [] : "project" in start ? start.project.parts : null;
-    const before = new Map<string, { kind: string; prop: string; value: number | string }>();
+    const before = new Map<string, { kind: string; prop: string; value: number | string; part: string }>();
     for (const { s } of stimuli) {
-      if (!("set" in s) || before.has(`${s.set.kind}.${s.set.prop}`)) continue;
+      if (!("set" in s)) continue;
       const { kind, prop } = s.set;
-      const now = project.parts.find((p) => p.kind === kind)?.props[prop];
-      if (now === undefined) continue;
-      before.set(`${kind}.${prop}`, { kind, prop, value: now });
-      const given = first && lesson.grade?.stimuli?.includes(s) ? (first.find((p) => p.kind === kind)?.props?.[prop] ?? PART_BY_KIND[kind]?.props?.[prop]) : undefined;
-      if (given !== undefined && given !== now) onSetProp(kind, prop, given);
+      const worked = workedPart(project.parts, kind, s.part);
+      const now = worked?.props[prop];
+      if (!worked || now === undefined || before.has(`${worked.id}.${prop}`)) continue;
+      const part = worked.id;
+      before.set(`${part}.${prop}`, { kind, prop, value: now, part });
+      const given = first && lesson.grade?.stimuli?.includes(s) ? (workedPart(first, kind, s.part)?.props?.[prop] ?? PART_BY_KIND[kind]?.props?.[prop]) : undefined;
+      if (given !== undefined && given !== now) onSetProp(kind, prop, given, part);
     }
     /** Let go of whatever grading still holds and stop the run. */
     const stop = () => {
@@ -388,11 +392,11 @@ export function LessonPanel({
       runner.holdBreaks(false);
       runner.setProbes([], "lesson");
       // What the run set goes back to where it was.
-      for (const { kind, prop, value } of before.values()) onSetProp(kind, prop, value);
+      for (const { kind, prop, value, part } of before.values()) onSetProp(kind, prop, value, part);
       for (const st of stimuli) {
         if ("press" in st.s && st.done && !st.released) {
           st.released = true;
-          runner.press(target(st.s.press), false);
+          runner.press(target(st.s), false);
         }
       }
     };
@@ -429,8 +433,8 @@ export function LessonPanel({
         const s = st.s;
         if (!st.done && ms >= s.at) {
           st.done = true;
-          if ("press" in s) runner.press(target(s.press), true);
-          else if ("set" in s) onSetProp(s.set.kind, s.set.prop, s.set.value);
+          if ("press" in s) runner.press(target(s), true);
+          else if ("set" in s) onSetProp(s.set.kind, s.set.prop, s.set.value, s.part);
           else if ("connect" in s) {
             const id = partOf(s.connect);
             if (id) runner.bluetoothConnect(id, true);
@@ -442,7 +446,7 @@ export function LessonPanel({
         }
         if ("press" in s && st.done && !st.released && ms >= s.at + (s.ms ?? 100)) {
           st.released = true;
-          runner.press(target(s.press), false);
+          runner.press(target(s), false);
         }
       }
       setGrading({ elapsed: ms, total });

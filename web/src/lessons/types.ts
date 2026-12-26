@@ -227,10 +227,13 @@ export const isWiring = (c: Check): c is WiringCheck => (WIRING_TYPES as readonl
 
 /** Something the grader does to the circuit during a run. */
 export type Stimulus =
-  /** Press a switch (`B1`, or the first part of a kind such as `tact-switch`) for `ms` (default 100). */
-  | { at: number; press: string; ms?: number }
-  /** Set a property of the first part of `kind` (a knob's `position`, …). */
-  | { at: number; set: { kind: string; prop: string; value: number | string } }
+  /**
+   * Press a switch (`B1`, or a part of a kind such as `tact-switch`) for `ms` (default 100).
+   * `part`: the id of which one; without it, or where the circuit has none of that id, the first.
+   */
+  | { at: number; press: string; ms?: number; part?: string }
+  /** Set a property of the part (as above) of `kind` (a knob's `position`, …). */
+  | { at: number; set: { kind: string; prop: string; value: number | string }; part?: string }
   /**
    * Type a line (M32): into the virtual COM port (`to` left out or
    * `"console"`), or from the phone of the first part of kind `to` (`hc05`).

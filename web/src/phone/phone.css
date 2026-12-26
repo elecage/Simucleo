@@ -708,14 +708,17 @@ li[data-pass=true] { color: #15803d; }
   /* The list: its head and its foot scroll with it. */
   .mobile.large .mobile-list { overflow-y: auto; }
   .mobile.large :is(.gallery-page, .mobile-foot) { flex: none; }
+  /* (Its foot, with the size of the words, above the long list.) */
+  .mobile.large .mobile-foot { order: -1; flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; padding: 4px 12px; border-top: none; border-bottom: 1px solid var(--border); }
+  .mobile.large .mobile-foot > * { flex: none; }
   .mobile.large .gallery { height: auto; }
   .mobile.large .gallery > header, .mobile.large .mobile-top { flex-wrap: wrap; }
   .mobile.large .gallery header input { flex: 1 0 200px; max-height: 44px; align-self: center; }
   .mobile.large :is(.gallery-body, .gallery-list) { flex: none; overflow: visible; }
   .mobile.large .tip span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
 }
-/* The narrowest phones: the title in a row of its own. */
-@media (max-width: 340px) {
+/* The narrow phones: the title in a row of its own. */
+@media (max-width: 400px) {
   .mobile.large .bench > header .bench-title { order: -1; flex: 1 0 100%; }
 }
 .mobile .console input, .mobile .phone input { min-width: 0; }
@@ -731,3 +734,52 @@ li[data-pass=true] { color: #15803d; }
 /* (A trace is so high and no higher.) */
 .mobile .brief .wave-label { --text-size: 1; }
 .mobile .brief [data-testid=debug-status] { width: auto; white-space: nowrap; }
+
+/* ---- "실물 보드로 만들기" */
+.real-tabs { flex: none; margin: 8px 14px 0; }
+.mobile .real-tabs button { min-height: 44px; padding: 0 4px; font-size: calc(14px * var(--text-size, 1)); }
+.real-board h3 { text-transform: none; color: var(--text); margin: 4px 0; font-size: calc(18px * var(--text-size, 1)); line-height: 1.35; }
+.real-board .wrong { color: #b91c1c; }
+.real-board small { display: block; color: var(--muted); font-size: calc(13px * var(--text-size, 1)); }
+.real-needs, .real-legs, .real-symptoms { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.real-needs .task-choice { align-items: center; }
+.real-needs li { border-bottom: 1px solid var(--border); }
+.real-progress { display: flex; align-items: center; gap: 10px; font-size: calc(13px * var(--text-size, 1)); }
+.real-progress progress { flex: 1; min-width: 0; height: 10px; accent-color: var(--accent); }
+.real-ends { margin: 4px 0; font-size: calc(18px * var(--text-size, 1)); line-height: 1.5; }
+.real-legs { font-size: calc(16px * var(--text-size, 1)); }
+.real-act { margin: 6px 0; font-size: calc(16px * var(--text-size, 1)); line-height: 1.45; }
+.real-acts { margin: 6px 0; padding-left: 1.5em; display: flex; flex-direction: column; gap: 6px; font-size: calc(16px * var(--text-size, 1)); line-height: 1.45; }
+.real-wire { display: inline-block; vertical-align: middle; width: 44px; height: 10px; border-radius: 5px; border: 1px solid var(--muted); }
+.real-drawing { height: max(200px, 34dvh); margin: 6px 0; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; position: relative; }
+/* (Above the pin values that stay in sight: on a short screen they reach the buttons.) */
+.real-do { position: sticky; bottom: -10px; z-index: 2; margin: 0 -14px; padding: 8px 14px; background: var(--panel); border-top: 1px solid var(--border); }
+.mobile .real-do button { flex: 1 1 auto; min-height: 48px; }
+.mobile .real-do button.primary { flex: 2 1 auto; }
+.mobile .real-board button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.mobile :is(.real-symptoms, .real-all) button { width: 100%; min-height: 48px; text-align: left; white-space: normal; line-height: 1.4; }
+.real-all { margin: 0 0 8px; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.real-all button[aria-current] { border-color: var(--accent); font-weight: 600; }
+.real-how { margin: 0; padding-left: 1.4em; display: flex; flex-direction: column; gap: 8px; font-size: calc(15px * var(--text-size, 1)); line-height: 1.5; }
+.real-try { font-size: calc(17px * var(--text-size, 1)); line-height: 1.55; margin: 4px 0; }
+.real-compare { border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
+.real-compare dl { margin: 0; display: flex; flex-direction: column; gap: 4px; font-size: calc(15px * var(--text-size, 1)); }
+.real-compare dl > div { display: flex; gap: 10px; }
+.real-compare dt { font-weight: 600; min-width: 3em; }
+.real-compare dd { margin: 0; }
+/* A part worked here: its pins stay in sight above it. */
+.real-compare.worked dl { position: sticky; top: 0; z-index: 1; background: var(--panel, var(--bg)); padding: 4px 0; }
+.real-compare.worked dl.many { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; }
+.real-compare.worked dl.many > div { gap: 6px; font-size: calc(13px * var(--text-size, 1)); }
+.real-compare .enlarged { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+@media (prefers-color-scheme: dark) { .real-board .wrong { color: #f87171; } }
+/* Held sideways: the words beside the drawing. */
+@media (orientation: landscape) and (max-height: 480px) {
+  .mobile .real-step { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  .mobile .real-step > :first-child { grid-row: span 2; }
+  .real-drawing { height: 38dvh; min-height: 120px; margin: 0 0 4px; }
+  .mobile .real-do { padding: 4px 14px; }
+  .mobile .real-do button { min-height: 44px; }
+}
+/* (The wire is looked at here, not moved.) */
+.real-drawing :is(.wire-handle, .wire-end) { display: none; }

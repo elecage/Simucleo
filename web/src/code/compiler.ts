@@ -60,7 +60,7 @@ function ensureWorker(): Worker {
   // It never started (no connection) or died: it will answer nothing more. The next build begins with a new one.
   w.onerror = (e) => {
     if (worker !== w) return;
-    const error = e.message || t("컴파일러 워커를 시작하지 못했습니다");
+    const error = e.message || t("컴파일러를 내려받지 못했습니다. 인터넷 연결을 확인한 뒤 다시 빌드하세요.");
     w.terminate();
     worker = null;
     const waiting = [...pending.values()];

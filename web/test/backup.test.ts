@@ -18,6 +18,7 @@ const all = async (): Promise<Entries> =>
   new Map<string, unknown>([
     ["phone:my:a1", work(1)],
     ["phone:lesson:led-on", { project: project(3), picks: { w1: "PA5" }, def: "abc" }],
+    ["phone-real:my:a1", ["have:usb", "wire:bb:a1~mcu:D7"]],
     ["lessons:mine", [lesson("하나")]],
     ["lessons:progress", progress("2026-01-02T00:00:00.000Z")],
     ["lessons:student", "가"],

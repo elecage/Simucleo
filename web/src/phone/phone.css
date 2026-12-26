@@ -752,7 +752,8 @@ li[data-pass=true] { color: #15803d; }
 .real-acts { margin: 6px 0; padding-left: 1.5em; display: flex; flex-direction: column; gap: 6px; font-size: calc(16px * var(--text-size, 1)); line-height: 1.45; }
 .real-wire { display: inline-block; vertical-align: middle; width: 44px; height: 10px; border-radius: 5px; border: 1px solid var(--muted); }
 .real-drawing { height: max(200px, 34dvh); margin: 6px 0; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; position: relative; }
-.real-do { position: sticky; bottom: -10px; margin: 0 -14px; padding: 8px 14px; background: var(--panel); border-top: 1px solid var(--border); }
+/* (Above the pin values that stay in sight: on a short screen they reach the buttons.) */
+.real-do { position: sticky; bottom: -10px; z-index: 2; margin: 0 -14px; padding: 8px 14px; background: var(--panel); border-top: 1px solid var(--border); }
 .mobile .real-do button { flex: 1 1 auto; min-height: 48px; }
 .mobile .real-do button.primary { flex: 2 1 auto; }
 .mobile .real-board button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }

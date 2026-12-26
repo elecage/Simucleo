@@ -235,6 +235,25 @@ test("the battery's + comes after a look at it all, and a servo's pulses are no 
   await expect(page.getByTestId("real-compare").locator("dd").first()).toHaveText("빠르게 바뀌는 중", { timeout: 10_000 });
 });
 
+test("on short screens and with big letters the pin values never cover the buttons", async ({ page }) => {
+  for (const [width, height, size] of [[740, 360, "1"], [390, 664, "1.4"]] as const) {
+    await page.setViewportSize({ width, height });
+    await open(page, "app-keypad-lock");
+    await real(page);
+    await button(page, "안 될 때").tap();
+    await button(page, "버튼을 눌러도 반응이 없어요").tap();
+    while (!(await page.getByTestId("real-compare").isVisible())) await button(page, "괜찮아요, 다음").tap();
+    await page.evaluate((v) => document.documentElement.style.setProperty("--text-size", v), size);
+    const covered = await page.locator(".real-do button").evaluateAll((all) =>
+      all.filter((b) => {
+        const r = b.getBoundingClientRect();
+        return [0.1, 0.5, 0.9].some((x) => [0.2, 0.5, 0.8].some((y) => !b.contains(document.elementFromPoint(r.left + x * r.width, r.top + y * r.height))));
+      }).map((b) => b.textContent),
+    );
+    expect(covered, `${width}×${height}, ${size}`).toEqual([]);
+  }
+});
+
 test("an example's code that was changed and not built is told of", async ({ page }) => {
   await open(page, "hal-blinky");
   const old = box(page).getByText("이 파일에는 고치기 전의 프로그램이 들어갑니다");

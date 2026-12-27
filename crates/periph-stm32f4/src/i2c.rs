@@ -1,4 +1,4 @@
-//! I2C1–3 in master mode (RM0368 §18), connected to devices on the bus at
+//! I2C1–3 (RM0368 §18), connected to devices on the bus at
 //! transaction level (start/address, byte, stop) rather than bit level.
 //!
 //! The flag sequence follows the hardware closely enough for the HAL's
@@ -8,7 +8,13 @@
 //! received byte is NACKed, STOP after the current byte. Each byte takes
 //! nine SCL periods derived from CCR and PCLK1. DMA requests follow TXE and
 //! RXNE (DMAEN), and LAST NACKs the byte after the last but one transfer.
-//! Not modelled: slave mode, 10-bit addressing, SMBus/PEC, arbitration loss.
+//!
+//! A controller that is not the master answers its own addresses (OAR1,
+//! OAR2, the general call) when another I2C of the chip is wired to it:
+//! ADDR, RXNE/BTF or TXE/BTF, AF after the master's last byte, STOPF. It
+//! stretches the clock while ADDR is set, both receive buffers are full or
+//! it has nothing to send: the master asks again ([`I2cReply::Stretch`]).
+//! Not modelled: 10-bit addressing, SMBus/PEC, arbitration loss.
 
 use simucleo_core::sched::Scheduler;
 use simucleo_core::Cycles;
@@ -17,6 +23,7 @@ use crate::rcc::Clocks;
 
 // CR1
 const PE: u32 = 1 << 0;
+const ENGC: u32 = 1 << 6;
 const START: u32 = 1 << 8;
 const STOP: u32 = 1 << 9;
 const ACK: u32 = 1 << 10;
@@ -32,6 +39,7 @@ const LAST: u32 = 1 << 12;
 pub const SB: u32 = 1 << 0;
 pub const ADDR: u32 = 1 << 1;
 pub const BTF: u32 = 1 << 2;
+pub const STOPF: u32 = 1 << 4;
 pub const RXNE: u32 = 1 << 6;
 pub const TXE: u32 = 1 << 7;
 pub const BERR: u32 = 1 << 8;
@@ -42,6 +50,8 @@ const ERRORS: u32 = 0xDF00;
 const MSL: u32 = 1 << 0;
 const BUSY: u32 = 1 << 1;
 const TRA: u32 = 1 << 2;
+const GENCALL: u32 = 1 << 4;
+const DUALF: u32 = 1 << 7;
 
 /// What the controller asks of the bus.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,6 +76,8 @@ pub enum I2cOp {
 pub enum I2cReply {
     Ack(bool),
     Byte(u8),
+    /// The device holds SCL low: nothing happened yet, ask again.
+    Stretch,
 }
 
 /// Devices on an I2C bus (the external circuit).
@@ -108,6 +120,10 @@ enum Phase {
     RxDone,
     /// NACK received while transmitting.
     Nacked,
+    /// Addressed by another master, which reads from this controller.
+    SlaveTx,
+    /// Addressed by another master, which writes to it.
+    SlaveRx,
 }
 
 #[derive(Debug, Clone)]
@@ -139,6 +155,9 @@ pub struct I2c {
     restart: bool,
     /// The DMA has one more byte to fetch and LAST is set: NACK it.
     dma_last: bool,
+    /// ADDR and STOPF as the last read of SR1 showed them: SR2 and CR1
+    /// clear only what software has seen.
+    seen: u32,
     pub gen: u32,
 }
 
@@ -165,6 +184,7 @@ impl I2c {
             pos_ack: true,
             restart: false,
             dma_last: false,
+            seen: 0,
             gen: 0,
         }
     }
@@ -196,7 +216,7 @@ impl I2c {
     pub fn dma_tx(&self) -> bool {
         self.cr2 & DMAEN != 0
             && self.sr1 & TXE != 0
-            && matches!(self.phase, Phase::Tx | Phase::TxIdle)
+            && matches!(self.phase, Phase::Tx | Phase::TxIdle | Phase::SlaveTx)
     }
 
     pub fn dma_rx(&self) -> bool {
@@ -211,7 +231,7 @@ impl I2c {
     /// Event and error interrupt request lines.
     pub fn irq_lines(&self) -> (bool, bool) {
         let ev = self.cr2 & ITEVTEN != 0
-            && (self.sr1 & (SB | ADDR | BTF) != 0
+            && (self.sr1 & (SB | ADDR | BTF | STOPF) != 0
                 || (self.cr2 & ITBUFEN != 0
                     && self.cr2 & DMAEN == 0
                     && self.sr1 & (TXE | RXNE) != 0));
@@ -229,6 +249,110 @@ impl I2c {
         self.gen = self.gen.wrapping_add(1);
         let at = now + self.byte_cycles(clocks);
         sched.schedule_at(at, crate::Event::I2c { idx, gen: self.gen });
+    }
+
+    /// Ask the bus again after one more SCL period: a slave stretches it.
+    fn retry(
+        &mut self,
+        now: Cycles,
+        clocks: &Clocks,
+        sched: &mut Scheduler<crate::Event>,
+        idx: u8,
+    ) {
+        self.gen = self.gen.wrapping_add(1);
+        let at = now + (self.byte_cycles(clocks) / 9).max(1);
+        sched.schedule_at(at, crate::Event::I2c { idx, gen: self.gen });
+    }
+
+    /// Whether another master has this controller addressed.
+    pub fn addressed(&self) -> bool {
+        matches!(self.phase, Phase::SlaveTx | Phase::SlaveRx)
+    }
+
+    /// Another master's operation on the bus this controller hangs on.
+    /// `None`: not for it.
+    pub fn as_slave(&mut self, op: I2cOp) -> Option<I2cReply> {
+        if let I2cOp::Start { addr, read } = op {
+            if self.addressed() {
+                if self.sr1 & ADDR != 0 {
+                    return Some(I2cReply::Stretch);
+                }
+                self.phase = Phase::Idle;
+            }
+            let own = (self.oar1 >> 1) & 0x7F == addr as u32 && self.oar1 & (1 << 15) == 0;
+            let second = self.oar2 & 1 != 0 && (self.oar2 >> 1) & 0x7F == addr as u32;
+            let general = addr == 0 && !read && self.cr1 & ENGC != 0;
+            if self.cr1 & (PE | ACK) != PE | ACK
+                || self.phase != Phase::Idle
+                || self.sr2 & MSL != 0
+                || !(own || second || general)
+            {
+                return None;
+            }
+            self.sr1 = self.sr1 & !(TXE | BTF) | ADDR;
+            self.sr2 = BUSY
+                | if read { TRA } else { 0 }
+                | if general { GENCALL } else { 0 }
+                | if second && !own { DUALF } else { 0 };
+            self.shift = None;
+            self.tx_pending = false;
+            self.phase = if read { Phase::SlaveTx } else { Phase::SlaveRx };
+            return Some(I2cReply::Ack(true));
+        }
+        if !self.addressed() {
+            return None;
+        }
+        if op != I2cOp::Stop && self.sr1 & ADDR != 0 {
+            return Some(I2cReply::Stretch);
+        }
+        Some(match op {
+            I2cOp::Write(_) if self.phase != Phase::SlaveRx => I2cReply::Ack(false),
+            I2cOp::Write(b) => {
+                if self.sr1 & RXNE == 0 {
+                    self.dr = b;
+                    self.sr1 |= RXNE;
+                } else if self.shift.is_none() {
+                    self.shift = Some(b);
+                    self.sr1 |= BTF;
+                } else {
+                    return Some(I2cReply::Stretch);
+                }
+                I2cReply::Ack(self.cr1 & ACK != 0)
+            }
+            I2cOp::Read { .. } if self.phase != Phase::SlaveTx => I2cReply::Byte(0xFF),
+            I2cOp::Read { ack } => {
+                let Some(b) = self.shift.take() else {
+                    self.sr1 |= BTF;
+                    return Some(I2cReply::Stretch);
+                };
+                if !ack {
+                    // The master has enough: the slave lets go of the lines.
+                    self.sr1 = self.sr1 & !(TXE | BTF) | AF;
+                    self.sr2 &= !TRA;
+                    self.tx_pending = false;
+                    self.phase = Phase::Idle;
+                } else if std::mem::take(&mut self.tx_pending) {
+                    self.shift = Some(self.dr);
+                    self.sr1 |= TXE;
+                } else {
+                    self.sr1 |= BTF | TXE;
+                }
+                I2cReply::Byte(b)
+            }
+            _ => {
+                self.phase = Phase::Idle;
+                self.sr1 = self.sr1 & !TXE | STOPF;
+                self.sr2 &= !(BUSY | TRA);
+                I2cReply::Ack(true)
+            }
+        })
+    }
+
+    /// The bus went idle (a STOP): BUSY clears on every controller on it.
+    pub fn bus_idle(&mut self) {
+        if self.sr2 & MSL == 0 {
+            self.sr2 &= !BUSY;
+        }
     }
 
     fn stop(&mut self, bus: &mut dyn I2cBus) {
@@ -262,11 +386,16 @@ impl I2c {
             0x08 => self.oar1,
             0x0C => self.oar2,
             0x10 => self.dr as u32,
-            0x14 => self.sr1,
+            0x14 => {
+                self.seen = self.sr1 & (ADDR | STOPF);
+                self.sr1
+            }
             0x18 => {
-                // Reading SR2 after SR1 clears ADDR.
+                // Reading SR2 after SR1 clears ADDR. (The HAL's slave
+                // interrupt reads SR2 first, and must not lose it.)
                 let v = self.sr2;
-                self.sr1 &= !ADDR;
+                self.sr1 &= !(self.seen & ADDR);
+                self.seen &= !ADDR;
                 v
             }
             0x1C => self.ccr,
@@ -296,7 +425,10 @@ impl I2c {
         bus: &mut dyn I2cBus,
     ) {
         match offset {
-            0x18 => {
+            0x18 if self.sr1 & ADDR == 0 => {
+                if self.phase == Phase::SlaveTx && self.shift.is_none() {
+                    self.sr1 |= TXE;
+                }
                 if let Phase::AddrWait { read } = self.phase {
                     if read {
                         self.rx_count = 0;
@@ -353,6 +485,9 @@ impl I2c {
                     return;
                 }
                 self.cr1 = v;
+                // Writing CR1 (after the SR1 read the HAL does) clears STOPF.
+                self.sr1 &= !(self.seen & STOPF);
+                self.seen &= !STOPF;
                 if self.cr1 & PE == 0 {
                     self.phase = Phase::Idle;
                     self.sr1 = 0;
@@ -360,7 +495,7 @@ impl I2c {
                     self.gen = self.gen.wrapping_add(1);
                     return;
                 }
-                if self.cr1 & START != 0 {
+                if self.cr1 & START != 0 && !self.addressed() {
                     // A repeated START waits for the byte in progress.
                     if !matches!(self.phase, Phase::Tx | Phase::Rx | Phase::Address { .. }) {
                         self.do_start();
@@ -413,7 +548,10 @@ impl I2c {
                     self.phase = Phase::Tx;
                     self.sr1 |= TXE;
                     self.schedule(now, clocks, sched, idx);
-                } else if self.phase == Phase::Tx {
+                } else if self.phase == Phase::SlaveTx && self.shift.is_none() {
+                    self.sr1 = self.sr1 & !BTF | TXE;
+                    self.shift = Some(b);
+                } else if matches!(self.phase, Phase::Tx | Phase::SlaveTx) {
                     self.tx_pending = true;
                     self.sr1 &= !TXE;
                 }
@@ -441,10 +579,12 @@ impl I2c {
         match self.phase {
             Phase::Address { read } => {
                 let b = self.shift.take().unwrap_or(0);
-                let acked = matches!(
-                    bus.transfer(I2cOp::Start { addr: b >> 1, read }),
-                    I2cReply::Ack(true)
-                );
+                let reply = bus.transfer(I2cOp::Start { addr: b >> 1, read });
+                if reply == I2cReply::Stretch {
+                    self.shift = Some(b);
+                    return self.retry(now, clocks, sched, idx);
+                }
+                let acked = reply == I2cReply::Ack(true);
                 self.restart = false;
                 if acked {
                     self.sr1 |= ADDR;
@@ -461,7 +601,12 @@ impl I2c {
             }
             Phase::Tx => {
                 let b = self.shift.take().unwrap_or(0);
-                let acked = matches!(bus.transfer(I2cOp::Write(b)), I2cReply::Ack(true));
+                let reply = bus.transfer(I2cOp::Write(b));
+                if reply == I2cReply::Stretch {
+                    self.shift = Some(b);
+                    return self.retry(now, clocks, sched, idx);
+                }
+                let acked = reply == I2cReply::Ack(true);
                 if !acked {
                     self.sr1 |= AF;
                     self.phase = Phase::Nacked;
@@ -483,6 +628,7 @@ impl I2c {
             Phase::Rx => {
                 // The (N)ACK for this byte: with POS it was decided one byte
                 // ahead, otherwise ACK is sampled now.
+                let before = (self.pos_ack, self.dma_last);
                 let ack = if self.cr1 & POS != 0 {
                     let a = self.pos_ack;
                     self.pos_ack = self.cr1 & ACK != 0;
@@ -493,6 +639,10 @@ impl I2c {
                 let b = match bus.transfer(I2cOp::Read { ack }) {
                     I2cReply::Byte(b) => b,
                     I2cReply::Ack(_) => 0xFF,
+                    I2cReply::Stretch => {
+                        (self.pos_ack, self.dma_last) = before;
+                        return self.retry(now, clocks, sched, idx);
+                    }
                 };
                 self.rx_count += 1;
                 if self.sr1 & RXNE == 0 {
@@ -783,5 +933,74 @@ mod tests {
                 "Stop"
             ]
         );
+    }
+
+    /// A controller listening at 0x42, as `HAL_I2C_EnableListen_IT` sets it.
+    fn listener() -> I2c {
+        let mut s = I2c::new("I2C3", 72, 73);
+        s.cr1 = PE | ACK;
+        s.oar1 = 0x42 << 1 | 1 << 14;
+        s
+    }
+
+    fn clear_addr(s: &mut I2c, t: &mut Rig) {
+        s.read(0x14);
+        s.read(0x18);
+        s.after_read(0x18, 0, &t.clocks, &mut t.sched, 2, &mut t.dev);
+    }
+
+    #[test]
+    fn a_slave_receives_and_stretches_until_it_is_read() {
+        let (mut s, mut t) = (listener(), Rig::new());
+        let start = |addr| I2cOp::Start { addr, read: false };
+        assert_eq!(s.as_slave(start(0x41)), None, "not its address");
+        assert_eq!(s.as_slave(start(0x42)), Some(I2cReply::Ack(true)));
+        assert_ne!(s.sr1 & ADDR, 0);
+        assert_eq!(s.as_slave(I2cOp::Write(1)), Some(I2cReply::Stretch));
+        // SR2 alone does not clear ADDR: SR1 has to be read first.
+        s.read(0x18);
+        assert_ne!(s.sr1 & ADDR, 0);
+        clear_addr(&mut s, &mut t);
+        assert_eq!(s.sr1 & ADDR, 0);
+        assert_eq!(s.as_slave(I2cOp::Write(1)), Some(I2cReply::Ack(true)));
+        assert_eq!(s.as_slave(I2cOp::Write(2)), Some(I2cReply::Ack(true)));
+        assert_eq!(s.sr1 & (RXNE | BTF), RXNE | BTF);
+        assert_eq!(s.as_slave(I2cOp::Write(3)), Some(I2cReply::Stretch));
+        for want in [1, 2] {
+            assert_eq!(s.read(0x10), want);
+            s.after_read(0x10, 0, &t.clocks, &mut t.sched, 2, &mut t.dev);
+        }
+        assert_eq!(s.as_slave(I2cOp::Write(3)), Some(I2cReply::Ack(true)));
+        s.as_slave(I2cOp::Stop);
+        assert_ne!(s.sr1 & STOPF, 0);
+        assert_eq!(s.sr2 & BUSY, 0);
+        s.read(0x14);
+        s.write(0x00, s.cr1, !0, 0, &t.clocks, &mut t.sched, 2, &mut t.dev);
+        assert_eq!(s.sr1 & STOPF, 0);
+    }
+
+    #[test]
+    fn a_slave_transmits_until_the_nack() {
+        let (mut s, mut t) = (listener(), Rig::new());
+        let read = |ack| I2cOp::Read { ack };
+        let start = I2cOp::Start {
+            addr: 0x42,
+            read: true,
+        };
+        assert_eq!(s.as_slave(start), Some(I2cReply::Ack(true)));
+        assert_ne!(s.sr2 & TRA, 0);
+        clear_addr(&mut s, &mut t);
+        assert_ne!(s.sr1 & TXE, 0);
+        assert_eq!(s.as_slave(read(true)), Some(I2cReply::Stretch));
+        for b in [0xA5, 0x5A] {
+            s.write(0x10, b, 0xFF, 0, &t.clocks, &mut t.sched, 2, &mut t.dev);
+        }
+        assert_eq!(s.as_slave(read(true)), Some(I2cReply::Byte(0xA5)));
+        assert_eq!(s.as_slave(read(false)), Some(I2cReply::Byte(0x5A)));
+        assert_eq!(s.sr1 & (AF | TXE), AF);
+        assert_eq!(s.as_slave(read(false)), None, "it let go of the bus");
+        // Without ACK (before the HAL listens) it does not answer.
+        s.cr1 = PE;
+        assert_eq!(s.as_slave(start), None);
     }
 }

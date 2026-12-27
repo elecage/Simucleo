@@ -5611,6 +5611,12 @@ impl CircuitSim {
         self.mcu.iter().find(|(p, _)| *p == pin).map(|&(_, n)| n)
     }
 
+    /// Whether a wire joins two MCU pins.
+    pub fn connected(&self, a: (u8, u8), b: (u8, u8)) -> bool {
+        self.mcu_node(a)
+            .is_some_and(|n| self.mcu_node(b) == Some(n))
+    }
+
     /// I2C START (or repeated START) with `addr` on the bus whose lines are
     /// the MCU pins `scl` and `sda`. Returns whether a device acknowledged.
     pub fn i2c_start(

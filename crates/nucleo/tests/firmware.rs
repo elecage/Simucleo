@@ -4644,3 +4644,92 @@ fn the_dma_sends_display_frames_and_reads_the_clock() {
     assert!(screen.chars().any(|c| c != 'A'), "something drawn");
     assert_clean(&board);
 }
+
+/// Two resistors and jumpers between the pins of one board.
+fn bus_slave_board(name: &str, wires: &[WireEnds], pull_ups: bool) -> Nucleo {
+    let parts = if pull_ups {
+        serde_json::json!([
+            {"id": "r1", "kind": "resistor", "props": {"ohms": "4700"}},
+            {"id": "r2", "kind": "resistor", "props": {"ohms": "4700"}},
+        ])
+    } else {
+        serde_json::json!([])
+    };
+    let mut signals = m19_signals();
+    for p in ["PB12", "PB13", "PB14", "PB15", "PC9"] {
+        signals.insert(p.to_string(), p.to_string());
+    }
+    let mut board = Nucleo::new();
+    board.load_elf(&hal_firmware(name, name)).unwrap();
+    board.set_circuit(
+        &m19_circuit(parts, wires),
+        &simucleo_nucleo::BusCatalog::default(),
+        &signals,
+    );
+    board
+}
+
+#[test]
+#[ignore = "needs arm-none-eabi-gcc build of firmware/hal-spi-slave"]
+fn spi2_answers_spi1_as_a_slave_with_crc() {
+    let n = "nucleo";
+    let mut board = bus_slave_board(
+        "hal-spi-slave",
+        &[
+            ((n, "D10"), (n, "PB12")),
+            ((n, "D13"), (n, "PB13")),
+            ((n, "D12"), (n, "PB14")),
+            ((n, "D11"), (n, "PB15")),
+        ],
+        false,
+    );
+    board.run_for_ns(1.2e9);
+    let text = console_text(&mut board);
+    assert!(
+        text.contains("slave got C0 00 FF 0D CRC ok | master got 51 52 53 54 CRC ok"),
+        "{text}"
+    );
+    // The answer to the transfer before: each byte plus one.
+    assert!(
+        text.contains("slave got C0 01 FE 0D CRC ok | master got C1 01 00 0E CRC ok"),
+        "{text}"
+    );
+    // Another polynomial on one side: the data arrive, the check fails.
+    board.set_user_button(true);
+    board.run_for_ns(1e9);
+    let text = console_text(&mut board);
+    assert!(text.contains("0D CRC error | master got"), "{text}");
+    assert!(text.contains("0E CRC error"), "{text}");
+    assert!(board.bus.warnings.is_empty(), "{:?}", board.bus.warnings);
+}
+
+#[test]
+#[ignore = "needs arm-none-eabi-gcc build of firmware/hal-i2c-slave"]
+fn i2c3_is_a_register_device_for_i2c1() {
+    let n = "nucleo";
+    let wires = [
+        ((n, "D15"), (n, "D7")),
+        ((n, "D14"), (n, "PC9")),
+        ((n, "3V3"), ("r1", "1")),
+        (("r1", "2"), (n, "D15")),
+        ((n, "3V3"), ("r2", "1")),
+        (("r2", "2"), (n, "D14")),
+    ];
+    let mut board = bus_slave_board("hal-i2c-slave", &wires, true);
+    board.run_for_ns(1.7e9);
+    let text = console_text(&mut board);
+    assert!(text.contains("found the slave on I2C3: id 0xA5"), "{text}");
+    assert!(text.contains("read id 0xA5 LED=1 reads=2 "), "{text}");
+    assert!(text.contains("read id 0xA5 LED=0 reads=3 "), "{text}");
+    assert!(!text.contains("failed"), "{text}");
+    // Every byte written comes back.
+    for l in text.lines().filter(|l| l.starts_with("wrote")) {
+        let sent = l.split("0x").nth(1).unwrap()[..2].to_string();
+        assert!(l.ends_with(&sent), "{l}");
+    }
+    // Without the jumper on SDA nobody answers.
+    let mut board = bus_slave_board("hal-i2c-slave", &[&wires[..1], &wires[2..]].concat(), true);
+    board.run_for_ns(0.7e9);
+    let text = console_text(&mut board);
+    assert!(text.contains("no device at 0x42"), "{text}");
+}

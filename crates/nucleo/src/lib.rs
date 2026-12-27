@@ -113,6 +113,10 @@ impl ExternalCircuit for CircuitLink {
         self.0.borrow().mcu_voltage(port, pin)
     }
 
+    fn connected(&self, a: (u8, u8), b: (u8, u8)) -> bool {
+        self.0.borrow().connected(a, b)
+    }
+
     fn refresh(&mut self, time: Cycles) {
         self.0.borrow_mut().refresh(time);
     }

@@ -1,5 +1,5 @@
-//! SPI1–4 in master mode (RM0368 §20), exchanging whole frames with the
-//! devices on the bus.
+//! SPI1–4 (RM0368 §20), exchanging whole frames with the devices on the
+//! bus and with the chip's own SPIs in slave mode.
 //!
 //! Writing DR moves the frame into the shift register when it is free (TXE
 //! stays set, BSY rises) or holds it in the transmit buffer (TXE clear).
@@ -8,13 +8,19 @@
 //! is raised for the classic mistake of a master with software NSS
 //! management and SSI low. A receive-only master (RXONLY) clocks frames
 //! one after the other from the moment SPE is set until it is cleared,
-//! taking in what MISO brings (M35). Not modelled: slave mode,
-//! bidirectional modes, CRC, TI frame format, I2S, DMA requests.
+//! taking in what MISO brings (M35); so does a master on one data line
+//! (BIDIMODE) while BIDIOE is 0. A slave takes the bytes the master's
+//! clock brings and answers from its transmit buffer; one that has nothing
+//! new repeats what it last received. With CRCEN both ends sum their
+//! frames, and CRCNEXT (or the end of the DMA transfer) sends the sum.
+//! Not modelled: TI frame format, I2S.
 
 use simucleo_core::sched::Scheduler;
 use simucleo_core::Cycles;
 
 // CR1
+const CPHA: u32 = 1 << 0;
+const CPOL: u32 = 1 << 1;
 const MSTR: u32 = 1 << 2;
 const SPE: u32 = 1 << 6;
 const RXONLY: u32 = 1 << 10;
@@ -23,13 +29,18 @@ const LSBFIRST: u32 = 1 << 7;
 const SSI: u32 = 1 << 8;
 const SSM: u32 = 1 << 9;
 const DFF: u32 = 1 << 11;
+const CRCNEXT: u32 = 1 << 12;
+const CRCEN: u32 = 1 << 13;
+const BIDIOE: u32 = 1 << 14;
 // CR2
+const SSOE: u32 = 1 << 2;
 const ERRIE: u32 = 1 << 5;
 const RXNEIE: u32 = 1 << 6;
 const TXEIE: u32 = 1 << 7;
 // SR
 pub const RXNE: u32 = 1 << 0;
 pub const TXE: u32 = 1 << 1;
+pub const CRCERR: u32 = 1 << 4;
 pub const MODF: u32 = 1 << 5;
 pub const OVR: u32 = 1 << 6;
 pub const BSY: u32 = 1 << 7;
@@ -67,6 +78,16 @@ pub struct Spi {
     shift: Option<u16>,
     /// DR was read while OVR was set (the first half of clearing it).
     ovr_dr_read: bool,
+    /// CRC of the frames sent and received so far.
+    tx_crc: u16,
+    rx_crc: u16,
+    /// The frame in the shift register is the CRC.
+    crc_frame: bool,
+    /// Slave: bytes of the frame that went by, and what came in with them.
+    slave_pos: u8,
+    slave_in: u16,
+    /// Slave with the wrong clock edge: the last bit of each direction.
+    skew: (u8, u8),
     pub gen: u32,
 }
 
@@ -85,6 +106,12 @@ impl Spi {
             tx_buf: None,
             shift: None,
             ovr_dr_read: false,
+            tx_crc: 0,
+            rx_crc: 0,
+            crc_frame: false,
+            slave_pos: 0,
+            slave_in: 0,
+            skew: (0, 0),
             gen: 0,
         }
     }
@@ -99,9 +126,173 @@ impl Spi {
         self.cr1 & (SPE | MSTR) == SPE | MSTR
     }
 
-    /// Master in receive-only mode (2-line RXONLY, BIDIMODE off).
+    /// Master that only receives: RXONLY on two lines, or BIDIOE off on one.
     pub fn rx_only(&self) -> bool {
-        self.cr1 & (RXONLY | MSTR | BIDIMODE) == RXONLY | MSTR
+        self.cr1 & MSTR != 0 && !self.sends()
+    }
+
+    /// One data line for both directions (BIDIMODE): a master's MOSI, a
+    /// slave's MISO.
+    pub fn one_line(&self) -> bool {
+        self.cr1 & BIDIMODE != 0
+    }
+
+    /// Whether the data output is on.
+    pub fn sends(&self) -> bool {
+        if self.one_line() {
+            self.cr1 & BIDIOE != 0
+        } else {
+            self.cr1 & RXONLY == 0
+        }
+    }
+
+    /// Whether incoming frames reach DR.
+    pub fn receives(&self) -> bool {
+        !self.one_line() || self.cr1 & BIDIOE == 0
+    }
+
+    /// An enabled slave.
+    pub fn slave(&self) -> bool {
+        self.cr1 & (SPE | MSTR) == SPE
+    }
+
+    /// Software slave select: `Some(selected)`; `None`: the NSS pin decides.
+    pub fn software_select(&self) -> Option<bool> {
+        (self.cr1 & SSM != 0).then_some(self.cr1 & SSI == 0)
+    }
+
+    /// A master that holds the NSS pin low while it is enabled (SSOE).
+    pub fn drives_nss(&self) -> bool {
+        self.running() && self.cr1 & SSM == 0 && self.cr2 & SSOE != 0
+    }
+
+    /// The master samples on another clock edge than the slave `other`.
+    pub fn other_edge(&self, other: &Spi) -> bool {
+        let edge = |c: u32| (c & CPOL != 0) != (c & CPHA != 0);
+        edge(self.cr1) != edge(other.cr1)
+    }
+
+    /// The DMA wrote the last frame: with CRCEN the sum goes out next.
+    pub fn dma_tx_end(&mut self) {
+        if self.cr1 & CRCEN != 0 {
+            self.cr1 |= CRCNEXT;
+        }
+    }
+
+    /// Add a frame to a CRC (polynomial CRCPR, as wide as the frame).
+    fn crc(&self, crc: u16, frame: u16) -> u16 {
+        let (width, mask) = if self.cr1 & DFF != 0 {
+            (16, 0xFFFF)
+        } else {
+            (8, 0xFF)
+        };
+        let mut c = (crc ^ frame) & mask;
+        for _ in 0..width {
+            let top = c & (1 << (width - 1)) != 0;
+            c = (c << 1) & mask;
+            if top {
+                c ^= self.crcpr as u16 & mask;
+            }
+        }
+        c
+    }
+
+    /// The next frame to send: the transmit buffer's, or the CRC once
+    /// CRCNEXT is set and the buffer is empty.
+    fn take_tx(&mut self) -> Option<u16> {
+        self.crc_frame = false;
+        if let Some(f) = self.tx_buf.take() {
+            if self.cr1 & CRCEN != 0 {
+                self.tx_crc = self.crc(self.tx_crc, f);
+            }
+            return Some(f);
+        }
+        if self.cr1 & (CRCEN | CRCNEXT) == CRCEN | CRCNEXT {
+            self.cr1 &= !CRCNEXT;
+            self.crc_frame = true;
+            return Some(self.tx_crc);
+        }
+        None
+    }
+
+    /// A frame came in: into DR, or an overrun.
+    fn received(&mut self, rx: u16) {
+        if !self.receives() {
+            return;
+        }
+        if self.cr1 & CRCEN != 0 {
+            if self.crc_frame {
+                if rx != self.rx_crc {
+                    self.sr |= CRCERR;
+                }
+            } else {
+                self.rx_crc = self.crc(self.rx_crc, rx);
+            }
+        }
+        if self.sr & RXNE != 0 {
+            self.sr |= OVR;
+        } else {
+            self.rx = rx;
+            self.sr |= RXNE;
+        }
+    }
+
+    /// The bytes of a frame in wire order, first bit in bit 7.
+    fn wire_byte(&self, frame: u16, pos: u8) -> u8 {
+        let wide = self.cr1 & DFF != 0;
+        if self.cr1 & LSBFIRST != 0 {
+            ((frame >> (8 * pos)) as u8).reverse_bits()
+        } else if wide {
+            (frame >> (8 * (1 - pos))) as u8
+        } else {
+            frame as u8
+        }
+    }
+
+    /// Put a wire byte in its place in a frame.
+    fn frame_part(&self, byte: u8, pos: u8) -> u16 {
+        if self.cr1 & LSBFIRST != 0 {
+            (byte.reverse_bits() as u16) << (8 * pos)
+        } else if self.cr1 & DFF != 0 {
+            (byte as u16) << (8 * (1 - pos))
+        } else {
+            byte as u16
+        }
+    }
+
+    /// The master clocked a byte past this slave (first bit in bit 7).
+    /// Returns what the slave puts on its output. With `skewed` the two
+    /// sample on different edges, and every bit is taken one place late.
+    pub fn slave_byte(&mut self, inp: u8, skewed: bool) -> u8 {
+        if self.slave_pos == 0 {
+            self.slave_in = 0;
+            let next = if self.sends() { self.take_tx() } else { None };
+            self.shift = Some(next.unwrap_or(self.rx));
+            self.sr |= TXE;
+        }
+        let out = self.wire_byte(self.shift.unwrap_or(0xFFFF), self.slave_pos);
+        let (seen, sent) = if skewed {
+            let v = (self.skew.0 << 7 | inp >> 1, self.skew.1 << 7 | out >> 1);
+            self.skew = (inp & 1, out & 1);
+            v
+        } else {
+            (inp, out)
+        };
+        self.slave_in |= self.frame_part(seen, self.slave_pos);
+        self.slave_pos += 1;
+        if self.slave_pos > (self.cr1 & DFF != 0) as u8 {
+            self.slave_pos = 0;
+            self.shift = None;
+            let rx = self.slave_in;
+            // A slave that only receives has no CRC frame of its own to send.
+            if !self.sends() && self.cr1 & (CRCEN | CRCNEXT) == CRCEN | CRCNEXT {
+                self.cr1 &= !CRCNEXT;
+                self.crc_frame = true;
+            }
+            self.received(rx);
+            self.crc_frame = false;
+        }
+        sent
     }
 
     /// One frame in core cycles: 8 or 16 SCK periods of PCLK / 2^(BR+1).
@@ -125,9 +316,13 @@ impl Spi {
         }
         // Receive only: the clock runs by itself, frame after frame.
         let next = if self.rx_only() {
+            self.crc_frame = self.cr1 & (CRCEN | CRCNEXT) == CRCEN | CRCNEXT;
+            if self.crc_frame {
+                self.cr1 &= !CRCNEXT;
+            }
             Some(0xFFFF)
         } else {
-            self.tx_buf.take()
+            self.take_tx()
         };
         if let Some(f) = next {
             self.shift = Some(f);
@@ -155,6 +350,8 @@ impl Spi {
                 self.rx as u32
             }
             0x10 => self.crcpr,
+            0x14 => self.rx_crc as u32,
+            0x18 => self.tx_crc as u32,
             0x1C => self.i2scfgr,
             0x20 => self.i2spr,
             _ => 0,
@@ -185,6 +382,9 @@ impl Spi {
         match offset {
             0x00 => {
                 let v = merge(self.cr1) & 0xFFFF;
+                if v & CRCEN != 0 && self.cr1 & CRCEN == 0 {
+                    (self.tx_crc, self.rx_crc) = (0, 0);
+                }
                 self.cr1 = v;
                 // Master with software NSS held low: mode fault, the
                 // peripheral drops out of master mode.
@@ -195,6 +395,8 @@ impl Spi {
                 if self.cr1 & SPE == 0 {
                     // Disabling aborts the frame in progress.
                     self.shift = None;
+                    self.slave_pos = 0;
+                    self.skew = (0, 0);
                     self.sr &= !BSY;
                     self.gen = self.gen.wrapping_add(1);
                 }
@@ -237,31 +439,11 @@ impl Spi {
         let Some(out) = self.shift.take() else {
             return;
         };
-        let lsb = self.cr1 & LSBFIRST != 0;
-        let byte = |b: u8, bus: &mut dyn SpiBus| -> u8 {
-            if lsb {
-                bus.exchange(b.reverse_bits()).reverse_bits()
-            } else {
-                bus.exchange(b)
-            }
-        };
-        let rx = if self.cr1 & DFF != 0 {
-            if lsb {
-                let lo = byte(out as u8, bus) as u16;
-                lo | (byte((out >> 8) as u8, bus) as u16) << 8
-            } else {
-                let hi = byte((out >> 8) as u8, bus) as u16;
-                (hi << 8) | byte(out as u8, bus) as u16
-            }
-        } else {
-            byte(out as u8, bus) as u16
-        };
-        if self.sr & RXNE != 0 {
-            self.sr |= OVR;
-        } else {
-            self.rx = rx;
-            self.sr |= RXNE;
+        let mut rx = 0;
+        for pos in 0..=(self.cr1 & DFF != 0) as u8 {
+            rx |= self.frame_part(bus.exchange(self.wire_byte(out, pos)), pos);
         }
+        self.received(rx);
         self.sr &= !BSY;
         self.start(now, cycles, sched, idx);
     }
@@ -399,5 +581,71 @@ mod tests {
         assert_eq!(s.sr & BSY, 0, "clearing SPE stops it");
         run(&mut s, &mut sched, &mut bus);
         assert_eq!(bus.0.len(), 4, "two 16-bit frames");
+    }
+
+    #[test]
+    fn crc_goes_out_after_crcnext_and_is_checked() {
+        // CRC-8 (polynomial 7) of "123456789" is 0xF4, CRC-16/XMODEM 0x31C3.
+        let mut s = Spi::new("SPI1", 35);
+        let sum = |s: &Spi, frames: &[u16]| frames.iter().fold(0, |c, &f| s.crc(c, f));
+        let text: Vec<u16> = b"123456789".iter().map(|&b| b as u16).collect();
+        assert_eq!(sum(&s, &text), 0xF4);
+        s.cr1 = DFF;
+        s.crcpr = 0x1021;
+        assert_eq!(sum(&s, &[0x3132, 0x3334]), 0xD789);
+
+        let mut s = Spi::new("SPI1", 35);
+        let mut sched = Scheduler::new();
+        let mut bus = Echo(Vec::new());
+        let cr1 = MSTR | SPE | SSM | SSI | CRCEN;
+        s.write(0x00, cr1, 0xFFFF, 0, 16, &mut sched, 0);
+        s.write(0x0C, 0x31, 0xFF, 0, 16, &mut sched, 0);
+        s.write(0x00, cr1 | CRCNEXT, 0xFFFF, 0, 16, &mut sched, 0);
+        run(&mut s, &mut sched, &mut bus);
+        assert_eq!(bus.0, [0x31, s.tx_crc as u8], "the sum follows the data");
+        assert_eq!(s.cr1 & CRCNEXT, 0);
+        // Echo answers with the complement, whose sum is another one.
+        assert_ne!(s.sr & CRCERR, 0);
+        s.write(0x08, 0, 0xFFFF, 0, 16, &mut sched, 0);
+        assert_eq!(s.sr & CRCERR, 0, "rc_w0");
+    }
+
+    #[test]
+    fn a_slave_answers_from_its_buffer_and_then_repeats_what_it_got() {
+        let mut s = Spi::new("SPI2", 36);
+        let mut sched = Scheduler::new();
+        s.write(0x00, SPE | SSM, 0xFFFF, 0, 16, &mut sched, 0);
+        assert!(s.slave() && s.software_select() == Some(true));
+        s.write(0x0C, 0x5A, 0xFF, 0, 16, &mut sched, 0);
+        assert_eq!(s.sr & (TXE | BSY), 0, "waits for the master's clock");
+        assert_eq!(s.slave_byte(0xC3, false), 0x5A);
+        assert_eq!(s.sr & (TXE | RXNE), TXE | RXNE);
+        assert_eq!(s.read(0x0C), 0xC3);
+        assert_eq!(s.slave_byte(0x11, false), 0xC3, "nothing new to send");
+        assert_eq!(s.slave_byte(0x22, false), 0x11);
+        assert_ne!(s.sr & OVR, 0, "0x11 was never read");
+        // Sampling on the wrong edge: every bit one place late.
+        let mut s = Spi::new("SPI2", 36);
+        s.write(0x00, SPE | SSM, 0xFFFF, 0, 16, &mut sched, 0);
+        s.slave_byte(0x81, true);
+        assert_eq!(s.read(0x0C), 0x40);
+        s.slave_byte(0x00, true);
+        assert_eq!(s.read(0x0C), 0x80);
+    }
+
+    #[test]
+    fn one_data_line_sends_or_receives() {
+        let mut s = Spi::new("SPI1", 35);
+        let mut sched = Scheduler::new();
+        let mut bus = Echo(Vec::new());
+        let cr1 = MSTR | SPE | SSM | SSI | BIDIMODE;
+        s.write(0x00, cr1 | BIDIOE, 0xFFFF, 0, 16, &mut sched, 0);
+        s.write(0x0C, 0x31, 0xFF, 0, 16, &mut sched, 0);
+        run(&mut s, &mut sched, &mut bus);
+        assert_eq!(bus.0, [0x31]);
+        assert_eq!(s.sr & (RXNE | OVR), 0, "its own bits do not come back");
+        // The line turned round: the clock runs by itself.
+        s.write(0x00, cr1, 0xFFFF, 0, 16, &mut sched, 0);
+        assert!(s.rx_only() && s.sr & BSY != 0);
     }
 }

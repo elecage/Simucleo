@@ -169,6 +169,11 @@ pub trait ExternalCircuit {
     fn voltage(&self, _port: u8, _pin: u8) -> Option<f64> {
         None
     }
+    /// Whether a wire joins two pins (an on-chip master and slave talking
+    /// to each other over jumpers).
+    fn connected(&self, _a: (u8, u8), _b: (u8, u8)) -> bool {
+        false
+    }
     /// Bring voltages that change by themselves (a turning motor's
     /// back-EMF) up to `time` before the ADC samples a pin.
     fn refresh(&mut self, _time: Cycles) {}
@@ -259,15 +264,31 @@ struct CircuitI2c<'a> {
     /// A transfer ended: a device may now run by itself (a PWM chip that
     /// was woken), so the circuit's next event has to be asked for again.
     stopped: bool,
+    /// The chip's own other controllers on these lines (index, state); put
+    /// back after the operation.
+    slaves: Vec<(usize, I2c)>,
 }
 
 impl I2cBus for CircuitI2c<'_> {
     fn transfer(&mut self, op: I2cOp) -> I2cReply {
         self.stopped |= op == I2cOp::Stop;
-        let reply = match (&mut self.circuit, self.pins) {
+        let mut reply = None;
+        // A repeated START may leave one of them for another device.
+        for (_, s) in &mut self.slaves {
+            let r = s.as_slave(op);
+            reply = reply.or(r);
+            if op == I2cOp::Stop {
+                s.bus_idle();
+            }
+        }
+        if reply == Some(I2cReply::Stretch) {
+            return I2cReply::Stretch;
+        }
+        let from_circuit = match (&mut self.circuit, self.pins) {
             (Some(c), Some((scl, sda))) => c.i2c(self.time, scl, sda, op),
             _ => i2c::NoDevices.transfer(op),
         };
+        let reply = reply.unwrap_or(from_circuit);
         if let (Some((log, period, last)), Some((scl, sda))) = (&mut self.log, self.pins) {
             let ev = WireEvent::I2c {
                 scl,
@@ -346,6 +367,14 @@ const SPIS: [SpiInfo; 4] = [
     },
 ];
 
+/// The NSS pins of [`SPIS`].
+const SPI_NSS: [I2cPins; 4] = [
+    &[(0, 4, 5), (0, 15, 5)],
+    &[(1, 9, 5), (1, 12, 5)],
+    &[(0, 4, 6), (0, 15, 6)],
+    &[],
+];
+
 /// SCK, MOSI and (if routed) MISO of an SPI controller.
 type SpiPins = ((u8, u8), (u8, u8), Option<(u8, u8)>);
 
@@ -363,12 +392,26 @@ struct CircuitSpi<'a> {
     time: Cycles,
     /// Bytes exchanged (MOSI, MISO), logged for probes.
     log: Option<Vec<(u8, u8)>>,
+    /// The chip's own selected slaves on this SCK.
+    slaves: Vec<SpiSlave>,
+}
+
+/// An on-chip SPI slave another SPI of the chip clocks.
+struct SpiSlave {
+    /// Its index and state, put back after the frame.
+    idx: usize,
+    spi: Spi,
+    /// The master's data output reaches it; its own reaches the master.
+    hears: bool,
+    talks: bool,
+    /// They sample on different clock edges (CPOL, CPHA).
+    skewed: bool,
 }
 
 impl SpiBus for CircuitSpi<'_> {
     fn exchange(&mut self, out: u8) -> u8 {
         let (hz, cpol, cpha) = self.clock;
-        let inp = match (&mut self.circuit, self.rx_only, self.pins) {
+        let mut inp = match (&mut self.circuit, self.rx_only, self.pins) {
             (Some(c), Some((sck, miso)), _) => {
                 c.spi_clock(sck, hz, cpol, cpha);
                 c.spi_rx(self.time, sck, miso)
@@ -379,6 +422,12 @@ impl SpiBus for CircuitSpi<'_> {
             }
             _ => 0xFF,
         };
+        for s in &mut self.slaves {
+            let sent = s.spi.slave_byte(if s.hears { out } else { 0xFF }, s.skewed);
+            if s.talks {
+                inp = sent;
+            }
+        }
         if let Some(log) = &mut self.log {
             log.push((out, inp));
         }
@@ -765,6 +814,14 @@ impl Stm32f401Bus {
                 }
             }
         }
+        // NSS held low by an enabled SPI master (SSOE).
+        for (i, pins) in SPI_NSS.iter().enumerate() {
+            if self.spi[i].drives_nss() {
+                if let Some((port, pin)) = self.routed(pins) {
+                    want[port as usize].0 |= 1 << pin;
+                }
+            }
+        }
         for (port, (driven, out)) in want.into_iter().enumerate() {
             let g = &self.gpio[port];
             if g.af_driven == driven && g.af_out & driven == out {
@@ -947,6 +1004,36 @@ impl Stm32f401Bus {
         }
     }
 
+    /// The chip's own other I2C controllers wired to the lines `pins` of
+    /// master `m`, when those are pulled up.
+    fn i2c_slaves(&self, m: usize, pins: Option<((u8, u8), (u8, u8))>) -> Vec<(usize, I2c)> {
+        let listening = |i: &usize| *i != m && self.i2c[*i].cr1 & 1 != 0;
+        if !(0..I2CS.len()).any(|i| listening(&i)) {
+            return Vec::new();
+        }
+        let (Some(c), Some((scl, sda))) = (&self.circuit, pins) else {
+            return Vec::new();
+        };
+        let high = |(port, pin)| c.voltage(port, pin).is_some_and(|v| v >= 0.7 * 3.3);
+        if !high(scl) || !high(sda) {
+            return Vec::new();
+        }
+        (0..I2CS.len())
+            .filter(listening)
+            .filter(|&i| {
+                self.i2c_pins(i)
+                    .is_some_and(|(cl, da)| c.connected(scl, cl) && c.connected(sda, da))
+            })
+            .map(|i| (i, self.i2c[i].clone()))
+            .collect()
+    }
+
+    fn i2c_slaves_back(&mut self, slaves: Vec<(usize, I2c)>) {
+        for (i, s) in slaves {
+            self.i2c[i] = s;
+        }
+    }
+
     /// The SCL and SDA pins an I2C controller is routed to (GPIO in
     /// alternate-function mode with the right AF), if both are.
     fn i2c_pins(&self, i: usize) -> Option<((u8, u8), (u8, u8))> {
@@ -1070,33 +1157,83 @@ impl Stm32f401Bus {
     /// The pins an SPI controller is routed to: SCK and MOSI must be, MISO
     /// may be left out (transmit-only wiring).
     fn spi_pins(&self, i: usize) -> Option<SpiPins> {
-        let routed = |pins: I2cPins| {
-            pins.iter()
-                .find(|&&(port, pin, af)| {
-                    let g = &self.gpio[port as usize];
-                    g.mode(pin) == gpio::PinMode::Alternate && g.af(pin) == af
-                })
-                .map(|&(port, pin, _)| (port, pin))
-        };
         let c = &SPIS[i];
-        Some((routed(c.sck)?, routed(c.mosi)?, routed(c.miso)))
+        // One data line: MISO is free.
+        let miso = (!self.spi[i].one_line()).then(|| self.routed(c.miso));
+        Some((self.routed(c.sck)?, self.routed(c.mosi)?, miso.flatten()))
     }
 
-    /// A receive-only master's pins (RXONLY): SCK and, if routed, MISO.
+    /// The pin of a list that is in alternate-function mode with its AF.
+    fn routed(&self, pins: I2cPins) -> Option<(u8, u8)> {
+        pins.iter()
+            .find(|&&(port, pin, af)| {
+                let g = &self.gpio[port as usize];
+                g.mode(pin) == gpio::PinMode::Alternate && g.af(pin) == af
+            })
+            .map(|&(port, pin, _)| (port, pin))
+    }
+
+    /// A receive-only master's pins: SCK and, if routed, its data input
+    /// (MISO, or MOSI on one line).
     fn spi_rx_pins(&self, i: usize) -> Option<SpiRxPins> {
         if !self.spi[i].rx_only() {
             return None;
         }
-        let routed = |pins: I2cPins| {
-            pins.iter()
-                .find(|&&(port, pin, af)| {
-                    let g = &self.gpio[port as usize];
-                    g.mode(pin) == gpio::PinMode::Alternate && g.af(pin) == af
-                })
-                .map(|&(port, pin, _)| (port, pin))
-        };
         let c = &SPIS[i];
-        Some((routed(c.sck)?, routed(c.miso)))
+        let input = if self.spi[i].one_line() {
+            c.mosi
+        } else {
+            c.miso
+        };
+        Some((self.routed(c.sck)?, self.routed(input)))
+    }
+
+    /// The chip's own SPI slaves that master `m` clocks: enabled, selected,
+    /// and SCK wired to SCK.
+    fn spi_slaves(&self, m: usize) -> Vec<SpiSlave> {
+        if !(0..SPIS.len()).any(|i| i != m && self.spi[i].slave()) {
+            return Vec::new();
+        }
+        let (Some(c), Some(sck)) = (&self.circuit, self.routed(SPIS[m].sck)) else {
+            return Vec::new();
+        };
+        let wired = |a: Option<(u8, u8)>, b: Option<(u8, u8)>| {
+            a.zip(b).is_some_and(|(a, b)| c.connected(a, b))
+        };
+        let master = &self.spi[m];
+        let (mosi, miso) = (self.routed(SPIS[m].mosi), self.routed(SPIS[m].miso));
+        let master_out = mosi.filter(|_| master.sends());
+        let master_in = if master.one_line() {
+            mosi.filter(|_| master.receives())
+        } else {
+            miso
+        };
+        (0..SPIS.len())
+            .filter(|&i| i != m && self.spi[i].slave())
+            .filter(|&i| wired(Some(sck), self.routed(SPIS[i].sck)))
+            .filter(|&i| {
+                self.spi[i].software_select().unwrap_or_else(|| {
+                    self.routed(SPI_NSS[i])
+                        .is_some_and(|(port, pin)| !self.gpio[port as usize].level(pin))
+                })
+            })
+            .map(|i| {
+                let spi = self.spi[i].clone();
+                let (si, so) = (self.routed(SPIS[i].mosi), self.routed(SPIS[i].miso));
+                let input = if spi.one_line() {
+                    so.filter(|_| spi.receives())
+                } else {
+                    si
+                };
+                SpiSlave {
+                    idx: i,
+                    hears: wired(master_out, input),
+                    talks: wired(master_in, so.filter(|_| spi.sends())),
+                    skewed: master.other_edge(&spi),
+                    spi,
+                }
+            })
+            .collect()
     }
 
     /// SCK frequency (Hz), CPOL and CPHA of an SPI controller.
@@ -1413,6 +1550,7 @@ impl Stm32f401Bus {
                     if self.i2c[i].gen == gen {
                         let pins = self.i2c_pins(i);
                         let period = self.i2c_log_period(i, pins);
+                        let slaves = self.i2c_slaves(i, pins);
                         let mut bus = CircuitI2c {
                             circuit: self.circuit.as_mut(),
                             pins,
@@ -1420,9 +1558,12 @@ impl Stm32f401Bus {
                             log: period
                                 .map(|p| (&mut self.wire_events, p, &mut self.i2c_wire_end[i])),
                             stopped: false,
+                            slaves,
                         };
                         self.i2c[i].event(at, &clocks, &mut self.sched, idx, &mut bus);
-                        if bus.stopped {
+                        let (stopped, slaves) = (bus.stopped, bus.slaves);
+                        self.i2c_slaves_back(slaves);
+                        if stopped {
                             self.circuit_update(at);
                         }
                     }
@@ -1443,6 +1584,7 @@ impl Stm32f401Bus {
                                 || mosi.is_some_and(|m| self.probed(m))
                                 || miso.is_some_and(|m| self.probed(m))
                         });
+                        let slaves = self.spi_slaves(i);
                         let mut bus = CircuitSpi {
                             circuit: self.circuit.as_mut(),
                             pins,
@@ -1450,8 +1592,12 @@ impl Stm32f401Bus {
                             clock,
                             time: at,
                             log: logging.then(Vec::new),
+                            slaves,
                         };
                         self.spi[i].event(at, cycles, &mut self.sched, idx, &mut bus);
+                        for s in std::mem::take(&mut bus.slaves) {
+                            self.spi[s.idx] = s.spi;
+                        }
                         if let (Some(bytes), Some((sck, mosi, miso))) = (bus.log, wires) {
                             if !bytes.is_empty() {
                                 let cr1 = self.spi[i].cr1;
@@ -1597,6 +1743,7 @@ impl Stm32f401Bus {
                     for r in reqs {
                         match r {
                             Request::Adc1 if last => self.adc.dma_last(),
+                            Request::SpiTx(n) if last => self.spi[n as usize].dma_tx_end(),
                             Request::TimUp(tm) => self.timers[tm as usize].dma_req &= !1,
                             Request::TimCh(tm, c) => self.timers[tm as usize].dma_req &= !(2 << c),
                             Request::TimTrig(tm) => {
@@ -1975,15 +2122,19 @@ impl Stm32f401Bus {
             let v = self.i2c[i].read(off);
             let (now, clocks, pins) = (self.now, self.clocks, self.i2c_pins(i));
             let period = self.i2c_log_period(i, pins);
+            let slaves = self.i2c_slaves(i, pins);
             let mut bus = CircuitI2c {
                 circuit: self.circuit.as_mut(),
                 pins,
                 time: now,
                 log: period.map(|p| (&mut self.wire_events, p, &mut self.i2c_wire_end[i])),
                 stopped: false,
+                slaves,
             };
             self.i2c[i].after_read(off, now, &clocks, &mut self.sched, i as u8, &mut bus);
-            if bus.stopped {
+            let (stopped, slaves) = (bus.stopped, bus.slaves);
+            self.i2c_slaves_back(slaves);
+            if stopped {
                 self.circuit_update(now);
             }
             return v;
@@ -2149,12 +2300,14 @@ impl Stm32f401Bus {
             if !self.gated(0x40, c.enable_bit, c.name, c.enable_name) {
                 let (now, clocks, pins) = (self.now, self.clocks, self.i2c_pins(i));
                 let period = self.i2c_log_period(i, pins);
+                let slaves = self.i2c_slaves(i, pins);
                 let mut bus = CircuitI2c {
                     circuit: self.circuit.as_mut(),
                     pins,
                     time: now,
                     log: period.map(|p| (&mut self.wire_events, p, &mut self.i2c_wire_end[i])),
                     stopped: false,
+                    slaves,
                 };
                 self.i2c[i].write(
                     off,
@@ -2166,7 +2319,9 @@ impl Stm32f401Bus {
                     i as u8,
                     &mut bus,
                 );
-                if bus.stopped {
+                let (stopped, slaves) = (bus.stopped, bus.slaves);
+                self.i2c_slaves_back(slaves);
+                if stopped {
                     self.circuit_update(now);
                 }
             }
@@ -2176,7 +2331,11 @@ impl Stm32f401Bus {
             let c = &SPIS[i];
             if !self.gated(Self::spi_enr(i), c.enable_bit, c.name, c.enable_name) {
                 let (now, cycles) = (self.now, self.spi_frame_cycles(i));
+                let nss = self.spi[i].drives_nss();
                 self.spi[i].write(off, value, lanes, now, cycles, &mut self.sched, i as u8);
+                if self.spi[i].drives_nss() != nss {
+                    self.apply_af(now);
+                }
             }
             return;
         }

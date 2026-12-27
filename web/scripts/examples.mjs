@@ -33,6 +33,8 @@ const EXAMPLES = [
   ["hal-adc-servo", "hal-adc-servo.elf", "HAL: ADC reads a potentiometer, LDR and TMP36; the pot steers a servo (TIM3 50 Hz), light sets a DC motor's speed"],
   ["hal-i2c-oled", "hal-i2c-oled.elf", "HAL: I2C bus with an SSD1306 OLED, DS3231 RTC and AHT20 — a clock and thermometer; B1 zeroes the seconds"],
   ["hal-i2c-oled-dma", "hal-i2c-oled-dma.elf", "HAL: I2C1 with DMA — SSD1306 frames and DS3231 reads while the CPU sleeps; B1 compares with polling"],
+  ["hal-spi-slave", "hal-spi-slave.elf", "HAL: SPI1 (master) and SPI2 (slave, hardware NSS, interrupt) on one board, with CRC-8; B1 gives the slave a wrong polynomial"],
+  ["hal-i2c-slave", "hal-i2c-slave.elf", "HAL: I2C3 as a register device at 0x42 (listen mode), read and written by I2C1 on the same board"],
   ["hal-spi-sd-logger", "hal-spi-sd-logger.elf", "HAL: SD card (SPI, FatFs) logs time-stamped temperature/humidity to LOG.CSV; SPI OLED; B1 prints the file"],
   ["hal-neopixel-dma", "hal-neopixel-dma.elf", "HAL: a rainbow on a 12-LED NeoPixel ring — TIM3 PWM at 800 kHz with DMA feeding the duty values; B1 changes brightness"],
   ["hal-dht-capture", "hal-dht-capture.elf", "HAL: DHT22 read with TIM2 input capture on both edges; B1 prints the pulse widths"],

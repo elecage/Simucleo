@@ -338,16 +338,16 @@ static void ${initName(s)}(void)
   /* ${s} parameter configuration*/
   ${h}.Instance = ${s};
   ${h}.Init.Mode = SPI_MODE_${v.mode.toUpperCase()};
-  ${h}.Init.Direction = SPI_DIRECTION_2LINES;
+  ${h}.Init.Direction = SPI_DIRECTION_${{ "2lines": "2LINES", tx_only: "2LINES", rx_only: "2LINES_RXONLY", "1line": "1LINE" }[v.direction]};
   ${h}.Init.DataSize = SPI_DATASIZE_${v.dataSize}BIT;
   ${h}.Init.CLKPolarity = ${v.cpol ? "SPI_POLARITY_HIGH" : "SPI_POLARITY_LOW"};
   ${h}.Init.CLKPhase = ${v.cpha ? "SPI_PHASE_2EDGE" : "SPI_PHASE_1EDGE"};
-  ${h}.Init.NSS = SPI_NSS_SOFT;
+  ${h}.Init.NSS = SPI_NSS_${v.nss ? `HARD_${v.nss.toUpperCase()}` : "SOFT"};
   ${h}.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_${v.prescaler};
   ${h}.Init.FirstBit = SPI_FIRSTBIT_${v.firstBit.toUpperCase()};
   ${h}.Init.TIMode = SPI_TIMODE_DISABLE;
-  ${h}.Init.CRCCalculation = SPI_CRCCALCULATION_DISABLE;
-  ${h}.Init.CRCPolynomial = 10;
+  ${h}.Init.CRCCalculation = SPI_CRCCALCULATION_${v.crc === undefined ? "DISABLE" : "ENABLE"};
+  ${h}.Init.CRCPolynomial = ${v.crc ?? 10};
 ${check(`HAL_SPI_Init(&${h})`)}  ${R(`${s}_Init 2`, "\n\n  ")}
 
 }

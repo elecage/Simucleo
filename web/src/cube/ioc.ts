@@ -26,6 +26,7 @@ import {
   I2CS,
   peripherals,
   SPIS,
+  type SpiConfig,
   TIMS,
   USARTS,
   usedIrqs,
@@ -238,8 +239,8 @@ export function parseIoc(text: string): IocResult {
       if (peri) ipSeen.add(peri);
       continue;
     }
-    if (/^(USART|I2C|SPI)\d_/.test(signal) && !/_(TX|RX|SCL|SDA|SCK|MISO|MOSI)$/.test(signal)) {
-      warnings.push(t("{pin}: {signal}(흐름 제어·NSS·SMBA 등)은 아직 지원하지 않아 건너뜁니다.", { pin, signal }));
+    if (/^(USART|I2C|SPI)\d_/.test(signal) && !/_(TX|RX|SCL|SDA|SCK|MISO|MOSI|(?<=SPI\d_)NSS)$/.test(signal)) {
+      warnings.push(t("{pin}: {signal}(흐름 제어·SMBA 등)은 아직 지원하지 않아 건너뜁니다.", { pin, signal }));
       continue;
     }
     c.pins[pin] = pc;
@@ -276,8 +277,13 @@ export function parseIoc(text: string): IocResult {
       const s = defaultSpi();
       const vt = get(`${ip}.VirtualType`) ?? get(`${ip}.Mode`) ?? "VM_MASTER";
       s.mode = /SLAVE/.test(vt) ? "slave" : "master";
-      const pinMode = [...p.entries()].find(([k, v]) => k.endsWith(".Signal") && v.startsWith(`${ip}_`))?.[0].replace(/\.Signal$/, "");
-      if (pinMode && /Transmit_Only/.test(get(`${pinMode}.Mode`) ?? "")) s.direction = "tx_only";
+      const pinMode = [...p.entries()].find(([k, v]) => k.endsWith(".Signal") && v.startsWith(`${ip}_`) && !v.endsWith("_NSS"))?.[0].replace(/\.Signal$/, "");
+      const lines = (pinMode && get(`${pinMode}.Mode`)) || "";
+      if (/(Transmit|TX)_Only/.test(lines)) s.direction = "tx_only";
+      else if (/(Receive|RX)_Only/.test(lines) || get(`${ip}.Direction`) === "SPI_DIRECTION_2LINES_RXONLY") s.direction = "rx_only";
+      else if (/Half_Duplex/.test(lines) || get(`${ip}.Direction`) === "SPI_DIRECTION_1LINE") s.direction = "1line";
+      if (Object.values(c.pins).some((v) => v.signal === `${ip}_NSS`)) s.nss = s.mode === "slave" ? "input" : "output";
+      if (/ENABLE/.test(get(`${ip}.CRCCalculation`) ?? "")) s.crc = num(`${ip}.CRCPolynomial`, 10);
       s.dataSize = /16BIT/.test(get(`${ip}.DataSize`) ?? "") ? 16 : 8;
       s.prescaler = Number(/_(\d+)$/.exec(get(`${ip}.BaudRatePrescaler`) ?? "")?.[1] ?? 2);
       s.cpol = /HIGH/.test(get(`${ip}.CLKPolarity`) ?? "") ? 1 : 0;
@@ -586,6 +592,13 @@ function outputKey(c: CubeConfig, t: string, ch: TimChannel, i: number): string 
   return `${ch.mode === "pwm" ? "PWM Generation" : "Output Compare"}${i + 1} ${pins.join(" ") || `CH${i + 1}`}`;
 }
 
+/** The mode CubeMX writes on an SPI's pins. */
+function spiPinMode(v: SpiConfig | undefined, signal: string): string {
+  if (signal.endsWith("_NSS")) return v?.nss === "output" ? "NSS_Signal_Hard_Output" : "NSS_Signal_Hard_Input";
+  const lines = { "2lines": "Full_Duplex", tx_only: "Transmit_Only", rx_only: "Receive_Only", "1line": "Half_Duplex" }[v?.direction ?? "2lines"];
+  return `${lines}_${v?.mode === "slave" ? "Slave" : "Master"}`;
+}
+
 export function exportIoc(c: CubeConfig, opts: { cubeMxVersion?: string } = {}): string {
   const m = new Map<string, string>();
   const set = (k: string, v: string | number | boolean) => m.set(k, String(v));
@@ -678,9 +691,7 @@ export function exportIoc(c: CubeConfig, opts: { cubeMxVersion?: string } = {}):
       : /^I2C/.test(v.signal)
         ? "I2C"
         : /^SPI(\d)/.test(v.signal)
-          ? c.spi[v.signal.slice(0, 4) as (typeof SPIS)[number]]?.direction === "tx_only"
-            ? `Transmit_Only_${c.spi[v.signal.slice(0, 4) as (typeof SPIS)[number]]?.mode === "slave" ? "Slave" : "Master"}`
-            : `Full_Duplex_${c.spi[v.signal.slice(0, 4) as (typeof SPIS)[number]]?.mode === "slave" ? "Slave" : "Master"}`
+          ? spiPinMode(c.spi[v.signal.slice(0, 4) as (typeof SPIS)[number]], v.signal)
           : /^SYS_JT/.test(v.signal)
             ? "Serial_Wire"
             : v.signal === "TIM1_BKIN"
@@ -736,7 +747,7 @@ export function exportIoc(c: CubeConfig, opts: { cubeMxVersion?: string } = {}):
     if (!v) continue;
     set(`${s}.Mode`, v.mode === "slave" ? "SPI_MODE_SLAVE" : "SPI_MODE_MASTER");
     set(`${s}.VirtualType`, v.mode === "slave" ? "VM_SLAVE" : "VM_MASTER");
-    set(`${s}.Direction`, "SPI_DIRECTION_2LINES");
+    set(`${s}.Direction`, `SPI_DIRECTION_${{ "2lines": "2LINES", tx_only: "2LINES", rx_only: "2LINES_RXONLY", "1line": "1LINE" }[v.direction]}`);
     set(`${s}.DataSize`, `SPI_DATASIZE_${v.dataSize}BIT`);
     set(`${s}.BaudRatePrescaler`, `SPI_BAUDRATEPRESCALER_${v.prescaler}`);
     set(`${s}.CLKPolarity`, v.cpol ? "SPI_POLARITY_HIGH" : "SPI_POLARITY_LOW");
@@ -744,7 +755,12 @@ export function exportIoc(c: CubeConfig, opts: { cubeMxVersion?: string } = {}):
     set(`${s}.FirstBit`, `SPI_FIRSTBIT_${v.firstBit.toUpperCase()}`);
     const f = (s === "SPI1" ? tree.pclk2 : tree.pclk1) / v.prescaler;
     set(`${s}.CalculateBaudRate`, `${+(f / 1e6).toFixed(3)} MBits/s`);
-    set(`${s}.IPParameters`, "VirtualType,Mode,Direction,DataSize,BaudRatePrescaler,CLKPolarity,CLKPhase,FirstBit,CalculateBaudRate");
+    if (v.nss) set(`${s}.VirtualNSS`, "VM_NSSHARD");
+    if (v.crc !== undefined) {
+      set(`${s}.CRCCalculation`, "SPI_CRCCALCULATION_ENABLE");
+      set(`${s}.CRCPolynomial`, v.crc);
+    }
+    set(`${s}.IPParameters`, "VirtualType,Mode,Direction,DataSize,BaudRatePrescaler,CLKPolarity,CLKPhase,FirstBit,CalculateBaudRate" + (v.nss ? ",VirtualNSS" : "") + (v.crc === undefined ? "" : ",CRCCalculation,CRCPolynomial"));
   }
   for (const t of TIMS) {
     const v = c.tim[t];

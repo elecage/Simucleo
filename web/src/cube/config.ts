@@ -47,13 +47,18 @@ export interface I2cConfig {
 
 export interface SpiConfig {
   mode: "master" | "slave";
-  direction: "2lines" | "tx_only";
+  /** Two data lines both ways, only one of them, or one line for both ways. */
+  direction: "2lines" | "tx_only" | "rx_only" | "1line";
   dataSize: 8 | 16;
   /** 2, 4, … 256. */
   prescaler: number;
   cpol: 0 | 1;
   cpha: 0 | 1;
   firstBit: "msb" | "lsb";
+  /** The NSS pin: a slave's select input, or held low by a master while it is enabled. Absent: software. */
+  nss?: "input" | "output";
+  /** CRC polynomial; absent: no CRC. */
+  crc?: number;
 }
 
 export type CounterMode = "up" | "down" | "center1" | "center2" | "center3";
@@ -575,6 +580,28 @@ export interface Issue {
   message: string;
 }
 
+/** The signals an SPI uses: one data line is a master's MOSI, a slave's MISO. */
+export function spiSignals(v: SpiConfig): string[] {
+  const out = v.mode === "master" ? "MOSI" : "MISO";
+  const inp = v.mode === "master" ? "MISO" : "MOSI";
+  const data = v.direction === "2lines" ? ["MISO", "MOSI"] : [v.direction === "rx_only" ? inp : out];
+  return ["SCK", ...data, ...(v.nss ? ["NSS"] : [])];
+}
+
+/** Change an SPI and give it the pins it needs now, and only those. */
+export function setSpi(c0: CubeConfig, name: SpiName, change: Partial<SpiConfig>): CubeConfig {
+  let c = clone(c0);
+  const v = (c.spi[name] = { ...(c.spi[name] ?? defaultSpi()), ...change });
+  if (v.mode === "master" && v.nss === "input") v.nss = undefined;
+  if (v.mode === "slave" && v.nss === "output") v.nss = "input";
+  if (!v.nss) delete v.nss;
+  if (v.crc === undefined) delete v.crc;
+  const used = spiSignals(v).map((s) => `${name}_${s}`);
+  for (const [pin, pv] of Object.entries(c.pins)) if (pv.signal.startsWith(`${name}_`) && !used.includes(pv.signal)) delete c.pins[pin];
+  c = enablePeripheralWithPins(c, name);
+  return c;
+}
+
 /** Signals a peripheral needs in a mode, for "pin missing" checks. */
 function requiredSignals(c: CubeConfig, p: string): string[] {
   if (c.usart[p as UsartName]) {
@@ -582,7 +609,7 @@ function requiredSignals(c: CubeConfig, p: string): string[] {
     return d === "tx" ? [`${p}_TX`] : d === "rx" ? [`${p}_RX`] : [`${p}_TX`, `${p}_RX`];
   }
   if (c.i2c[p as I2cName]) return [`${p}_SCL`, `${p}_SDA`];
-  if (c.spi[p as SpiName]) return c.spi[p as SpiName]!.direction === "tx_only" ? [`${p}_SCK`, `${p}_MOSI`] : [`${p}_SCK`, `${p}_MISO`, `${p}_MOSI`];
+  if (c.spi[p as SpiName]) return spiSignals(c.spi[p as SpiName]!).map((s) => `${p}_${s}`);
   return [];
 }
 
@@ -662,7 +689,8 @@ export function validate(c: CubeConfig, tree: ClockTree = computeClock(c.clock))
     const v = c.spi[s];
     if (!v) continue;
     if (!SPI_PRESCALERS.includes(v.prescaler)) err(s, t("{periph}: 분주 {div}: 2–256의 2의 거듭제곱이어야 합니다.", { periph: s, div: v.prescaler }));
-    if (busClock(tree, s) / v.prescaler > 42_000_000) err(s, t("{periph}: SCK {mhz} MHz: 최대 42 MHz입니다.", { periph: s, mhz: (busClock(tree, s) / v.prescaler / 1e6).toFixed(1) }));
+    if (v.crc !== undefined && !(Number.isInteger(v.crc) && v.crc >= 1 && v.crc <= 0xffff && v.crc % 2 === 1)) err(s, t("{periph}: CRC 다항식은 1–65535의 홀수여야 합니다.", { periph: s }));
+    if (v.mode === "master" && busClock(tree, s) / v.prescaler > 42_000_000) err(s, t("{periph}: SCK {mhz} MHz: 최대 42 MHz입니다.", { periph: s, mhz: (busClock(tree, s) / v.prescaler / 1e6).toFixed(1) }));
   }
   for (const tm of TIMS) {
     const v = c.tim[tm];
@@ -829,9 +857,9 @@ export const DEFAULT_PINS: Record<string, [string, string][]> = {
   I2C1: [["I2C1_SCL", "PB8"], ["I2C1_SDA", "PB9"]],
   I2C2: [["I2C2_SCL", "PB10"], ["I2C2_SDA", "PB3"]],
   I2C3: [["I2C3_SCL", "PA8"], ["I2C3_SDA", "PC9"]],
-  SPI1: [["SPI1_SCK", "PA5"], ["SPI1_MISO", "PA6"], ["SPI1_MOSI", "PA7"]],
-  SPI2: [["SPI2_SCK", "PB13"], ["SPI2_MISO", "PB14"], ["SPI2_MOSI", "PB15"]],
-  SPI3: [["SPI3_SCK", "PC10"], ["SPI3_MISO", "PC11"], ["SPI3_MOSI", "PC12"]],
+  SPI1: [["SPI1_SCK", "PA5"], ["SPI1_MISO", "PA6"], ["SPI1_MOSI", "PA7"], ["SPI1_NSS", "PA4"]],
+  SPI2: [["SPI2_SCK", "PB13"], ["SPI2_MISO", "PB14"], ["SPI2_MOSI", "PB15"], ["SPI2_NSS", "PB12"]],
+  SPI3: [["SPI3_SCK", "PC10"], ["SPI3_MISO", "PC11"], ["SPI3_MOSI", "PC12"], ["SPI3_NSS", "PA15"]],
   RTC: [["RCC_OSC32_IN", "PC14"], ["RCC_OSC32_OUT", "PC15"]],
 };
 
@@ -843,7 +871,9 @@ export const DEFAULT_PINS: Record<string, [string, string][]> = {
 export function enablePeripheralWithPins(c0: CubeConfig, p: string): CubeConfig {
   let c = clone(c0);
   enablePeripheral(c, p);
+  const spi = c.spi[p as SpiName];
   for (const [signal, usual] of DEFAULT_PINS[p] ?? []) {
+    if (spi && !spiSignals(spi).includes(signal.slice(5))) continue;
     if (Object.values(c.pins).some((v) => v.signal === signal)) continue;
     const free = (pin: string) => !c.pins[pin];
     const pin = free(usual) ? usual : (pinsFor(signal).find(free) ?? usual);

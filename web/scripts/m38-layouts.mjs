@@ -146,6 +146,13 @@ L["examples/hal-adc-timer"] = (c) => {
   c.seat("pot", "1", "bb1:f12");
   c.rails({ "bb1:bp": "3V3", "bb1:bn": "GND_P1" });
 };
+L["examples/hal-spi-slave"] = () => {};
+L["examples/hal-i2c-slave"] = (c) => {
+  c.bb("bb1", 42, 4);
+  c.seat("r1", "1", "bb1:c6");
+  c.seat("r2", "1", "bb1:c16");
+  c.rails({ "bb1:tp": "3V3" });
+};
 L["examples/hal-adc-injected"] = (c) => {
   c.bb("bb1", 42, 4);
   c.seat("r1", "1", "bb1:g5");

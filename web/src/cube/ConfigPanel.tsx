@@ -40,6 +40,7 @@ import {
   isOutput,
   iwdgMs,
   setDma,
+  setSpi,
   setRtcClock,
   setTimChannel,
   SYSTEM_PERIPHERALS,
@@ -56,6 +57,7 @@ import {
   internalClock,
   itrSource,
   setTimSync,
+  type SpiConfig,
   timInputs,
   maxPreempt,
   maxSub,
@@ -1557,16 +1559,17 @@ function PeripheralForm({ p, cfg, setCfg, update }: { p: string; cfg: CubeConfig
             <label>
               {t("모드")}{" "}
               <select aria-label={t("{p} 모드", { p })} value={`${v.mode}:${v.direction}`} onChange={(e) => {
-                const [mode, direction] = e.target.value.split(":") as ["master" | "slave", "2lines" | "tx_only"];
-                let c = clone(cfg);
-                c.spi[name] = { ...c.spi[name]!, mode, direction };
-                if (direction === "tx_only") for (const [pin, pv] of Object.entries(c.pins)) if (pv.signal === `${p}_MISO`) delete c.pins[pin];
-                if (direction === "2lines" && !Object.values(c.pins).some((pv) => pv.signal === `${p}_MISO`)) c = enablePeripheralWithPins(c, p);
-                setCfg(c);
+                const [mode, direction] = e.target.value.split(":") as [SpiConfig["mode"], SpiConfig["direction"]];
+                setCfg(setSpi(cfg, name, { mode, direction }));
               }}>
                 <option value="master:2lines">{t("전이중 마스터")}</option>
                 <option value="master:tx_only">{t("송신 전용 마스터")}</option>
+                <option value="master:rx_only">{t("수신 전용 마스터")}</option>
+                <option value="master:1line">{t("단선 양방향 마스터")}</option>
                 <option value="slave:2lines">{t("전이중 슬레이브")}</option>
+                <option value="slave:tx_only">{t("송신 전용 슬레이브")}</option>
+                <option value="slave:rx_only">{t("수신 전용 슬레이브")}</option>
+                <option value="slave:1line">{t("단선 양방향 슬레이브")}</option>
               </select>
             </label>
             <label>
@@ -1607,6 +1610,22 @@ function PeripheralForm({ p, cfg, setCfg, update }: { p: string; cfg: CubeConfig
                 <option value="lsb">{t("LSB 먼저")}</option>
               </select>
             </label>
+            <label>
+              NSS{" "}
+              <select aria-label={`${p} NSS`} value={v.nss ?? "soft"} onChange={(e) => setCfg(setSpi(cfg, name, { nss: e.target.value === "soft" ? undefined : (e.target.value as "input") }))}>
+                <option value="soft">{v.mode === "master" ? t("소프트웨어 (CS는 GPIO로)") : t("소프트웨어 (항상 선택됨)")}</option>
+                {v.mode === "master" ? <option value="output">{t("하드웨어 출력 (켜져 있는 동안 Low)")}</option> : <option value="input">{t("하드웨어 입력 (Low일 때 선택)")}</option>}
+              </select>
+            </label>
+            <label>
+              <input type="checkbox" aria-label={`${p} CRC`} checked={v.crc !== undefined} onChange={(e) => setCfg(setSpi(cfg, name, { crc: e.target.checked ? 7 : undefined }))} /> CRC
+            </label>
+            {v.crc !== undefined && (
+              <label>
+                {t("CRC 다항식")}{" "}
+                <input type="number" min={1} max={65535} step={2} aria-label={t("{p} CRC 다항식", { p })} value={v.crc} onChange={(e) => setCfg(setSpi(cfg, name, { crc: Number(e.target.value) }))} />
+              </label>
+            )}
             <Nvic irq={p} cfg={cfg} update={update} />
           </div>
         )}

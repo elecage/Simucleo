@@ -19,6 +19,25 @@ const real = async (page: Page) => {
   await expect(box(page)).toBeVisible();
 };
 
+/** How many steps of the open project are in storage (written after the tap). */
+const kept = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<number>((resolve) => {
+        const req = indexedDB.open("simucleo", 1);
+        req.onsuccess = () => {
+          const all = req.result.transaction("kv").objectStore("kv").openCursor();
+          let n = 0;
+          all.onsuccess = () => {
+            const c = all.result;
+            if (!c) return resolve(n);
+            if (String(c.key).startsWith("phone-real:")) n = Math.max(n, (c.value as string[]).filter((k) => !k.startsWith("have:")).length);
+            c.continue();
+          };
+        };
+      }),
+  );
+
 test("the circuit is built on the table: parts, then wire after wire, going on where it was left", async ({ page }) => {
   await open(page, "hal-relay");
   await real(page);
@@ -46,7 +65,9 @@ test("the circuit is built on the table: parts, then wire after wire, going on w
   await button(page, "다른 쪽 끝").tap();
   await expect.poll(() => drawing.locator("svg.canvas").getAttribute("viewBox")).not.toBe(view);
   await button(page, "✓ 꽂았어요").tap();
-  // Left and come back to, with the page loaded anew.
+  // Left (once the step is in storage) and come back to, with the page loaded anew.
+  await expect(step).toContainText("6 / 15");
+  await expect.poll(() => kept(page)).toBeGreaterThanOrEqual(5);
   await page.reload();
   await expect(page.getByTestId("bench-status")).toContainText("×", { timeout: 20_000 });
   await real(page);

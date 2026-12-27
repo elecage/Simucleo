@@ -1,12 +1,18 @@
 //! ADC1 (RM0368 §11): 12-bit successive-approximation converter.
 //!
 //! Modelled: power (ADON), regular group (SQR1–3) with single, scan and
-//! continuous modes, software start, per-channel sampling time (SMPR) and
+//! continuous modes, software start and external triggers (EXTEN, EXTSEL:
+//! timer TRGO and compare outputs, EXTI11), per-channel sampling time (SMPR) and
 //! resolution (RES) in the conversion timing, data alignment, EOC/OVR flags
 //! and interrupts, EOCS, the analog watchdog on the regular group, and the
 //! internal channels (temperature sensor, VREFINT, VBAT/4). The voltage of
-//! channels 0–15 comes from the pins (the external circuit). Not yet:
-//! injected group, external (timer) triggers, DMA requests.
+//! channels 0–15 comes from the pins (the external circuit). The bus
+//! serves the DMA request (EOC with CR2.DMA); with CR2.DDS = 0 there are
+//! none after the last transfer ([`Adc::dma_last`]). The injected group
+//! (JSQR, JDR1–4 with the offsets JOFR1–4, software and external triggers,
+//! JAUTO) interrupts a regular conversion, which starts over afterwards.
+//! Discontinuous mode (DISCEN/DISCNUM, JDISCEN) stops after each part of
+//! the sequence until the next trigger.
 
 use simucleo_core::sched::Scheduler;
 use simucleo_core::Cycles;
@@ -16,12 +22,19 @@ use crate::rcc::Clocks;
 // SR
 pub const AWD: u32 = 1 << 0;
 pub const EOC: u32 = 1 << 1;
+pub const JEOC: u32 = 1 << 2;
+pub const JSTRT: u32 = 1 << 3;
 pub const STRT: u32 = 1 << 4;
 pub const OVR: u32 = 1 << 5;
 // CR1
 const AWDIE: u32 = 1 << 6;
 const EOCIE: u32 = 1 << 5;
+const JEOCIE: u32 = 1 << 7;
 const SCAN: u32 = 1 << 8;
+const JAUTO: u32 = 1 << 10;
+const DISCEN: u32 = 1 << 11;
+const JDISCEN: u32 = 1 << 12;
+const JAWDEN: u32 = 1 << 22;
 const AWDSGL: u32 = 1 << 9;
 const AWDEN: u32 = 1 << 23;
 const OVRIE: u32 = 1 << 26;
@@ -29,8 +42,10 @@ const OVRIE: u32 = 1 << 26;
 const ADON: u32 = 1 << 0;
 const CONT: u32 = 1 << 1;
 const DMA: u32 = 1 << 8;
+const DDS: u32 = 1 << 9;
 const EOCS: u32 = 1 << 10;
 const ALIGN: u32 = 1 << 11;
+const JSWSTART: u32 = 1 << 22;
 const SWSTART: u32 = 1 << 30;
 // CCR
 const TSVREFE: u32 = 1 << 23;
@@ -64,6 +79,17 @@ pub const VREF: f64 = 3.3;
 /// Internal reference voltage (datasheet typical).
 pub const VREFINT: f64 = 1.21;
 
+/// What CR2.EXTSEL or JEXTSEL selects to start a group (RM0368 tables 65
+/// and 66), timers as indices in [`crate::timer::TIMERS`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Trigger {
+    /// A timer's compare output (channel 0–3).
+    Compare(usize, usize),
+    Trgo(usize),
+    /// EXTI line 11 (regular) or 15 (injected).
+    Exti(u8),
+}
+
 #[derive(Debug, Clone)]
 pub struct Adc {
     pub sr: u32,
@@ -76,9 +102,20 @@ pub struct Adc {
     pub sqr: [u32; 3],
     pub jsqr: u32,
     pub dr: u32,
+    pub jdr: [u32; 4],
     pub ccr: u32,
     /// Position in the regular sequence of the conversion in progress.
     seq_pos: u32,
+    /// Regular conversions done since the trigger (discontinuous mode).
+    part: u32,
+    /// Position in the injected sequence, and whether it is being converted.
+    jpos: u32,
+    injecting: bool,
+    /// A regular conversion was interrupted by the injected group.
+    interrupted: bool,
+    /// DDS = 0 and the DMA made its last transfer: no more requests until
+    /// CR2.DMA is set again.
+    dma_over: bool,
     /// Channel being converted, if any.
     pub converting: Option<u8>,
     /// Bumped to invalidate scheduled conversions.
@@ -102,8 +139,14 @@ impl Default for Adc {
             sqr: [0; 3],
             jsqr: 0,
             dr: 0,
+            jdr: [0; 4],
             ccr: 0,
             seq_pos: 0,
+            part: 0,
+            jpos: 0,
+            injecting: false,
+            interrupted: false,
+            dma_over: false,
             converting: None,
             gen: 0,
             die_temp: 25.0,
@@ -130,6 +173,127 @@ impl Adc {
         self.gen = gen;
         self.die_temp = die_temp;
         self.gated = gated;
+    }
+
+    /// The external trigger of the regular group, if one is enabled
+    /// (EXTEN).
+    pub fn trigger(&self) -> Option<Trigger> {
+        use Trigger::*;
+        if (self.cr2 >> 28) & 3 == 0 {
+            return None;
+        }
+        Some(match (self.cr2 >> 24) & 15 {
+            0 => Compare(0, 0),
+            1 => Compare(0, 1),
+            2 => Compare(0, 2),
+            3 => Compare(1, 1),
+            4 => Compare(1, 2),
+            5 => Compare(1, 3),
+            6 => Trgo(1),
+            7 => Compare(2, 0),
+            8 => Trgo(2),
+            9 => Compare(3, 3),
+            10 => Compare(4, 0),
+            11 => Compare(4, 1),
+            12 => Compare(4, 2),
+            15 => Exti(11),
+            // TIM8, which the F401 does not have.
+            _ => return None,
+        })
+    }
+
+    /// The external trigger of the injected group, if one is enabled
+    /// (JEXTEN).
+    pub fn injected_trigger(&self) -> Option<Trigger> {
+        use Trigger::*;
+        if (self.cr2 >> 20) & 3 == 0 {
+            return None;
+        }
+        Some(match (self.cr2 >> 16) & 15 {
+            0 => Compare(0, 3),
+            1 => Trgo(0),
+            2 => Compare(1, 0),
+            3 => Trgo(1),
+            4 => Compare(2, 1),
+            5 => Compare(2, 3),
+            6 => Compare(3, 0),
+            7 => Compare(3, 1),
+            8 => Compare(3, 2),
+            9 => Trgo(3),
+            10 => Compare(4, 3),
+            11 => Trgo(4),
+            15 => Exti(15),
+            _ => return None,
+        })
+    }
+
+    /// An edge of the injected trigger. Returns whether a conversion starts.
+    pub fn injected_edge(&mut self, rising: bool) -> bool {
+        let wanted = if rising { 1 } else { 2 };
+        (self.cr2 >> 20) & wanted != 0 && self.start_injected()
+    }
+
+    /// Start the injected group (or its next part), interrupting a regular
+    /// conversion.
+    fn start_injected(&mut self) -> bool {
+        if self.cr2 & ADON == 0 || self.gated || self.injecting {
+            return false;
+        }
+        self.interrupted = self.converting.is_some();
+        self.injecting = true;
+        self.sr |= JSTRT;
+        true
+    }
+
+    /// Conversions in the injected sequence.
+    fn injected_length(&self) -> u32 {
+        if self.cr1 & SCAN == 0 {
+            1
+        } else {
+            ((self.jsqr >> 20) & 3) + 1
+        }
+    }
+
+    /// Channel at position `i` of the injected sequence: it ends with JSQ4.
+    fn injected_channel(&self, i: u32) -> u8 {
+        let first = 3 - ((self.jsqr >> 20) & 3);
+        ((self.jsqr >> (5 * (first + i).min(3))) & 0x1F) as u8
+    }
+
+    /// Start the regular sequence, or its next part in discontinuous mode.
+    fn start_regular(&mut self) {
+        if self.cr1 & DISCEN == 0 {
+            self.seq_pos = 0;
+        }
+        self.part = 0;
+        self.sr |= STRT;
+    }
+
+    /// The DMA request line.
+    pub fn dma_request(&self) -> bool {
+        self.cr2 & DMA != 0 && self.sr & EOC != 0 && !self.dma_over
+    }
+
+    /// The DMA stream made the last transfer of its block.
+    pub fn dma_last(&mut self) {
+        self.dma_over = self.cr2 & DDS == 0;
+    }
+
+    /// An edge of the selected trigger. Returns whether a conversion starts:
+    /// EXTEN takes this edge, and the converter is on, idle and not stopped
+    /// by an overrun.
+    pub fn trigger_edge(&mut self, rising: bool) -> bool {
+        let wanted = if rising { 1 } else { 2 };
+        if (self.cr2 >> 28) & wanted == 0
+            || self.cr2 & ADON == 0
+            || self.gated
+            || self.converting.is_some()
+            || self.sr & OVR != 0
+        {
+            return false;
+        }
+        self.start_regular();
+        true
     }
 
     /// Number of conversions in the regular sequence.
@@ -204,6 +368,7 @@ impl Adc {
     /// Interrupt request line.
     pub fn irq_line(&self) -> bool {
         (self.sr & EOC != 0 && self.cr1 & EOCIE != 0)
+            || (self.sr & JEOC != 0 && self.cr1 & JEOCIE != 0)
             || (self.sr & OVR != 0 && self.cr1 & OVRIE != 0)
             || (self.sr & AWD != 0 && self.cr1 & AWDIE != 0)
     }
@@ -220,6 +385,7 @@ impl Adc {
             0x28 => self.ltr,
             0x2C..=0x34 => self.sqr[((offset - 0x2C) / 4) as usize],
             0x38 => self.jsqr,
+            0x3C..=0x48 => self.jdr[((offset - 0x3C) / 4) as usize],
             0x4C => {
                 // Reading DR clears EOC.
                 self.sr &= !EOC;
@@ -248,17 +414,24 @@ impl Adc {
             0x08 => {
                 let was_on = self.cr2 & ADON != 0;
                 let v = merge(self.cr2);
-                self.cr2 = v & !SWSTART & !(1 << 22); // start bits read as 0
+                self.cr2 = v & !SWSTART & !JSWSTART; // start bits read as 0
+                if v & DMA == 0 {
+                    self.dma_over = false;
+                }
                 if was_on && self.cr2 & ADON == 0 {
                     self.converting = None;
-                    self.sr &= !STRT;
+                    self.sr &= !(STRT | JSTRT);
+                    (self.seq_pos, self.jpos) = (0, 0);
+                    (self.injecting, self.interrupted) = (false, false);
                     self.gen = self.gen.wrapping_add(1);
                     return AdcAction::Stop;
                 }
                 // SWSTART only starts a powered converter that is idle.
                 if v & lanes & SWSTART != 0 && self.cr2 & ADON != 0 && self.converting.is_none() {
-                    self.seq_pos = 0;
-                    self.sr |= STRT;
+                    self.start_regular();
+                    return AdcAction::Start;
+                }
+                if v & lanes & JSWSTART != 0 && self.start_injected() {
                     return AdcAction::Start;
                 }
             }
@@ -283,7 +456,11 @@ impl Adc {
 
     /// Begin the conversion at the current sequence position.
     pub fn begin(&mut self, now: Cycles, clocks: &Clocks, sched: &mut Scheduler<crate::Event>) {
-        let ch = self.sequence(self.seq_pos);
+        let ch = if self.injecting {
+            self.injected_channel(self.jpos)
+        } else {
+            self.sequence(self.seq_pos)
+        };
         self.converting = Some(ch);
         self.gen = self.gen.wrapping_add(1);
         let at = now + self.conversion_cycles(ch, clocks);
@@ -296,6 +473,9 @@ impl Adc {
         let Some(ch) = self.converting.take() else {
             return false;
         };
+        if self.injecting {
+            return self.complete_injected(ch, volts);
+        }
         let code = self.code(volts);
         // Overrun: a result that nobody read is lost (detected when DMA
         // or EOCS is used, RM0368 §11.8.2).
@@ -305,19 +485,21 @@ impl Adc {
             return false;
         }
         self.dr = code;
-        // Analog watchdog on the regular group.
-        if self.cr1 & AWDEN != 0 && (self.cr1 & AWDSGL == 0 || ch as u32 == self.cr1 & 0x1F) {
-            let raw = (volts / VREF * 4096.0).floor().clamp(0.0, 4095.0) as u32;
-            if raw > self.htr || raw < self.ltr {
-                self.sr |= AWD;
-            }
-        }
+        self.watchdog(AWDEN, ch, volts);
         let last = self.seq_pos + 1 >= self.length();
         if self.cr2 & EOCS != 0 || last {
             self.sr |= EOC;
         }
+        self.part += 1;
         if !last {
             self.seq_pos += 1;
+            // Discontinuous mode: DISCNUM + 1 conversions a trigger.
+            self.cr1 & DISCEN == 0 || self.part <= (self.cr1 >> 13) & 7
+        } else if self.cr1 & JAUTO != 0 {
+            // The injected group follows by itself.
+            self.seq_pos = 0;
+            self.injecting = true;
+            self.interrupted = self.cr2 & CONT != 0;
             true
         } else if self.cr2 & CONT != 0 {
             self.seq_pos = 0;
@@ -326,6 +508,35 @@ impl Adc {
             self.seq_pos = 0;
             false
         }
+    }
+
+    /// The analog watchdog on a group (`enable`: AWDEN or JAWDEN).
+    fn watchdog(&mut self, enable: u32, ch: u8, volts: f64) {
+        if self.cr1 & enable != 0 && (self.cr1 & AWDSGL == 0 || ch as u32 == self.cr1 & 0x1F) {
+            let raw = (volts / VREF * 4096.0).floor().clamp(0.0, 4095.0) as u32;
+            if raw > self.htr || raw < self.ltr {
+                self.sr |= AWD;
+            }
+        }
+    }
+
+    /// An injected conversion finished: its result less the offset, sign
+    /// extended. Returns whether another conversion follows.
+    fn complete_injected(&mut self, ch: u8, volts: f64) -> bool {
+        let i = self.jpos as usize;
+        self.jdr[i] = (self.code(volts).wrapping_sub(self.jofr[i])) & 0xFFFF;
+        self.watchdog(JAWDEN, ch, volts);
+        self.jpos += 1;
+        let last = self.jpos >= self.injected_length();
+        if last {
+            self.jpos = 0;
+            self.sr |= JEOC;
+        } else if self.cr1 & JDISCEN == 0 {
+            return true;
+        }
+        self.injecting = false;
+        // The regular conversion it interrupted starts over.
+        std::mem::take(&mut self.interrupted)
     }
 }
 
@@ -403,5 +614,80 @@ mod tests {
         a.begin(10, &clocks(), &mut sched);
         assert!(!a.complete(2.0), "DR not read: overrun stops conversions");
         assert_eq!(a.sr & OVR, OVR);
+    }
+
+    #[test]
+    fn the_injected_group_interrupts_a_regular_conversion() {
+        let mut a = Adc::default();
+        let mut sched = Scheduler::new();
+        a.write(0x04, SCAN, u32::MAX);
+        a.write(0x34, 5, u32::MAX); // regular: channel 5
+        a.write(0x38, 1 << 20 | 2 << 10 | 3 << 15, u32::MAX); // injected: 2, 3
+        a.write(0x18, 100, u32::MAX); // JOFR2
+        a.write(0x08, ADON, u32::MAX);
+        assert_eq!(a.write(0x08, ADON | SWSTART, u32::MAX), AdcAction::Start);
+        a.begin(0, &clocks(), &mut sched);
+        assert_eq!(a.converting, Some(5));
+        assert_eq!(a.write(0x08, ADON | JSWSTART, u32::MAX), AdcAction::Start);
+        a.begin(10, &clocks(), &mut sched);
+        assert_eq!(a.converting, Some(2));
+        assert!(a.complete(1.65));
+        a.begin(20, &clocks(), &mut sched);
+        assert_eq!(a.converting, Some(3));
+        assert_eq!(a.sr & JEOC, 0);
+        assert!(a.complete(0.0), "the regular conversion starts over");
+        assert_eq!(a.sr & (JEOC | EOC), JEOC);
+        assert_eq!(a.read(0x3C), 2048);
+        assert_eq!(a.read(0x40), 0xFFFF - 99, "0 less the offset 100");
+        a.begin(30, &clocks(), &mut sched);
+        assert_eq!(a.converting, Some(5));
+        assert!(!a.complete(3.3));
+        assert_eq!(a.read(0x4C), 4095);
+    }
+
+    #[test]
+    fn jauto_and_discontinuous_mode() {
+        let mut a = Adc::default();
+        let mut sched = Scheduler::new();
+        a.write(0x04, SCAN | JAUTO, u32::MAX);
+        a.write(0x34, 5, u32::MAX);
+        a.write(0x38, 7 << 15, u32::MAX);
+        a.write(0x08, ADON, u32::MAX);
+        a.write(0x08, ADON | SWSTART, u32::MAX);
+        a.begin(0, &clocks(), &mut sched);
+        assert!(a.complete(1.0));
+        a.begin(1, &clocks(), &mut sched);
+        assert_eq!(a.converting, Some(7));
+        assert!(!a.complete(1.0));
+        // Three channels, two a trigger.
+        a.write(0x04, SCAN | DISCEN | 1 << 13, u32::MAX);
+        a.write(0x2C, 2 << 20, u32::MAX);
+        a.write(0x34, 1 | 2 << 5 | 3 << 10, u32::MAX);
+        let mut seen = vec![];
+        for _ in 0..3 {
+            assert_eq!(a.write(0x08, ADON | SWSTART, u32::MAX), AdcAction::Start);
+            loop {
+                a.begin(2, &clocks(), &mut sched);
+                seen.push(a.converting.unwrap());
+                if !a.complete(1.0) {
+                    break;
+                }
+            }
+            seen.push(99);
+        }
+        assert_eq!(seen, [1, 2, 99, 3, 99, 1, 2, 99]);
+    }
+
+    #[test]
+    fn without_dds_the_dma_requests_end_with_the_block() {
+        let mut a = Adc::default();
+        for (dds, again) in [(0, false), (DDS, true)] {
+            a.write(0x08, ADON, u32::MAX);
+            a.write(0x08, ADON | DMA | dds, u32::MAX);
+            a.sr |= EOC;
+            assert!(a.dma_request());
+            a.dma_last();
+            assert_eq!(a.dma_request(), again);
+        }
     }
 }

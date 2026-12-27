@@ -80,13 +80,16 @@ impl Exti {
         }
     }
 
-    /// The source of `line` changed level.
-    pub fn edge(&mut self, line: u8, rising: bool) {
+    /// The source of `line` changed level. Returns whether the line's
+    /// interrupt or event was raised.
+    pub fn edge(&mut self, line: u8, rising: bool) -> bool {
         let bit = 1 << line;
         let armed = if rising { self.rtsr } else { self.ftsr };
-        if armed & bit != 0 {
-            self.trigger(bit);
+        if armed & bit == 0 {
+            return false;
         }
+        self.trigger(bit);
+        (self.imr | self.emr) & bit != 0
     }
 
     /// NVIC lines currently requesting an interrupt.

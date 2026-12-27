@@ -899,6 +899,58 @@ fn spi_sd_logger_formats_the_card_and_appends_csv_lines() {
 // ------------------------------------- timer slave modes, TRGO, ETR
 
 #[test]
+#[ignore = "needs arm-none-eabi-gcc build of firmware/hal-adc-timer"]
+fn a_timer_and_the_dma_sample_the_adc_at_an_exact_rate() {
+    use simucleo_nucleo::{BusCatalog, Circuit};
+    let n = "nucleo";
+    let circuit: Circuit = serde_json::from_value(serde_json::json!({
+        "parts": [
+            {"id": "nucleo", "kind": "nucleo-f401re"},
+            {"id": "pot", "kind": "potentiometer", "props": {"ohms": "10k", "position": 0.5}}
+        ],
+        "wires": [
+            wire_json((n, "3V3"), ("pot", "1")),
+            wire_json(("pot", "W"), (n, "A0")),
+            wire_json(("pot", "2"), (n, "GND"))
+        ]
+    }))
+    .unwrap();
+    let signals = [("A0", "PA0"), ("3V3", "3V3"), ("GND", "GND")]
+        .into_iter()
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+        .collect();
+    let mut board = Nucleo::new();
+    board
+        .load_elf(&hal_firmware("hal-adc-timer", "hal-adc-timer"))
+        .unwrap();
+    board.set_circuit(&circuit, &BusCatalog::default(), &signals);
+    board.run_for_ns(550e6);
+    let text = console_text(&mut board);
+    assert!(
+        text.contains("1000 Hz: 100 samples in 100 ms, mean 1.6"),
+        "{text}"
+    );
+    assert_eq!(text.matches("1000 Hz: 100 samples").count(), 4, "{text}");
+    for line in [
+        "5000 Hz: 100 samples in  20 ms",
+        " 200 Hz: 100 samples in 500 ms",
+    ] {
+        board.set_user_button(true);
+        board.run_for_ns(50e6);
+        board.set_user_button(false);
+        board.run_for_ns(1600e6);
+        let text = console_text(&mut board);
+        assert!(text.contains(line), "{text}");
+    }
+    assert!(board.bus.warnings.is_empty(), "{:?}", board.bus.warnings);
+    assert!(
+        board.bus.regs.accesses.is_empty(),
+        "unmodelled: {:?}",
+        board.bus.regs.accesses
+    );
+}
+
+#[test]
 #[ignore = "needs arm-none-eabi-gcc build of firmware/hal-timer-sync"]
 fn timers_measure_a_frequency_and_give_one_pulses_by_themselves() {
     use simucleo_nucleo::{BusCatalog, Circuit};
@@ -3213,6 +3265,62 @@ fn printed_rpm(text: &str) -> f64 {
         .find(|l| l.contains(" rpm "))
         .unwrap_or_else(|| panic!("no rpm line in {text:?}"));
     last.rsplit(' ').next().unwrap().parse().unwrap()
+}
+
+#[test]
+#[ignore = "needs arm-none-eabi-gcc build of firmware/hal-bldc-hall-timer"]
+fn bldc_is_commutated_by_the_hall_timer() {
+    let (mut circuit, mut signals) = (bldc_pwm_circuit(0.5), m23_signals());
+    // Hall A on A0 (TIM2_CH1), the pot on A1.
+    for w in &mut circuit.wires {
+        let parts = [w.a.part.clone(), w.b.part.clone()];
+        for end in [&mut w.a, &mut w.b] {
+            if end.part == "nucleo" && end.pin == "A0" && parts.contains(&"pot".into()) {
+                end.pin = "A1".into();
+            } else if end.part == "nucleo" && end.pin == "D3" {
+                end.pin = "A0".into();
+            } else if end.part == "nucleo" && end.pin == "D4" {
+                end.pin = "D3".into();
+            }
+        }
+    }
+    for (name, pin) in [("A0", "PA0"), ("A1", "PA1"), ("D3", "PB3")] {
+        signals.insert(name.into(), pin.into());
+    }
+    let mut board = Nucleo::new();
+    board
+        .load_elf(&hal_firmware("hal-bldc-hall-timer", "hal-bldc-hall-timer"))
+        .unwrap();
+    board.set_circuit(&circuit, &simucleo_nucleo::BusCatalog::default(), &signals);
+    board.run_for_ns(1500e6);
+    let v = board.circuit_frame(1.5);
+    let half = part_visual(&v, "mot").rpm.unwrap();
+    assert!(half > 1200.0 && half < 2100.0, "{half}");
+    let text = console_text(&mut board);
+    assert!(
+        (printed_rpm(&text) - half).abs() < 150.0,
+        "{text} vs {half}"
+    );
+    assert!(!motor_view(&v, "br").shoot_through);
+    // The bridge switches 20 us after the hall edge has passed the filter
+    // (256 / 84 us), whatever the interrupt does: INHA (D7) goes quiet or
+    // starts only then. Look at INLA..INLC going low for a forced step.
+    set_part_props(
+        &mut board,
+        &mut circuit,
+        "pot",
+        serde_json::json!({"position": 0.1}),
+        &signals,
+    );
+    board.run_for_ns(1500e6);
+    let fast = part_visual(&board.circuit_frame(1.5), "mot").rpm.unwrap();
+    assert!(fast > half * 1.5 && fast < 3400.0, "{half} → {fast}");
+    assert!(board.bus.warnings.is_empty(), "{:?}", board.bus.warnings);
+    assert!(
+        board.circuit_warnings().is_empty(),
+        "{:?}",
+        board.circuit_warnings()
+    );
 }
 
 #[test]

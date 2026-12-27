@@ -615,11 +615,36 @@ impl Stm32f401Bus {
         self.reschedule_timer(i);
     }
 
-    /// Pass what happened on a timer's TRGO on to the timers it triggers.
+    /// The source `from` of ADC triggers changed level (`rising`) at `time`.
+    fn adc_trigger(&mut self, from: adc::Trigger, rising: bool, time: Cycles) {
+        let injected = self.adc.injected_trigger() == Some(from) && self.adc.injected_edge(rising);
+        let regular = self.adc.trigger() == Some(from) && self.adc.trigger_edge(rising);
+        if injected || regular {
+            let clocks = self.clocks;
+            self.adc.begin(time, &clocks, &mut self.sched);
+        }
+    }
+
+    /// Pass what happened on a timer's TRGO on to the timers it triggers
+    /// and to the ADC.
     fn pass_trgo(&mut self, i: usize, time: Cycles) {
+        for ch in 0..4 {
+            if let Some(level) = self.timers[i].take_cc(ch) {
+                self.adc_trigger(adc::Trigger::Compare(i, ch), level, time);
+            }
+        }
         let Some((pulses, level)) = self.timers[i].take_trgo() else {
             return;
         };
+        let from = adc::Trigger::Trgo(i);
+        if pulses > 0 {
+            // A pulse has both edges: the second finds the ADC busy.
+            self.adc_trigger(from, true, time);
+            self.adc_trigger(from, false, time);
+        }
+        if let Some(level) = level {
+            self.adc_trigger(from, level, time);
+        }
         for j in 0..self.timers.len() {
             if self.timer_master(j) == Some(i) {
                 self.timers[j].itr_edge(pulses, level, time);
@@ -633,29 +658,33 @@ impl Stm32f401Bus {
         timer::itr_source(i, self.timers[i].itr()?)
     }
 
-    /// Tell the timers whether another one listens to their TRGO (a slave
-    /// controller was set up anew).
+    /// Tell the timers who listens to their TRGO and compare outputs (a
+    /// slave controller or the ADC was set up anew).
     fn update_timer_links(&mut self) {
         let masters: [Option<usize>; 8] = std::array::from_fn(|i| self.timer_master(i));
+        let adc = [self.adc.trigger(), self.adc.injected_trigger()];
         for i in 0..self.timers.len() {
-            if self.timers[i].listen_trgo(masters.contains(&Some(i))) {
+            let trgo = masters.contains(&Some(i)) || adc.contains(&Some(adc::Trigger::Trgo(i)));
+            let cc = [0, 1, 2, 3].map(|ch| adc.contains(&Some(adc::Trigger::Compare(i, ch))));
+            let changed = self.timers[i].listen_trgo(trgo);
+            if self.timers[i].listen_cc(cc) || changed {
                 self.reschedule_timer(i);
             }
         }
     }
 
-    /// The levels on the trigger inputs of the timers in a slave mode, for
-    /// a routing that changed without an edge.
+    /// The levels on the inputs of the timers that listen to them, for a
+    /// routing that changed without an edge.
     fn update_trigger_levels(&mut self, time: Cycles) {
         for i in 0..self.timers.len() {
-            if !self.timers[i].is_slave() {
+            if !self.timers[i].has_inputs() {
                 continue;
             }
             let high = |port: u8, pin: u8, af: u8| {
                 let g = &self.gpio[port as usize];
                 g.mode(pin) == gpio::PinMode::Alternate && g.af(pin) == af && g.level(pin)
             };
-            let ti = [0, 1].map(|n| {
+            let pins = [0, 1, 2, 3].map(|n| {
                 timer::PIN_MAP
                     .iter()
                     .any(|&(p, pin, af, t, ch)| (t as usize, ch) == (i, n) && high(p, pin, af))
@@ -664,7 +693,7 @@ impl Stm32f401Bus {
                 .iter()
                 .any(|&(p, pin, af, t)| t as usize == i && high(p, pin, af));
             let itr = self.timer_master(i).is_some_and(|m| self.timers[m].trgo());
-            if self.timers[i].set_trigger_levels(ti, etr, itr, time) {
+            if self.timers[i].set_trigger_levels(pins, etr, itr, time) {
                 self.reschedule_timer(i);
             }
         }
@@ -774,7 +803,11 @@ impl Stm32f401Bus {
         }
         for line in (0..16u8).filter(|l| changed & (1 << l) != 0) {
             if self.exti_source(line) == port {
-                self.exti.edge(line, new & (1 << line) != 0);
+                let raised = self.exti.edge(line, new & (1 << line) != 0);
+                if raised {
+                    self.adc_trigger(adc::Trigger::Exti(line), true, time);
+                    self.adc_trigger(adc::Trigger::Exti(line), false, time);
+                }
             }
         }
         // Timer inputs (input capture, slave trigger) on alternate-function pins.
@@ -786,23 +819,17 @@ impl Stm32f401Bus {
             if g.mode(pin) != gpio::PinMode::Alternate || g.af(pin) != af {
                 continue;
             }
-            if !(0..TIMERS[ti as usize].channels as usize)
-                .any(|c| self.timers[ti as usize].is_input(c))
-                && !self.timers[ti as usize].triggered_by_ti(ch as usize)
-            {
+            if !self.timers[ti as usize].uses_pin(ch as usize) {
                 continue;
             }
             // The other input of the TI1/TI2 pair (encoder mode).
-            let other = timer::PIN_MAP
-                .iter()
-                .find(|&&(op, opin, oaf, oti, och)| {
-                    oti == ti
-                        && och == ch ^ 1
-                        && self.gpio[op as usize].mode(opin) == gpio::PinMode::Alternate
-                        && self.gpio[op as usize].af(opin) == oaf
-                })
-                .map(|&(op, opin, ..)| self.gpio[op as usize].level(opin));
-            self.timers[ti as usize].input_edge(ch as usize, new & (1 << pin) != 0, time, other);
+            let pair = timer::PIN_MAP.iter().any(|&(op, opin, oaf, oti, och)| {
+                oti == ti
+                    && och == ch ^ 1
+                    && self.gpio[op as usize].mode(opin) == gpio::PinMode::Alternate
+                    && self.gpio[op as usize].af(opin) == oaf
+            });
+            self.timers[ti as usize].input_edge(ch as usize, new & (1 << pin) != 0, time, pair);
             self.reschedule_timer(ti as usize);
         }
         for &(p, pin, af, ti) in timer::ETR_PINS {
@@ -1347,9 +1374,11 @@ impl Stm32f401Bus {
                 let s = &self.spi[i as usize];
                 s.cr2 & 1 != 0 && s.sr & spi::RXNE != 0
             }
-            Request::Adc1 => self.adc.cr2 & (1 << 8) != 0 && self.adc.sr & adc::EOC != 0,
+            Request::Adc1 => self.adc.dma_request(),
             Request::TimUp(t) => self.timers[t as usize].dma_req & 1 != 0,
             Request::TimCh(t, c) => self.timers[t as usize].dma_req & (2 << c) != 0,
+            Request::TimTrig(t) => self.timers[t as usize].dma_req & timer::DMA_TRIG != 0,
+            Request::TimCom(t) => self.timers[t as usize].dma_req & timer::DMA_COM != 0,
         }
     }
 
@@ -1389,11 +1418,19 @@ impl Stm32f401Bus {
                         Ok(v) => self.write_inner(t.dst, size, v).is_ok(),
                         Err(_) => false,
                     };
+                    let last = self.dma[d].streams[i].ndtr == 1;
                     // Timer requests are events: one transfer serves one.
                     for r in reqs {
                         match r {
+                            Request::Adc1 if last => self.adc.dma_last(),
                             Request::TimUp(tm) => self.timers[tm as usize].dma_req &= !1,
                             Request::TimCh(tm, c) => self.timers[tm as usize].dma_req &= !(2 << c),
+                            Request::TimTrig(tm) => {
+                                self.timers[tm as usize].dma_req &= !timer::DMA_TRIG
+                            }
+                            Request::TimCom(tm) => {
+                                self.timers[tm as usize].dma_req &= !timer::DMA_COM
+                            }
                             _ => {}
                         }
                     }
@@ -1500,6 +1537,7 @@ impl Stm32f401Bus {
                 self.dma[(name == "DMA2") as usize].reset();
             } else if name == "ADC1" {
                 self.adc.reset();
+                self.update_timer_links();
             } else if let Some(p) = regmap::peripheral_by_name(name) {
                 self.regs.reset_block(p.base);
             }
@@ -1814,11 +1852,16 @@ impl Stm32f401Bus {
                 return;
             }
             map::ADC1_BASE => {
-                if !self.gated(0x44, 8, "ADC1", "RCC.APB2ENR.ADC1EN")
-                    && self.adc.write(off, value, lanes) == AdcAction::Start
-                {
+                if self.gated(0x44, 8, "ADC1", "RCC.APB2ENR.ADC1EN") {
+                    return;
+                }
+                let trigger = (self.adc.trigger(), self.adc.injected_trigger());
+                if self.adc.write(off, value, lanes) == AdcAction::Start {
                     let (now, clocks) = (self.now, self.clocks);
                     self.adc.begin(now, &clocks, &mut self.sched);
+                }
+                if (self.adc.trigger(), self.adc.injected_trigger()) != trigger {
+                    self.update_timer_links();
                 }
                 return;
             }
@@ -1886,7 +1929,8 @@ impl Stm32f401Bus {
                 let now = self.now;
                 self.timers[i].sync(now);
                 self.timers[i].write(off, value, lanes, now);
-                if off == 0x08 {
+                // CR2, SMCR, CCMR1, CCMR2: what the trigger is used for.
+                if matches!(off, 0x04 | 0x08 | 0x18 | 0x1C) {
                     self.update_timer_links();
                 }
                 self.timer_changed(i, now);
@@ -2780,6 +2824,7 @@ mod tests {
 
     // ------------------------------------------ timer slave controller
 
+    const TIM1: u32 = 0x4001_0000;
     const TIM2: u32 = 0x4000_0000;
     const TIM3: u32 = 0x4000_0400;
     const TIM4: u32 = 0x4000_0800;
@@ -3064,5 +3109,183 @@ mod tests {
         set(&mut bus, TIM2 + 0x14, 1); // UG
         go(&mut bus, 2000);
         assert!(bus.read_u32(TIM3 + CNT).unwrap() <= 2);
+    }
+
+    #[test]
+    fn an_input_filter_drops_glitches_and_delays_edges() {
+        // TIM2 counts edges on PA0 (TI1FP1) through IC1F = 3: 8 cycles.
+        let mut bus = timer_bus();
+        alternate(&mut bus, 0, 0, 1);
+        base(&mut bus, TIM2, 0, 0xFFFF);
+        set(&mut bus, TIM2 + CCMR1, 1 | 3 << 4);
+        set(&mut bus, TIM2 + CCER, 1);
+        set(&mut bus, TIM2 + CR1, 1);
+        pulse(&mut bus, 0, 0, 1000, 7);
+        go(&mut bus, 1100);
+        assert_eq!(bus.read_u32(TIM2 + SR).unwrap() & 2, 0, "a glitch");
+        pulse(&mut bus, 0, 0, 2000, 9);
+        go(&mut bus, 2100);
+        let t0 = bus.read_u32(TIM2 + CNT).unwrap();
+        assert_eq!(t0 - bus.read_u32(TIM2 + CCR1).unwrap(), 2100 - 2008);
+        // A glitch low inside a long pulse: still one edge.
+        set(&mut bus, TIM2 + SMCR, 7 | 5 << 4);
+        set(&mut bus, TIM2 + CNT, 0);
+        go(&mut bus, 3000);
+        bus.set_external(0, 0, Some(true));
+        go(&mut bus, 3100);
+        bus.set_external(0, 0, Some(false));
+        go(&mut bus, 3105);
+        bus.set_external(0, 0, Some(true));
+        go(&mut bus, 3200);
+        assert_eq!(bus.read_u32(TIM2 + CNT).unwrap(), 1);
+    }
+
+    #[test]
+    fn the_etr_filter_drops_glitches() {
+        // TIM3 counts ETR on PD2, ETF = 2: 4 cycles.
+        let mut bus = timer_bus();
+        alternate(&mut bus, 3, 2, 2);
+        base(&mut bus, TIM3, 0, 0xFFFF);
+        set(&mut bus, TIM3 + SMCR, 1 << 14 | 2 << 8);
+        set(&mut bus, TIM3 + CR1, 1);
+        for (at, width) in [(100, 3), (200, 5), (300, 50), (400, 1)] {
+            pulse(&mut bus, 3, 2, at, width);
+        }
+        go(&mut bus, 500);
+        assert_eq!(bus.read_u32(TIM3 + CNT).unwrap(), 2);
+    }
+
+    #[test]
+    fn the_hall_interface_times_the_sectors_and_commutates_tim1() {
+        // TIM4 as HAL_TIMEx_HallSensor_Init sets it up: TI1 = CH1 ^ CH2 ^ CH3
+        // (PB6–PB8), capture on TRC (TI1F_ED), reset mode; OC2REF 10 cycles
+        // later goes to TIM1 (ITR3) as the commutation trigger.
+        let mut bus = timer_bus();
+        let gpiob = map::GPIOA_BASE + 0x400;
+        for pin in 6..9 {
+            bus.set_external(1, pin, Some(pin == 6));
+        }
+        set(&mut bus, gpiob + 0x20, 2 << 24 | 2 << 28);
+        set(&mut bus, gpiob + 0x24, 2);
+        set(&mut bus, gpiob, 2 << 12 | 2 << 14 | 2 << 16);
+        base(&mut bus, TIM4, 0, 0xFFFF);
+        set(&mut bus, TIM4 + CCMR1, 3 | 7 << 12);
+        set(&mut bus, TIM4 + CCR1 + 4, 10);
+        set(&mut bus, TIM4 + CCER, 1);
+        set(&mut bus, TIM4 + CR2, 1 << 7 | 5 << 4);
+        set(&mut bus, TIM4 + SMCR, 4 | 4 << 4);
+        // TIM1: CCPC and CCUS, CH1 forced active once CC1E is taken over.
+        set(&mut bus, TIM1 + CR2, 1 | 1 << 2);
+        set(&mut bus, TIM1 + SMCR, 3 << 4);
+        go(&mut bus, 50);
+        set(&mut bus, TIM4 + CR1, 1);
+        go(&mut bus, 100);
+        set(&mut bus, TIM1 + CCER, 1);
+        set(&mut bus, TIM1 + SR, 0);
+        // 100, 110, 010, 011, 001, 101: one line changes each time.
+        for (k, (pin, level)) in [(7, true), (6, false), (8, true), (7, false)]
+            .into_iter()
+            .enumerate()
+        {
+            let at = 1000 * (k as Cycles + 1);
+            go(&mut bus, at);
+            bus.set_external(1, pin, Some(level));
+            go(&mut bus, at + 5);
+            if k > 0 {
+                assert_eq!(bus.read_u32(TIM4 + CCR1).unwrap(), 1000, "sector {k}");
+            }
+            assert_eq!(bus.read_u32(TIM4 + CNT).unwrap(), 5, "restarted");
+            assert_eq!(bus.read_u32(TIM1 + SR).unwrap() & 1 << 5, 0, "not yet");
+            go(&mut bus, at + 20);
+            assert_ne!(bus.read_u32(TIM1 + SR).unwrap() & 1 << 5, 0, "COMIF");
+            set(&mut bus, TIM1 + SR, 0);
+        }
+    }
+
+    #[test]
+    fn a_trigger_requests_dma() {
+        // PA6 (TIM3_CH1, TI1FP1) in trigger mode with TDE: DMA1 stream 4
+        // channel 5 copies TIM3's counter register block to SRAM.
+        let mut bus = timer_bus();
+        set(&mut bus, map::RCC_BASE + 0x30, 0xF | 1 << 21);
+        alternate(&mut bus, 0, 6, 2);
+        base(&mut bus, TIM3, 0, 0xFFFF);
+        set(&mut bus, TIM3 + SMCR, 6 | 5 << 4);
+        set(&mut bus, TIM3 + 0x0C, 1 << 14);
+        let s4 = map::DMA1_BASE + 0x10 + 0x18 * 4;
+        set(&mut bus, s4 + 4, 2);
+        set(&mut bus, s4 + 8, TIM3 + ARR);
+        set(&mut bus, s4 + 12, 0x2000_0100);
+        // Channel 5, words, memory increment, peripheral to memory.
+        set(&mut bus, s4, 5 << 25 | 2 << 13 | 2 << 11 | 1 << 10 | 1);
+        assert_eq!(bus.read_u32(0x2000_0100).unwrap(), 0);
+        pulse(&mut bus, 0, 6, 100, 10);
+        go(&mut bus, 200);
+        assert_eq!(bus.read_u32(0x2000_0100).unwrap(), 0xFFFF);
+        assert_eq!(bus.read_u32(0x2000_0104).unwrap(), 0, "one per trigger");
+        assert_eq!(bus.read_u32(s4 + 4).unwrap(), 1);
+    }
+
+    /// ADC1 on, channel 17 (VREFINT) at 3 cycles, with `cr2` added.
+    fn adc_on(bus: &mut Stm32f401Bus, cr2: u32) {
+        let adc = map::ADC1_BASE;
+        set(bus, map::RCC_BASE + 0x44, 7 << 16 | 1 | 1 << 8 | 1 << 14);
+        set(bus, adc + 0x304, 1 << 23);
+        set(bus, adc + 0x34, 17);
+        set(bus, adc + 0x08, 1 | cr2);
+    }
+
+    /// Conversions finished up to `t`, looking every 10 cycles.
+    fn conversions(bus: &mut Stm32f401Bus, from: Cycles, t: Cycles) -> u32 {
+        let mut n = 0;
+        for at in (from..=t).step_by(10) {
+            go(bus, at);
+            if bus.adc.sr & adc::EOC != 0 {
+                n += 1;
+                bus.read_u32(map::ADC1_BASE + 0x4C).unwrap();
+            }
+        }
+        n
+    }
+
+    #[test]
+    fn a_timer_starts_adc_conversions() {
+        // TIM3's update every 1000 cycles, EXTSEL = TIM3_TRGO, rising.
+        let mut bus = timer_bus();
+        base(&mut bus, TIM3, 0, 999);
+        set(&mut bus, TIM3 + CR2, 2 << 4);
+        adc_on(&mut bus, 1 << 28 | 8 << 24);
+        set(&mut bus, TIM3 + CR1, 1);
+        assert_eq!(conversions(&mut bus, 10, 10_500), 10);
+        // Without the trigger enabled the timer is left alone again.
+        set(&mut bus, map::ADC1_BASE + 0x08, 1);
+        assert_eq!(conversions(&mut bus, 10_510, 15_000), 0);
+        assert_eq!(bus.timers[2].next_event(), None);
+
+        // TIM2_CC2's PWM output: one edge a period, or both.
+        for (exten, n) in [(1, 10), (2, 10), (3, 20)] {
+            let mut bus = timer_bus();
+            set(&mut bus, TIM2 + CCMR1, 6 << 12);
+            set(&mut bus, TIM2 + CCR1 + 4, 500);
+            base(&mut bus, TIM2, 0, 999);
+            adc_on(&mut bus, exten << 28 | 3 << 24);
+            set(&mut bus, TIM2 + CR1, 1);
+            assert_eq!(conversions(&mut bus, 10, 2000), 0, "CC2E is off");
+            set(&mut bus, TIM2 + CCER, 1 << 4);
+            conversions(&mut bus, 2010, 2100);
+            assert_eq!(conversions(&mut bus, 2110, 12_100), n, "EXTEN {exten}");
+        }
+    }
+
+    #[test]
+    fn exti_line_11_starts_an_adc_conversion() {
+        let mut bus = timer_bus();
+        adc_on(&mut bus, 1 << 28 | 15 << 24);
+        set(&mut bus, map::EXTI_BASE + 0x04, 1 << 11); // EMR
+        set(&mut bus, map::EXTI_BASE + 0x08, 1 << 11); // RTSR
+        bus.set_external(0, 11, Some(false));
+        assert_eq!(conversions(&mut bus, 10, 500), 0);
+        pulse(&mut bus, 0, 11, 600, 10);
+        assert_eq!(conversions(&mut bus, 620, 1500), 1);
     }
 }

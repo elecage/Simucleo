@@ -47,6 +47,10 @@ pub enum Request {
     TimUp(u8),
     /// Timer index and channel 0–3.
     TimCh(u8, u8),
+    /// Timer index, trigger event.
+    TimTrig(u8),
+    /// Timer index, commutation event.
+    TimCom(u8),
 }
 
 use Request::*;
@@ -66,21 +70,27 @@ const DMA1_MAP: &[(u8, u8, Request)] = &[
     (6, 2, TimUp(3)),
     (7, 2, TimCh(3, 2)),
     (1, 3, TimUp(1)),
+    (1, 3, TimCh(1, 2)),
     (5, 3, TimCh(1, 0)),
     (6, 3, TimCh(1, 1)),
+    (6, 3, TimCh(1, 3)),
+    (7, 3, TimUp(1)),
     (7, 3, TimCh(1, 3)),
     (5, 4, UsartRx(1)),
     (6, 4, UsartTx(1)),
     (2, 5, TimUp(2)),
     (4, 5, TimCh(2, 0)),
+    (4, 5, TimTrig(2)),
     (5, 5, TimCh(2, 1)),
     (7, 5, TimCh(2, 2)),
     (2, 5, TimCh(2, 3)),
     (0, 6, TimCh(4, 2)),
     (0, 6, TimUp(4)),
     (1, 6, TimCh(4, 3)),
+    (1, 6, TimTrig(4)),
     (2, 6, TimCh(4, 0)),
     (3, 6, TimCh(4, 3)),
+    (3, 6, TimTrig(4)),
     (4, 6, TimCh(4, 1)),
     (6, 6, TimUp(4)),
 ];
@@ -104,10 +114,13 @@ const DMA2_MAP: &[(u8, u8, Request)] = &[
     (4, 5, SpiTx(3)),
     (6, 5, UsartTx(2)),
     (7, 5, UsartTx(2)),
+    (0, 6, TimTrig(0)),
     (1, 6, TimCh(0, 0)),
     (2, 6, TimCh(0, 1)),
     (3, 6, TimCh(0, 0)),
     (4, 6, TimCh(0, 3)),
+    (4, 6, TimTrig(0)),
+    (4, 6, TimCom(0)),
     (5, 6, TimUp(0)),
     (6, 6, TimCh(0, 2)),
 ];

@@ -41,14 +41,14 @@ function tiltedBoard(roll: number, pitch: number, cx: number, cy: number, size: 
     .join(" ");
 }
 
-const MPU_PINS = ["VCC", "GND", "SCL", "SDA"];
+const MPU_PINS = ["VCC", "GND", "SCL", "SDA", "INT"];
 
 export const mpu6050: PartDef = {
   kind: "mpu6050",
   name: t("가속도·자이로 (MPU-6050)"),
   category: "sensor",
   description:
-    t("GY-521 모듈. I2C 주소 0x68 (AD0을 High로 하면 0x69). 처음엔 잠자기 상태(PWR_MGMT_1 0x6B = 0x40)라 0x6B에 0을 써서 깨워야 측정값이 나옵니다. 0x3B부터 14바이트: 가속도 X·Y·Z, 온도(°C = 값/340 + 36.53), 자이로 X·Y·Z (빅엔디언 int16). 감도: ±2 g 16384 LSB/g, ±250 °/s 131 LSB/(°/s) (0x1C, 0x1B로 범위 변경). 가운데 기판을 마우스로 끌면 기울어집니다 — 좌우는 roll, 위아래는 pitch, 끄는 동안 그 속도가 자이로 값이 됩니다. 빠르게 왔다 갔다 끌거나 '흔들기' 버튼을 누르면 흔들립니다: 0.5초쯤 잦아드는 가속도(ax·ay·az, g)가 중력에 더해집니다. 모듈 가장자리를 끌면 옮겨집니다."),
+    t("GY-521 모듈. I2C 주소 0x68 (AD0을 High로 하면 0x69). 처음엔 잠자기 상태(PWR_MGMT_1 0x6B = 0x40)라 0x6B에 0을 써서 깨워야 측정값이 나옵니다. 0x3B부터 14바이트: 가속도 X·Y·Z, 온도(°C = 값/340 + 36.53), 자이로 X·Y·Z (빅엔디언 int16). 감도: ±2 g 16384 LSB/g, ±250 °/s 131 LSB/(°/s) (0x1C, 0x1B로 범위 변경). 가운데 기판을 마우스로 끌면 기울어집니다 — 좌우는 roll, 위아래는 pitch, 끄는 동안 그 속도가 자이로 값이 됩니다. 빠르게 왔다 갔다 끌거나 '흔들기' 버튼을 누르면 흔들립니다: 0.5초쯤 잦아드는 가속도(ax·ay·az, g)가 중력에 더해집니다. 모듈 가장자리를 끌면 옮겨집니다. INT 핀은 새 측정값이 준비되거나(INT_ENABLE 0x38 비트 0) FIFO가 넘칠 때(비트 4) 신호를 보내고, FIFO(0x23, 0x6A, 0x72–0x74)에 측정값을 1024바이트까지 모을 수 있습니다."),
   w: 8,
   h: 9,
   pins: MPU_PINS.map((id, i) => ({ id, x: 2 + i, y: 9, label: id })),

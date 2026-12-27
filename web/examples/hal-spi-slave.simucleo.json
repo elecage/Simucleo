@@ -1,0 +1,37 @@
+{
+  "format": "simucleo-project",
+  "version": 1,
+  "name": "SPI 마스터와 슬레이브 (보드 한 장)",
+  "parts": [{ "id": "nucleo", "kind": "nucleo-f401re", "x": 4, "y": 2, "props": {} }],
+  "wires": [
+    {
+      "id": "w1",
+      "a": { "part": "nucleo", "pin": "CN10_16" },
+      "b": { "part": "nucleo", "pin": "D10" },
+      "color": "#fb8c00",
+      "points": [{ "x": 22, "y": 1 }, { "x": 23, "y": 1 }]
+    },
+    {
+      "id": "w2",
+      "a": { "part": "nucleo", "pin": "D11" },
+      "b": { "part": "nucleo", "pin": "CN10_26" },
+      "color": "#8e24aa",
+      "points": [{ "x": 22, "y": 0 }, { "x": 27, "y": 0 }]
+    },
+    {
+      "id": "w3",
+      "a": { "part": "nucleo", "pin": "D12" },
+      "b": { "part": "nucleo", "pin": "CN10_28" },
+      "color": "#43a047",
+      "points": [{ "x": 21, "y": -1 }, { "x": 28, "y": -1 }]
+    },
+    {
+      "id": "w4",
+      "a": { "part": "nucleo", "pin": "D13" },
+      "b": { "part": "nucleo", "pin": "CN10_30" },
+      "color": "#1e88e5",
+      "points": [{ "x": 20, "y": -2 }, { "x": 29, "y": -2 }]
+    }
+  ],
+  "firmware": { "name": "hal-spi-slave", "example": "hal-spi-slave.elf" }
+}

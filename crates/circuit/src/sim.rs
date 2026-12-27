@@ -538,6 +538,9 @@ pub struct CircuitSim {
     drives: Option<Vec<Drive>>,
     current: Option<Rc<Solution>>,
     last_time: Cycles,
+    /// When [`CircuitSim::update`] last ran, whether or not anything
+    /// changed (`last_time` stays when nothing did).
+    updated_at: Cycles,
     frame_start: Cycles,
     pub warnings: BTreeSet<String>,
     /// The warnings about part values (bad resistance), redone on rebuild.
@@ -998,6 +1001,7 @@ impl CircuitSim {
             drives: None,
             current: None,
             last_time: time,
+            updated_at: time,
             frame_start: time,
             warnings: BTreeSet::new(),
             value_warnings: Vec::new(),
@@ -1067,7 +1071,10 @@ impl CircuitSim {
         let elapsed = self.seconds_at(self.last_time);
         for d in self.devices.values_mut() {
             match d {
-                Device::Rtc(r) => r.epoch_at_zero += elapsed,
+                Device::Rtc(r) => {
+                    r.advance(elapsed);
+                    r.epoch_at_zero += elapsed;
+                }
                 Device::Oled(o) => **o = Ssd1306::new(o.address),
                 Device::Aht(a) => *a = Aht20::new(a.temp, a.humidity),
                 Device::Sd(sd) => sd.power_cycle(),
@@ -1145,6 +1152,7 @@ impl CircuitSim {
         self.drives = None;
         self.current = None;
         self.last_time = time;
+        self.updated_at = time;
         self.frame_start = time;
         for slot in &mut self.visuals {
             slot.acc.iter_mut().for_each(|a| *a = 0.0);
@@ -3129,6 +3137,20 @@ impl CircuitSim {
                             minus,
                         });
                     }
+                    // The clock's INT/SQW (open drain, pulled up on the
+                    // module) and the motion sensor's INT.
+                    if p.kind == "rtc-ds3231" {
+                        let sqw = node(pin("SQW"), &mut map);
+                        elements.push(Element::Resistor {
+                            a: vcc,
+                            b: sqw,
+                            r: 4_700.0,
+                        });
+                        dev_outputs.push((p.id.clone(), sqw, 0));
+                    }
+                    if p.kind == "mpu6050" {
+                        dev_outputs.push((p.id.clone(), node(pin("INT"), &mut map), 0));
+                    }
                     if p.kind == "pca9685" {
                         for ch in 0..16 {
                             let n = node(pin(&format!("PWM{ch}")), &mut map);
@@ -3192,6 +3214,8 @@ impl CircuitSim {
                             a.humidity = prop_f64(p, "humidity", 50.0).clamp(0.0, 100.0);
                         }
                         Some(Device::Imu(m)) => {
+                            // Samples so far were taken before the change.
+                            m.run(now_s);
                             m.temp = temp;
                             m.roll = prop_f64(p, "roll", 0.0);
                             m.pitch = prop_f64(p, "pitch", 0.0);
@@ -3777,6 +3801,7 @@ impl CircuitSim {
     /// may have changed.
     pub fn update(&mut self, time: Cycles, drives: &[Drive]) -> Option<Vec<Option<bool>>> {
         let first = self.current.is_none();
+        self.updated_at = time;
         // (Input changes since the last call count too: a chip's output
         // that moved with an SPI byte, such as the MCP2515's INT.)
         self.update_inner(time, drives);
@@ -3980,6 +4005,7 @@ impl CircuitSim {
         self.observe_shift_registers(&sol);
         self.observe_tm1637(now_s, &sol);
         self.observe_pirs(now_s, &sol);
+        self.observe_imus(&sol);
         self.observe_rigs(now_s, &sol);
         self.observe_motors(now_s, &sol);
         // A module that powered up or down, a register that latched, a
@@ -4401,6 +4427,15 @@ impl CircuitSim {
             }
             if let Some(Device::Pir(x)) = self.devices.get_mut(&part.id) {
                 x.power(now, supply >= PIR_VMIN);
+            }
+        }
+    }
+
+    /// A motion sensor drives its INT pin only while it has power.
+    fn observe_imus(&mut self, sol: &Solution) {
+        for part in &self.bus_parts {
+            if let Some(Device::Imu(m)) = self.devices.get_mut(&part.id) {
+                m.powered = sol.v[part.vcc] - sol.v[part.gnd] >= MODULE_VMIN;
             }
         }
     }
@@ -5439,6 +5474,7 @@ impl CircuitSim {
     /// core cycles.
     pub fn next_event(&self) -> Option<Cycles> {
         let (c, s, hz) = self.clock;
+        let now = self.seconds_at(self.updated_at);
         self.dev_outputs
             .iter()
             .map(|(id, _, _)| id)
@@ -5450,7 +5486,7 @@ impl CircuitSim {
                     .filter(|r| r.sensor.is_some())
                     .map(|r| &r.id),
             )
-            .filter_map(|id| self.devices.get(id).and_then(|d| d.next_change()))
+            .filter_map(|id| self.devices.get(id).and_then(|d| d.next_change(now)))
             .chain(self.phase_state.values().filter_map(|b| b.next_change()))
             .chain(self.can_next())
             .chain(self.bounces.front().map(|b| b.0))
@@ -5609,6 +5645,12 @@ impl CircuitSim {
 
     fn mcu_node(&self, pin: (u8, u8)) -> Option<usize> {
         self.mcu.iter().find(|(p, _)| *p == pin).map(|&(_, n)| n)
+    }
+
+    /// Whether a wire joins two MCU pins.
+    pub fn connected(&self, a: (u8, u8), b: (u8, u8)) -> bool {
+        self.mcu_node(a)
+            .is_some_and(|n| self.mcu_node(b) == Some(n))
     }
 
     /// I2C START (or repeated START) with `addr` on the bus whose lines are

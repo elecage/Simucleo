@@ -189,7 +189,7 @@ export function signalSupported(signal: string): boolean {
     /^ADC1_IN\d+$/.test(signal) ||
     /^USART[126]_(TX|RX)$/.test(signal) ||
     /^I2C[123]_(SCL|SDA)$/.test(signal) ||
-    /^SPI[123]_(SCK|MISO|MOSI)$/.test(signal) ||
+    /^SPI[123]_(SCK|MISO|MOSI|NSS)$/.test(signal) ||
     /^TIM(1|2|3|4|5|9|10|11)_CH[1-4]$/.test(signal) ||
     /^TIM[123]_ETR$/.test(signal) ||
     /^TIM1_(CH[123]N|BKIN)$/.test(signal) ||

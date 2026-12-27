@@ -11,7 +11,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { adcChannel, afMacro, afNumber, boardNames, IO_PINS, PACKAGE_PINS, pinFromIoc, pinsFor, signalChoices } from "../src/cube/mcu.ts";
 import { computeClock, defaultClock, latencyFor } from "../src/cube/clock.ts";
-import { iwdgMs, setDma, setRtcClock, assignPin, clone, disablePeripheralWithPins, emptyConfig, enablePeripheralWithPins, hasErrors, labelMacro, nucleoDefaults, pwmInfo, setNvicGroup, setTimSync, validate, type CubeConfig } from "../src/cube/config.ts";
+import { iwdgMs, setDma, setRtcClock, assignPin, clone, disablePeripheralWithPins, emptyConfig, enablePeripheralWithPins, hasErrors, labelMacro, nucleoDefaults, pwmInfo, setNvicGroup, setSpi, setTimSync, validate, type CubeConfig } from "../src/cube/config.ts";
 import { diffLines, diffStats, foldDiff } from "../src/cube/diff.ts";
 import { wiringCheck } from "../src/cube/wiring.ts";
 import { generate, halModules, mainC, mspC, itC } from "../src/cube/codegen.ts";
@@ -221,6 +221,35 @@ test("code generation snapshots per peripheral (main.c, main.h, it, msp, hal_con
     }
   }
   assert.deepEqual(failed, [], "regenerate with UPDATE_SNAPSHOTS=1 if the change is intended");
+});
+
+test("SPI: one data line, receive only, NSS and CRC — pins, code and .ioc both ways", () => {
+  const signals = (c: CubeConfig, p: string) => Object.entries(c.pins).filter(([, v]) => v.signal.startsWith(p)).map(([pin, v]) => `${pin}=${v.signal.slice(5)}`).sort();
+  let c = enablePeripheralWithPins(emptyConfig(), "SPI1");
+  assert.deepEqual(signals(c, "SPI1"), ["PA5=SCK", "PA6=MISO", "PA7=MOSI"], "NSS is not taken by default");
+  c = setSpi(c, "SPI1", { direction: "1line", crc: 7 });
+  assert.deepEqual(signals(c, "SPI1"), ["PA5=SCK", "PA7=MOSI"]);
+  c = setSpi(c, "SPI2", { mode: "slave", direction: "rx_only", nss: "input" });
+  assert.deepEqual(signals(c, "SPI2"), ["PB12=NSS", "PB13=SCK", "PB15=MOSI"]);
+  c = setSpi(c, "SPI3", { direction: "rx_only", nss: "output" });
+  assert.deepEqual(signals(c, "SPI3"), ["PA15=NSS", "PC10=SCK", "PC11=MISO"]);
+  assert.equal(setSpi(c, "SPI3", { mode: "slave" }).spi.SPI3!.nss, "input", "a slave's NSS is an input");
+  assert.deepEqual(validate(c).filter((i) => i.severity === "error"), []);
+  assert.match(validate(setSpi(c, "SPI1", { crc: 8 })).map((i) => i.message).join(), /홀수/);
+
+  const code = mainC(c);
+  for (const n of [
+    "hspi1.Init.Direction = SPI_DIRECTION_1LINE;", "hspi1.Init.CRCCalculation = SPI_CRCCALCULATION_ENABLE;", "hspi1.Init.CRCPolynomial = 7;",
+    "hspi2.Init.Mode = SPI_MODE_SLAVE;", "hspi2.Init.Direction = SPI_DIRECTION_2LINES_RXONLY;", "hspi2.Init.NSS = SPI_NSS_HARD_INPUT;",
+    "hspi3.Init.NSS = SPI_NSS_HARD_OUTPUT;", "hspi3.Init.CRCCalculation = SPI_CRCCALCULATION_DISABLE;",
+  ]) assert.ok(code.includes(n), n);
+  assert.ok(mspC(c).includes("GPIO_PIN_12|GPIO_PIN_13|GPIO_PIN_15"));
+
+  const ioc = exportIoc(c);
+  assert.ok(ioc.includes("PB12.Mode=NSS_Signal_Hard_Input") && ioc.includes("PA7.Mode=Half_Duplex_Master"));
+  const back = parseIoc(ioc);
+  assert.deepEqual(back.config.spi, c.spi);
+  assert.deepEqual(back.warnings, []);
 });
 
 test("generated code: CubeMX's functions and values per peripheral", () => {

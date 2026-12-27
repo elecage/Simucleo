@@ -103,7 +103,7 @@ const BOX_LAYOUT: Record<
 > = {
   mpu6050: {
     left: ["VCC", "GND"],
-    right: ["SCL", "SDA"],
+    right: ["SCL", "SDA", "INT"],
     subtitle: (p) => `IMU (MPU-6050) · I2C ${p.address ?? "0x68"}`,
   },
   max7219: {

@@ -291,8 +291,8 @@ fn from_bcd(b: u8) -> u32 {
 }
 
 /// DS3231 real-time clock (I2C 0x68): BCD time and date that run with
-/// simulated time, alarm/control/status registers kept, and the
-/// temperature registers.
+/// simulated time, two alarms, the temperature registers, and the
+/// open-drain INT/SQW pin (alarm interrupt, or a square wave).
 #[derive(Debug, Clone)]
 pub struct Ds3231 {
     /// Unix time at simulated second 0.
@@ -305,12 +305,24 @@ pub struct Ds3231 {
     latched: [u8; 7],
     /// The time registers were written in this transfer.
     time_written: bool,
+    /// The last second compared with the alarms.
+    checked: i64,
+    /// What INT/SQW does now: pulls low, or lets go.
+    pub low: bool,
 }
 
+/// A moment later than `t` by less than any edge the clock makes: Unix
+/// times in an f64 are only good to 0.24 µs.
+const RTC_EPS: f64 = 1e-6;
+
 impl Ds3231 {
+    const CONTROL: usize = 0x0E;
+    const STATUS: usize = 0x0F;
+
     pub fn new(unix_now: f64) -> Self {
         let mut regs = [0u8; 0x13];
-        regs[0x0E] = 0x1C; // INTCN, RS2, RS1
+        regs[Self::CONTROL] = 0x1C; // INTCN, RS2, RS1
+        regs[Self::STATUS] = 0x08; // EN32kHz
         Self {
             epoch_at_zero: unix_now,
             regs,
@@ -319,12 +331,98 @@ impl Ds3231 {
             temp: 25.0,
             latched: [0; 7],
             time_written: false,
+            checked: i64::MIN,
+            low: false,
         }
     }
 
     /// Unix time now.
     pub fn unix(&self, now: Seconds) -> f64 {
-        self.epoch_at_zero + now
+        self.epoch_at_zero + now + RTC_EPS
+    }
+
+    /// Whether alarm 1 or 2 matches a time. The mask bits (bit 7 of each
+    /// alarm register) leave out the seconds, minutes, hours or day; DY/DT
+    /// (bit 6 of the last one) compares the day of the week. Alarm 2 has no
+    /// seconds and matches at second 0.
+    fn alarm_matches(&self, alarm: usize, unix: i64) -> bool {
+        let t = self.time_regs(unix as f64);
+        let (r, first) = if alarm == 1 {
+            (&self.regs[0x07..0x0B], 0)
+        } else {
+            (&self.regs[0x0B..0x0E], 1)
+        };
+        if alarm == 2 && t[0] != 0 {
+            return false;
+        }
+        r.iter().enumerate().all(|(i, &a)| {
+            if a & 0x80 != 0 {
+                return true;
+            }
+            match first + i {
+                3 if a & 0x40 != 0 => a & 0x0F == t[3],
+                3 => a & 0x3F == t[4],
+                k => a & 0x7F == t[k],
+            }
+        })
+    }
+
+    /// Set the alarm flags for the seconds that began since the last look.
+    fn check_alarms(&mut self, now: Seconds) {
+        let sec = self.unix(now).floor() as i64;
+        if self.checked == i64::MIN || self.checked > sec {
+            self.checked = sec;
+        }
+        // Once a day has gone by, everything a day can bring has matched.
+        for t in (self.checked + 1).max(sec - 86_400)..=sec {
+            for alarm in [1, 2] {
+                if self.regs[Self::STATUS] & alarm as u8 == 0 && self.alarm_matches(alarm, t) {
+                    self.regs[Self::STATUS] |= alarm as u8;
+                }
+            }
+        }
+        self.checked = sec;
+    }
+
+    /// The square wave's frequency (RS2, RS1), while INTCN is 0.
+    fn square_wave(&self) -> Option<f64> {
+        let c = self.regs[Self::CONTROL];
+        (c & 0x04 == 0).then(|| [1.0, 1024.0, 4096.0, 8192.0][(c >> 3 & 3) as usize])
+    }
+
+    /// Enabled alarms: A1IE, A2IE.
+    fn enabled(&self) -> u8 {
+        self.regs[Self::CONTROL] & 3
+    }
+
+    /// Whether the pin should pull low now. The 1 Hz wave falls when the
+    /// seconds change.
+    fn wants_low(&self, now: Seconds) -> bool {
+        match self.square_wave() {
+            Some(hz) => (self.unix(now).fract() * hz).fract() < 0.5,
+            None => self.regs[Self::STATUS] & self.enabled() != 0,
+        }
+    }
+
+    /// Bring the alarms and the INT/SQW pin up to `now`.
+    pub fn advance(&mut self, now: Seconds) {
+        self.check_alarms(now);
+        self.low = self.wants_low(now);
+    }
+
+    /// When the pin may next change by itself.
+    pub fn next(&self, now: Seconds) -> Option<Seconds> {
+        if self.wants_low(now) != self.low {
+            return Some(now);
+        }
+        let u = self.unix(now);
+        let edge = |hz: f64| ((u.fract() * hz).floor() + 1.0) / hz - u.fract();
+        match self.square_wave() {
+            Some(hz) => Some(now + edge(2.0 * hz)),
+            // An enabled alarm is looked at every second.
+            None if self.enabled() & !self.regs[Self::STATUS] != 0 => Some(now + edge(1.0)),
+            None => None,
+        }
     }
 
     /// The seven time registers (seconds … year) for a Unix time.
@@ -370,7 +468,9 @@ impl Ds3231 {
         let m = from_bcd(r[5] & 0x1F).clamp(1, 12);
         let y = 2000 + from_bcd(r[6]) as i64 + if r[5] & 0x80 != 0 { 100 } else { 0 };
         let unix = days_from_civil(y, m, d) * 86_400 + (h * 3600 + min * 60 + s) as i64;
-        self.epoch_at_zero = unix as f64 - now.floor();
+        // Writing the seconds restarts the second.
+        self.epoch_at_zero = unix as f64 - now;
+        self.checked = unix;
     }
 
     /// Set the clock from time registers written in this transfer.
@@ -405,19 +505,27 @@ impl I2cDevice for Ds3231 {
     fn start(&mut self, _read: bool, now: Seconds) {
         // A repeated START ends the write phase: commit it first.
         self.commit(now);
+        self.check_alarms(now);
         self.latched = self.time_regs(self.unix(now));
         // Writing some of the time registers keeps the others running.
         self.regs[..7].copy_from_slice(&self.latched);
         self.first_write = true;
         self.time_written = false;
     }
-    fn write(&mut self, b: u8, _now: Seconds) -> bool {
+    fn write(&mut self, b: u8, now: Seconds) -> bool {
         if self.first_write {
             self.pointer = b % 0x13;
             self.first_write = false;
         } else {
+            self.check_alarms(now);
             let p = self.pointer as usize;
-            self.regs[p] = b;
+            self.regs[p] = match p {
+                // CONV is over by the time it is read.
+                Self::CONTROL => b & !0x20,
+                // OSF and the alarm flags can only be cleared; BSY is read-only.
+                Self::STATUS => (self.regs[p] & b & 0x83) | (b & 0x08),
+                _ => b,
+            };
             if p < 7 {
                 self.time_written = true;
             }
@@ -1831,9 +1939,33 @@ pub struct Mpu6050 {
     expect_pointer: bool,
     /// ACCEL_XOUT_H … GYRO_ZOUT_L, sampled when a read starts.
     sample: [u8; 14],
+    /// When the next sample is taken (while awake).
+    next_sample: Option<Seconds>,
+    fifo: std::collections::VecDeque<u8>,
+    /// The last byte read from the FIFO, which an empty one repeats.
+    fifo_last: u8,
+    /// FIFO_COUNT_L as of the read of FIFO_COUNT_H.
+    count_low: u8,
+    /// End of the 50 µs INT pulse (INT_PIN_CFG.LATCH_INT_EN = 0).
+    pulse_until: Seconds,
+    /// Whether INT is asserted, as last driven on the pin.
+    pub int: bool,
+    pub powered: bool,
 }
 
 impl Mpu6050 {
+    pub const FIFO_EN: u8 = 0x23;
+    pub const INT_PIN_CFG: u8 = 0x37;
+    pub const INT_ENABLE: u8 = 0x38;
+    pub const INT_STATUS: u8 = 0x3A;
+    pub const USER_CTRL: u8 = 0x6A;
+    pub const FIFO_COUNT_H: u8 = 0x72;
+    pub const FIFO_COUNT_L: u8 = 0x73;
+    pub const FIFO_R_W: u8 = 0x74;
+    pub const FIFO_SIZE: usize = 1024;
+    const DATA_RDY: u8 = 0x01;
+    const FIFO_OFLOW: u8 = 0x10;
+    const PULSE: Seconds = 50e-6;
     pub const WHO_AM_I: u8 = 0x75;
     pub const PWR_MGMT_1: u8 = 0x6B;
     pub const SMPLRT_DIV: u8 = 0x19;
@@ -1855,6 +1987,13 @@ impl Mpu6050 {
             pointer: 0,
             expect_pointer: true,
             sample: [0; 14],
+            next_sample: None,
+            fifo: Default::default(),
+            fifo_last: 0,
+            count_low: 0,
+            pulse_until: 0.0,
+            int: false,
+            powered: false,
         };
         s.reset_registers();
         s
@@ -1865,6 +2004,122 @@ impl Mpu6050 {
         self.regs = [0; 0x80];
         self.regs[Self::PWR_MGMT_1 as usize] = 0x40;
         self.regs[Self::WHO_AM_I as usize] = 0x68;
+        self.fifo.clear();
+        self.next_sample = None;
+        self.pulse_until = 0.0;
+    }
+
+    fn reg(&self, r: u8) -> u8 {
+        self.regs[r as usize]
+    }
+
+    /// Time between samples: the gyro's 8 kHz (low-pass filter off) or
+    /// 1 kHz, divided by SMPLRT_DIV + 1.
+    pub fn sample_period(&self) -> Seconds {
+        let gyro = match self.reg(Self::CONFIG) & 7 {
+            0 | 7 => 8000.0,
+            _ => 1000.0,
+        };
+        (self.reg(Self::SMPLRT_DIV) as f64 + 1.0) / gyro
+    }
+
+    fn fifo_on(&self) -> bool {
+        self.reg(Self::USER_CTRL) & 0x40 != 0 && self.reg(Self::FIFO_EN) & 0xF8 != 0
+    }
+
+    /// Set an interrupt flag at time `t`.
+    fn raise(&mut self, flag: u8, t: Seconds) {
+        self.regs[Self::INT_STATUS as usize] |= flag;
+        if self.reg(Self::INT_ENABLE) & flag != 0 {
+            self.pulse_until = t + Self::PULSE;
+        }
+    }
+
+    /// Take the samples due up to `now`: the data-ready flag, the FIFO.
+    pub fn run(&mut self, now: Seconds) {
+        if self.asleep() {
+            self.next_sample = None;
+            return;
+        }
+        // The core comes at a whole cycle, which rounding may put a hair
+        // before the sample.
+        let now = now + 1e-9;
+        let period = self.sample_period();
+        let mut t = self.next_sample.unwrap_or(now + period);
+        if t > now {
+            self.next_sample = Some(t);
+            return;
+        }
+        let n = ((now - t) / period).floor();
+        if self.fifo_on() {
+            // Beyond a full FIFO only the newest samples are left.
+            let skip = (n - Self::FIFO_SIZE as f64).max(0.0);
+            t += skip * period;
+            let data = self.data();
+            let en = self.reg(Self::FIFO_EN);
+            let mut frame = Vec::with_capacity(14);
+            // Accelerometer, temperature, then each gyro axis.
+            for (bit, range) in [(3, 0..6), (7, 6..8), (6, 8..10), (5, 10..12), (4, 12..14)] {
+                if en >> bit & 1 != 0 {
+                    frame.extend_from_slice(&data[range]);
+                }
+            }
+            while t <= now {
+                self.fifo.extend(&frame);
+                if self.fifo.len() > Self::FIFO_SIZE {
+                    self.fifo.drain(..self.fifo.len() - Self::FIFO_SIZE);
+                    self.raise(Self::FIFO_OFLOW, t);
+                }
+                self.raise(Self::DATA_RDY, t);
+                t += period;
+            }
+        } else {
+            self.raise(Self::DATA_RDY, t + n * period);
+            t += (n + 1.0) * period;
+        }
+        self.next_sample = Some(t);
+    }
+
+    /// Whether INT should be asserted now.
+    fn wants_int(&self, now: Seconds) -> bool {
+        let pending = self.reg(Self::INT_STATUS) & self.reg(Self::INT_ENABLE) != 0;
+        if self.reg(Self::INT_PIN_CFG) & 0x20 != 0 {
+            pending
+        } else {
+            now + 1e-9 < self.pulse_until // (as in `run`)
+        }
+    }
+
+    /// Bring the samples and the INT pin up to `now`.
+    pub fn advance(&mut self, now: Seconds) {
+        self.run(now);
+        self.int = self.wants_int(now);
+    }
+
+    /// What drives INT: push-pull, or open drain (INT_OPEN); INT_LEVEL
+    /// makes it active low.
+    pub fn int_pin(&self) -> Option<bool> {
+        let cfg = self.reg(Self::INT_PIN_CFG);
+        let high = self.int != (cfg & 0x80 != 0);
+        (self.powered && !(high && cfg & 0x40 != 0)).then_some(high)
+    }
+
+    /// When INT may next change by itself.
+    pub fn next(&self, now: Seconds) -> Option<Seconds> {
+        if self.wants_int(now) != self.int {
+            return Some(now);
+        }
+        let sample = (self.reg(Self::INT_ENABLE) & (Self::DATA_RDY | Self::FIFO_OFLOW) != 0)
+            .then(|| match self.next_sample {
+                Some(t) => Some(t),
+                None => (!self.asleep()).then(|| now + self.sample_period()),
+            })
+            .flatten();
+        let pulse = (self.int && self.pulse_until > now + 1e-9).then_some(self.pulse_until);
+        match (sample, pulse) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
     }
 
     pub fn asleep(&self) -> bool {
@@ -1916,7 +2171,22 @@ impl Mpu6050 {
 
     fn write_register(&mut self, r: u8, v: u8) {
         match r {
-            Self::WHO_AM_I => {} // read-only
+            // Read-only.
+            Self::WHO_AM_I | Self::INT_STATUS | Self::FIFO_COUNT_H | Self::FIFO_COUNT_L => {}
+            Self::ACCEL_XOUT_H..=Self::GYRO_ZOUT_L => {}
+            Self::USER_CTRL => {
+                // FIFO_RESET works while the FIFO is off, and clears itself.
+                if v & 0x04 != 0 && v & 0x40 == 0 {
+                    self.fifo.clear();
+                }
+                self.regs[r as usize] = v & !0x07;
+            }
+            Self::FIFO_R_W => {
+                self.fifo.push_back(v);
+                if self.fifo.len() > Self::FIFO_SIZE {
+                    self.fifo.pop_front();
+                }
+            }
             Self::PWR_MGMT_1 if v & 0x80 != 0 => self.reset_registers(),
             _ => self.regs[r as usize & 0x7F] = v,
         }
@@ -1927,28 +2197,61 @@ impl I2cDevice for Mpu6050 {
     fn address(&self) -> u8 {
         self.address
     }
-    fn start(&mut self, read: bool, _now: Seconds) {
+    fn start(&mut self, read: bool, now: Seconds) {
+        self.run(now);
         self.expect_pointer = !read;
         if read {
             self.sample = self.data();
         }
     }
-    fn write(&mut self, b: u8, _now: Seconds) -> bool {
+    fn write(&mut self, b: u8, now: Seconds) -> bool {
         if self.expect_pointer {
             self.pointer = b & 0x7F;
             self.expect_pointer = false;
         } else {
+            // What came before was sampled with the old settings.
+            self.run(now);
+            let period = self.sample_period();
             self.write_register(self.pointer, b);
-            self.pointer = (self.pointer + 1) & 0x7F;
+            if self.sample_period() != period {
+                self.next_sample = None;
+            }
+            self.run(now);
+            if self.pointer != Self::FIFO_R_W {
+                self.pointer = (self.pointer + 1) & 0x7F;
+            }
         }
         true
     }
-    fn read(&mut self, _now: Seconds) -> u8 {
+    fn read(&mut self, now: Seconds) -> u8 {
+        self.run(now);
         let r = self.pointer;
-        self.pointer = (r + 1) & 0x7F;
+        // Reading on from the FIFO register empties the FIFO.
+        if r != Self::FIFO_R_W {
+            self.pointer = (r + 1) & 0x7F;
+        }
+        // INT_RD_CLEAR: any read clears the interrupt flags.
+        let clears = r == Self::INT_STATUS || self.reg(Self::INT_PIN_CFG) & 0x10 != 0;
+        let status = self.reg(Self::INT_STATUS);
+        if clears {
+            self.regs[Self::INT_STATUS as usize] = 0;
+        }
         match r {
+            Self::INT_STATUS => status,
             Self::ACCEL_XOUT_H..=Self::GYRO_ZOUT_L => {
                 self.sample[(r - Self::ACCEL_XOUT_H) as usize]
+            }
+            Self::FIFO_COUNT_H => {
+                let [high, low] = (self.fifo.len() as u16).to_be_bytes();
+                self.count_low = low;
+                high
+            }
+            Self::FIFO_COUNT_L => self.count_low,
+            Self::FIFO_R_W => {
+                if let Some(b) = self.fifo.pop_front() {
+                    self.fifo_last = b;
+                }
+                self.fifo_last
             }
             _ => self.regs[r as usize],
         }
@@ -2523,6 +2826,8 @@ impl Device {
             Device::Bldc(b) => b.advance_if_due(now),
             Device::Rfid(r) => r.advance(now),
             Device::Pwm(x) => x.advance(now),
+            Device::Rtc(d) => d.advance(now),
+            Device::Imu(d) => d.advance(now),
             Device::Scale(x) => x.advance(now),
             Device::Gear(x) => x.advance(now),
             Device::Robot(x) => x.advance(now),
@@ -2550,6 +2855,8 @@ impl Device {
             Device::Bldc(b) => b.hall_output(index),
             Device::Rfid(r) => r.irq_pin(),
             Device::Pwm(x) => Some(x.output(index)),
+            Device::Rtc(d) => d.low.then_some(false),
+            Device::Imu(d) => d.int_pin(),
             Device::Scale(x) => x.output(),
             Device::Gear(x) => x.output(index),
             Device::Robot(x) => x.output(index),
@@ -2565,9 +2872,11 @@ impl Device {
         }
     }
 
-    /// When the device next changes an output by itself.
-    pub fn next_change(&self) -> Option<Seconds> {
+    /// When the device next changes an output by itself, seen from `now`.
+    pub fn next_change(&self, now: Seconds) -> Option<Seconds> {
         match self {
+            Device::Rtc(d) => d.next(now),
+            Device::Imu(d) => d.next(now),
             Device::Dht(d) => d.next(),
             Device::Encoder(e) => e.next(),
             Device::Sonar(s) => s.next(),
@@ -2637,6 +2946,136 @@ mod tests {
             assert!(d.write(b, now));
         }
         d.stop(now);
+    }
+
+    fn i2c_read(d: &mut dyn I2cDevice, reg: u8, n: usize, now: Seconds) -> Vec<u8> {
+        d.start(false, now);
+        d.write(reg, now);
+        d.start(true, now);
+        let v = (0..n).map(|_| d.read(now)).collect();
+        d.stop(now);
+        v
+    }
+
+    /// Step a device from change to change up to `end`; the times at which
+    /// its output differs from before.
+    fn changes(d: &mut Device, from: Seconds, end: Seconds) -> Vec<(Seconds, Option<bool>)> {
+        let (mut t, mut out) = (from, Vec::new());
+        d.advance(t);
+        let mut was = d.drive(0);
+        while let Some(at) = d.next_change(t).filter(|&at| at <= end) {
+            t = at.max(t + 1e-8);
+            d.advance(t);
+            if d.drive(0) != was {
+                was = d.drive(0);
+                out.push((t, was));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn ds3231_alarms_pull_int_low_until_the_flag_is_cleared() {
+        // 2026-01-01 (a Thursday) 00:00:00.
+        let mut d = Device::Rtc(Ds3231::new(1_767_225_600.0));
+        let i2c = |d: &mut Device, b: &[u8], t| i2c_write(d.i2c().unwrap(), b, t);
+        // Alarm 1 at second 5 of any minute; alarm 2 every minute.
+        i2c(
+            &mut d,
+            &[0x07, 0x05, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80],
+            0.0,
+        );
+        assert!(changes(&mut d, 0.0, 200.0).is_empty(), "not enabled");
+        let st = i2c_read(d.i2c().unwrap(), 0x0F, 1, 200.0)[0];
+        assert_eq!(st & 3, 3, "the flags are set all the same");
+        i2c(&mut d, &[0x0E, 0x05, 0x00], 200.0); // INTCN, A1IE; clear
+        let c = changes(&mut d, 200.0, 290.0);
+        assert_eq!(c.len(), 1);
+        assert!((c[0].0 - 245.0).abs() < 1e-5 && c[0].1 == Some(false));
+        // Writing 1 leaves a flag, writing 0 clears it.
+        i2c(&mut d, &[0x0F, 0x03], 290.0);
+        assert!(changes(&mut d, 290.0, 300.0).is_empty());
+        i2c(&mut d, &[0x0F, 0x00], 300.5);
+        assert_eq!(d.next_change(300.5), Some(300.5), "at once");
+        d.advance(300.5);
+        assert_eq!(d.drive(0), None);
+
+        // A day of the week (Friday = 6 here), an hour in 24 h form.
+        let mut r = Ds3231::new(1_767_225_600.0);
+        i2c_write(&mut r, &[0x07, 0, 0x30, 0x07, 0x40 | 6], 0.0);
+        let friday = 1_767_225_600 + 86_400 + 7 * 3600 + 30 * 60;
+        assert!(r.alarm_matches(1, friday));
+        assert!(!r.alarm_matches(1, friday - 86_400) && !r.alarm_matches(1, friday + 1));
+        i2c_write(&mut r, &[0x0A, 0x02], 0.0); // the 2nd instead
+        assert!(r.alarm_matches(1, friday) && !r.alarm_matches(1, friday + 86_400));
+    }
+
+    #[test]
+    fn ds3231_square_wave_follows_the_seconds() {
+        let mut d = Device::Rtc(Ds3231::new(1_767_225_600.0));
+        i2c_write(d.i2c().unwrap(), &[0x0E, 0x00], 0.0);
+        let c = changes(&mut d, 0.0, 3.2);
+        let falls: Vec<_> = c
+            .iter()
+            .filter(|c| c.1 == Some(false))
+            .map(|c| c.0)
+            .collect();
+        assert_eq!(falls.len(), 3 + usize::from(falls[0] < 0.1), "{c:?}");
+        // Setting the seconds restarts the second.
+        i2c_write(d.i2c().unwrap(), &[0x00, 0x10], 3.3);
+        let c = changes(&mut d, 3.3, 4.4);
+        let fall = c.iter().rfind(|c| c.1 == Some(false)).unwrap().0;
+        assert!((fall - 4.3).abs() < 1e-5, "{c:?}");
+        assert_eq!(i2c_read(d.i2c().unwrap(), 0, 1, 4.4), [0x11]);
+        i2c_write(d.i2c().unwrap(), &[0x0E, 0x08], 5.0); // 1024 Hz
+        let n = changes(&mut d, 5.0, 6.0).len();
+        assert!((2047..=2049).contains(&n), "{n}");
+    }
+
+    #[test]
+    fn mpu6050_data_ready_interrupt_and_fifo() {
+        let mut m = Mpu6050::new(0x68);
+        m.powered = true;
+        let mut d = Device::Imu(Box::new(m));
+        let w = |d: &mut Device, r: u8, v: u8, t| i2c_write(d.i2c().unwrap(), &[r, v], t);
+        assert_eq!(d.next_change(0.0), None, "asleep");
+        w(&mut d, 0x6B, 0, 0.0);
+        w(&mut d, 0x1A, 3, 0.0); // 1 kHz
+        w(&mut d, 0x19, 9, 0.0); // 100 Hz
+        assert!(changes(&mut d, 0.0, 0.05).is_empty(), "INT is off");
+        w(&mut d, 0x38, 1, 0.1);
+        let c = changes(&mut d, 0.1, 0.2);
+        let rises: Vec<_> = c.iter().filter(|c| c.1 == Some(true)).collect();
+        assert!((9..=11).contains(&rises.len()), "{c:?}");
+        assert!((c[1].0 - c[0].0 - 50e-6).abs() < 1e-6, "a 50 µs pulse");
+        // Latched, active low: stays until INT_STATUS is read.
+        w(&mut d, 0x37, 0xA0, 0.2);
+        let _ = i2c_read(d.i2c().unwrap(), 0x3A, 1, 0.2);
+        let c = changes(&mut d, 0.2, 0.3);
+        assert_eq!(c.last().map(|c| c.1), Some(Some(false)));
+        assert!(c.len() <= 2, "{c:?}");
+        assert_eq!(i2c_read(d.i2c().unwrap(), 0x3A, 1, 0.3)[0] & 1, 1);
+        d.advance(0.3);
+        assert_eq!(d.drive(0), Some(true));
+
+        // Accelerometer into the FIFO: 6 bytes a sample.
+        w(&mut d, 0x38, 0, 0.305);
+        w(&mut d, 0x23, 0x08, 0.305);
+        w(&mut d, 0x6A, 0x44, 0.305);
+        let count = |d: &mut Device, t| {
+            let b = i2c_read(d.i2c().unwrap(), 0x72, 2, t);
+            u16::from_be_bytes([b[0], b[1]])
+        };
+        assert_eq!(count(&mut d, 0.355), 30);
+        let b = i2c_read(d.i2c().unwrap(), 0x74, 12, 0.355);
+        assert_eq!(b, [0, 0, 0, 0, 0x40, 0, 0, 0, 0, 0, 0x40, 0]);
+        assert_eq!(count(&mut d, 0.355), 18);
+        // It overflows: 1024 bytes stay, and the flag says so.
+        let _ = i2c_read(d.i2c().unwrap(), 0x3A, 1, 0.355);
+        assert_eq!(count(&mut d, 3.0), 1024);
+        assert_eq!(i2c_read(d.i2c().unwrap(), 0x3A, 1, 3.0)[0], 0x11);
+        w(&mut d, 0x6A, 0x04, 3.0);
+        assert_eq!(count(&mut d, 3.5), 0, "reset, and off");
     }
 
     #[test]

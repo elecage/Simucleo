@@ -28,10 +28,20 @@
 //! event only every RCR + 1 overflows/underflows — periods in edge-aligned
 //! mode, half periods in center-aligned mode; RCR is loaded at each update
 //! event (and by UG).
-//! Not yet: slave modes other than reset and encoder, BDTR.LOCK and the
-//! COM event from TRGI (CCUS).
 //! Input capture (direct/indirect TI mapping, edge polarity, prescaler,
-//! overcapture) and the reset slave mode take pin edges from the bus.
+//! overcapture) takes pin edges from the bus.
+//! The slave mode controller (SMCR, RM0368 §12.3.20, §13.3.14): encoder
+//! modes, reset, gated, trigger and external clock mode 1, triggered by
+//! TI1F_ED, TI1FP1, TI2FP2, ETRF or another timer's TRGO ([`itr_source`]),
+//! and external clock mode 2 (ECE). An externally clocked counter moves
+//! only when an edge arrives ([`Timer::clock`]). As a master a timer sends
+//! TRGO as CR2.MMS selects; the bus passes it on ([`Timer::take_trgo`]).
+//! What a trigger changes on the pins and on TRGO shows one cycle later
+//! ([`Timer::refresh_at`]), which also keeps a ring of timers from looping
+//! at one instant.
+//! Not yet: BDTR.LOCK, the COM event from TRGI (CCUS), capture on TRC,
+//! the XOR of TI1–TI3 (TI1S), the trigger DMA request (TDE). The input
+//! filters (ICxF, ETF) pass every edge.
 
 use simucleo_core::Cycles;
 
@@ -57,6 +67,12 @@ const CKD_SHIFT: u32 = 8;
 pub const COMIF: u32 = 1 << 5;
 pub const BIF: u32 = 1 << 7;
 const TIF: u32 = 1 << 6;
+// SMCR
+const ETPS_SHIFT: u32 = 12;
+const ECE: u32 = 1 << 14;
+const ETP: u32 = 1 << 15;
+/// CR2.MMS: master mode selection (bits 6:4).
+const MMS_SHIFT: u32 = 4;
 // EGR
 const COMG: u32 = 1 << 5;
 const BG: u32 = 1 << 7;
@@ -277,6 +293,34 @@ pub const PIN_MAP_N: &[(u8, u8, u8, u8)] = &[
 /// TIM1 break input BKIN: PA6 and PB12 (AF1).
 pub const BKIN_PINS: &[(u8, u8, u8)] = &[(0, 6, 1), (1, 12, 1)];
 
+/// External trigger inputs: (port, pin, alternate function, timer index).
+/// TIM1 PA12; TIM2 PA0, PA5, PA15 (shared with CH1); TIM3 PD2. TIM4's is
+/// on PE0, which the LQFP64 package does not have.
+pub const ETR_PINS: &[(u8, u8, u8, u8)] = &[
+    (0, 12, 1, 0),
+    (0, 0, 1, 1),
+    (0, 5, 1, 1),
+    (0, 15, 1, 1),
+    (3, 2, 2, 2),
+];
+
+/// The timer behind an internal trigger ITR0–ITR3 (`ts`) of `slave`, as
+/// indices in [`TIMERS`] (RM0368 tables 50, 56 and 61). TIM9's ITR2 and
+/// ITR3 are the OC1 outputs of TIM10 and TIM11.
+pub fn itr_source(slave: usize, ts: usize) -> Option<usize> {
+    const NONE: usize = usize::MAX;
+    const TABLE: [[usize; 4]; 6] = [
+        [4, 1, 2, 3],
+        [0, NONE, 2, 3],
+        [0, 1, 4, 3],
+        [0, 1, 2, NONE],
+        [1, 2, 3, NONE],
+        [1, 2, 6, 7],
+    ];
+    let m = *TABLE.get(slave)?.get(ts)?;
+    (m != NONE).then_some(m)
+}
+
 #[derive(Debug, Clone)]
 pub struct Timer {
     pub info: TimerInfo,
@@ -335,6 +379,24 @@ pub struct Timer {
     /// When the last update event loaded the shadow registers (a PWM
     /// reference that changed since cannot have changed before it).
     uev_at: Cycles,
+    /// Clock pulses the prescaler has counted (external clock modes).
+    psc_cnt: u32,
+    /// Levels of the trigger inputs: the TI1, TI2 and ETR pins, and the
+    /// selected ITR.
+    ti_level: [bool; 2],
+    etr_level: bool,
+    itr_level: bool,
+    /// Rising edges of ETR counted by its prescaler, and the divided signal.
+    etr_count: u32,
+    etr_div: bool,
+    /// Another timer listens to this one's TRGO (set by the bus).
+    trgo_used: bool,
+    /// TRGO pulses not passed on yet, and its level as last passed on.
+    trgo_pulses: u32,
+    trgo_prev: bool,
+    /// A trigger changed the timer: its pins and TRGO are to be looked at
+    /// again then.
+    refresh_at: Option<Cycles>,
 }
 
 impl Timer {
@@ -378,6 +440,16 @@ impl Timer {
             cdown: false,
             rep: 0,
             uev_at: 0,
+            psc_cnt: 0,
+            ti_level: [false; 2],
+            etr_level: false,
+            itr_level: false,
+            etr_count: 0,
+            etr_div: false,
+            trgo_used: false,
+            trgo_pulses: 0,
+            trgo_prev: false,
+            refresh_at: None,
         }
     }
 
@@ -403,6 +475,70 @@ impl Timer {
 
     pub fn running(&self) -> bool {
         self.cr1 & CEN != 0
+    }
+
+    /// SMCR.SMS: the slave mode (TIM10 and TIM11 have no slave controller).
+    fn sms(&self) -> u32 {
+        if self.info.channels > 1 {
+            self.smcr & 7
+        } else {
+            0
+        }
+    }
+
+    /// SMCR.TS: the trigger selection.
+    fn ts(&self) -> u32 {
+        (self.smcr >> 4) & 7
+    }
+
+    /// CR2.MMS: what goes out on TRGO (TIM1–TIM5).
+    fn mms(&self) -> u32 {
+        (self.cr2 >> MMS_SHIFT) & 7
+    }
+
+    /// External clock mode 2: ETRF clocks the counter.
+    fn ext_clock2(&self) -> bool {
+        self.info.channels == 4 && self.smcr & ECE != 0
+    }
+
+    /// The counter is clocked by edges (external clock mode 1 or 2).
+    fn ext_clock(&self) -> bool {
+        self.sms() == 7 || self.ext_clock2()
+    }
+
+    /// Gated mode with the trigger input low: the counter pauses.
+    fn paused(&self) -> bool {
+        self.sms() == 5 && !self.trgi_level()
+    }
+
+    /// The counter runs with time.
+    fn time_clocked(&self) -> bool {
+        self.running()
+            && !self.gated
+            && !self.encoder_mode()
+            && !self.ext_clock()
+            && !self.paused()
+            && !(self.center() && self.arr_act == 0)
+    }
+
+    /// The slave controller listens to its trigger input (or ETR).
+    pub fn is_slave(&self) -> bool {
+        self.sms() >= 4 || self.ext_clock2()
+    }
+
+    /// The internal trigger (ITR0–ITR3) the slave controller listens to.
+    pub fn itr(&self) -> Option<usize> {
+        (self.sms() >= 4 && self.ts() < 4).then(|| self.ts() as usize)
+    }
+
+    /// The slave controller listens to the TI1 or TI2 pin.
+    pub fn triggered_by_ti(&self, ti: usize) -> bool {
+        self.sms() >= 4 && matches!((self.ts(), ti), (4 | 5, 0) | (6, 1))
+    }
+
+    /// The slave controller listens to the ETR pin.
+    pub fn uses_etr(&self) -> bool {
+        self.ext_clock2() || (self.sms() >= 4 && self.ts() == 7)
     }
 
     /// CR1.CMS (0 = edge-aligned). Only TIM1–TIM5 have it.
@@ -593,6 +729,9 @@ impl Timer {
         };
         if flag {
             self.sr |= CC_IF[ch];
+            if ch == 0 {
+                self.trgo_pulse(3, times as u32);
+            }
             if self.dier & CC_DE[ch] != 0 && self.cr2 & CCDS == 0 {
                 self.dma_req |= 2 << ch;
             }
@@ -605,8 +744,8 @@ impl Timer {
         }
     }
 
-    /// Advance `e` ticks without wrapping, flagging the compare values
-    /// the counter passes through.
+    /// Count `e` steps without wrapping, flagging the compare values the
+    /// counter passes through.
     fn advance_within(&mut self, e: u64) {
         let (lo, hi) = if self.down() {
             (self.cnt as u64 - e, self.cnt as u64 - 1)
@@ -621,7 +760,6 @@ impl Timer {
             }
         }
         self.cnt = if self.down() { lo as u32 } else { hi as u32 };
-        self.ref_cycle += e * self.tick();
     }
 
     /// Update event: flag it and load the shadow registers.
@@ -629,6 +767,7 @@ impl Timer {
         if set_flag {
             self.sr |= UIF;
         }
+        self.trgo_pulse(2, 1);
         if self.dier & UDE != 0 {
             self.dma_req |= 1;
         }
@@ -709,17 +848,20 @@ impl Timer {
 
     /// An edge on the timer input pin of channel `ti` (TI1 = 0, …) at
     /// `now`: input capture on the channels listening to it, and the slave
-    /// controller's reset mode on TI1FP1/TI2FP2.
+    /// controller's trigger if it comes from there.
     /// `other` is the level of the other input of the TI1/TI2 pair, for
     /// encoder mode.
     pub fn input_edge(&mut self, ti: usize, rising: bool, now: Cycles, other: Option<bool>) {
+        self.sync(now);
+        if ti < 2 {
+            self.ti_level[ti] = rising;
+        }
         if self.gated {
             return;
         }
-        self.sync(now);
         // Encoder modes (SMS = 001 TI1 edges, 010 TI2 edges, 011 both):
         // count up or down by the other input's level (RM0368 table 54).
-        let sms = self.smcr & 7;
+        let sms = self.sms();
         if (1..=3).contains(&sms) && ti < 2 && self.running() && sms & (1 << ti) != 0 {
             let pol = |ch: usize| self.ccer & (2 << (4 * ch)) != 0;
             let me = rising ^ pol(ti);
@@ -775,25 +917,210 @@ impl Timer {
             self.ccr[ch] = self.cnt;
             self.ccr_act[ch] = self.cnt;
             self.sr |= CC_IF[ch];
+            if ch == 0 {
+                self.trgo_pulse(3, 1);
+            }
             if self.dier & CC_DE[ch] != 0 {
                 self.dma_req |= 2 << ch;
             }
         }
-        // Slave mode controller, reset mode (SMS = 100) triggered by
-        // TI1FP1 (TS = 101) or TI2FP2 (TS = 110): the counter restarts.
-        let sms = self.smcr & 7;
-        let ts = (self.smcr >> 4) & 7;
-        let trigger = match (ts, ti) {
-            (5, 0) => wants(self.ccer, 0),
-            (6, 1) => wants(self.ccer, 1),
-            _ => false,
-        };
-        if sms == 4 && trigger && self.running() {
-            self.cdown = false;
-            self.cnt = if self.down() { self.arr_act } else { 0 };
-            self.ref_cycle = now;
-            self.update_event(self.cr1 & URS == 0);
+        // The slave controller: both edges of TI1 (TI1F_ED), TI1FP1, TI2FP2.
+        match (self.ts(), ti) {
+            (4, 0) => self.trigger(true, now),
+            (5, 0) | (6, 1) => self.trigger(wants(self.ccer, ti), now),
+            _ => {}
         }
+    }
+
+    /// The level of the selected trigger input (TRGI), for gated mode.
+    fn trgi_level(&self) -> bool {
+        let inverted = |ch: usize| self.ccer & (2 << (4 * ch)) != 0;
+        match self.ts() {
+            0..=3 => self.itr_level,
+            5 => self.ti_level[0] ^ inverted(0),
+            6 => self.ti_level[1] ^ inverted(1),
+            7 if self.etr_divider() > 1 => self.etr_div,
+            7 => self.etr_level ^ (self.smcr & ETP != 0),
+            _ => false,
+        }
+    }
+
+    /// An edge on the trigger input TRGI (`rising`: the active one), after
+    /// `sync` and with the new level noted.
+    fn trigger(&mut self, rising: bool, now: Cycles) {
+        let sms = self.sms();
+        // TIF: the active edge, or both in gated mode.
+        if sms < 4 || !(rising || sms == 5) {
+            return;
+        }
+        self.sr |= TIF;
+        self.refresh_at = Some(now + 1);
+        match sms {
+            // Reset mode: the counter restarts.
+            4 if self.running() => {
+                self.cdown = false;
+                self.cnt = if self.down() { self.arr_act } else { 0 };
+                self.psc_cnt = 0;
+                self.ref_cycle = now;
+                self.trgo_pulse(0, 1);
+                self.update_event(self.cr1 & URS == 0);
+            }
+            // Trigger mode: the counter starts.
+            6 if !self.running() => {
+                self.cr1 |= CEN;
+                self.ref_cycle = now;
+            }
+            // External clock mode 1 (ETRF clocks the counter if ECE is set).
+            7 if !self.ext_clock2() => self.clock(now),
+            _ => {}
+        }
+    }
+
+    /// One pulse of the external clock: through the prescaler to the
+    /// counter.
+    fn clock(&mut self, now: Cycles) {
+        if !self.running() || self.paused() || (self.center() && self.arr_act == 0) {
+            return;
+        }
+        self.psc_cnt += 1;
+        if self.psc_cnt <= self.psc_act {
+            return;
+        }
+        self.psc_cnt = 0;
+        self.ref_cycle = now;
+        if self.ticks_to_wrap() > 1 {
+            self.advance_within(1);
+        } else {
+            self.wrap();
+        }
+        self.refresh_at = Some(now + 1);
+    }
+
+    /// SMCR.ETPS: ETR divided by 1, 2, 4 or 8.
+    fn etr_divider(&self) -> u32 {
+        1 << ((self.smcr >> ETPS_SHIFT) & 3)
+    }
+
+    /// An edge on the ETR pin at `now`: through its polarity and prescaler
+    /// to the counter (external clock mode 2) and the slave controller.
+    pub fn etr_edge(&mut self, level: bool, now: Cycles) {
+        self.sync(now);
+        self.etr_level = level;
+        if self.gated {
+            return;
+        }
+        let rising = level ^ (self.smcr & ETP != 0);
+        let div = self.etr_divider();
+        let out = if div == 1 {
+            rising
+        } else {
+            if !rising {
+                return;
+            }
+            // One divided period per `div` edges, low then high.
+            self.etr_count = (self.etr_count + 1) % div;
+            let high = self.etr_count >= div / 2;
+            if high == self.etr_div {
+                return;
+            }
+            self.etr_div = high;
+            high
+        };
+        if out && self.ext_clock2() {
+            self.clock(now);
+        }
+        if self.ts() == 7 {
+            self.trigger(out, now);
+        }
+    }
+
+    /// The selected ITR (another timer's TRGO) at `now`: `pulses` short
+    /// pulses, or a new `level`.
+    pub fn itr_edge(&mut self, pulses: u32, level: Option<bool>, now: Cycles) {
+        self.sync(now);
+        self.itr_level = level.unwrap_or(self.itr_level);
+        if self.gated {
+            return;
+        }
+        for _ in 0..pulses {
+            self.trigger(true, now);
+        }
+        if let Some(level) = level {
+            self.trigger(level, now);
+        }
+    }
+
+    /// The trigger inputs were routed anew (a pin's mode, SMCR): take their
+    /// levels without an edge. Returns whether anything changed.
+    pub fn set_trigger_levels(&mut self, ti: [bool; 2], etr: bool, itr: bool, now: Cycles) -> bool {
+        if (self.ti_level, self.etr_level, self.itr_level) == (ti, etr, itr) {
+            return false;
+        }
+        self.sync(now);
+        (self.ti_level, self.etr_level, self.itr_level) = (ti, etr, itr);
+        true
+    }
+
+    /// The level of TRGO in the master modes that send one: the counter
+    /// enable (MMS = 001) or OCxREF (1xx). TIM10 and TIM11 have no TRGO:
+    /// their OC1 output goes to TIM9.
+    fn trgo_level(&self) -> bool {
+        if self.info.channels == 1 {
+            return self.output(0).unwrap_or(false);
+        }
+        match self.mms() {
+            1 => self.running() && !self.paused(),
+            m @ 4..=7 => self.reference(m as usize - 4),
+            _ => false,
+        }
+    }
+
+    /// `n` pulses on TRGO, if CR2.MMS selects this event `mms` for it.
+    fn trgo_pulse(&mut self, mms: u32, n: u32) {
+        if self.trgo_used && self.mms() == mms {
+            self.trgo_pulses += n;
+        }
+    }
+
+    /// Whether another timer listens to TRGO. Returns whether that changed.
+    pub fn listen_trgo(&mut self, used: bool) -> bool {
+        if self.trgo_used == used {
+            return false;
+        }
+        self.trgo_used = used;
+        self.trgo_pulses = 0;
+        self.trgo_prev = self.trgo_level();
+        true
+    }
+
+    /// The level of TRGO as last passed on.
+    pub fn trgo(&self) -> bool {
+        self.trgo_prev
+    }
+
+    /// What happened on TRGO since the last call: pulses, and the level if
+    /// it changed; `None` if nothing.
+    pub fn take_trgo(&mut self) -> Option<(u32, Option<bool>)> {
+        if !self.trgo_used {
+            return None;
+        }
+        let pulses = std::mem::take(&mut self.trgo_pulses);
+        let level = self.trgo_level();
+        let was = std::mem::replace(&mut self.trgo_prev, level);
+        let level = (was != level).then_some(level);
+        (pulses > 0 || level.is_some()).then_some((pulses, level))
+    }
+
+    /// The bus has looked at the pins and TRGO at `now`.
+    pub fn refreshed(&mut self, now: Cycles) {
+        if self.refresh_at.is_some_and(|t| t <= now) {
+            self.refresh_at = None;
+        }
+    }
+
+    /// TRGO follows this channel's compare match or reference.
+    fn trgo_from(&self, ch: usize) -> bool {
+        self.trgo_used && (self.mms() == 4 + ch as u32 || (self.mms() == 3 && ch == 0))
     }
 
     /// Side effects of a register read: reading CCRx of an input channel
@@ -809,7 +1136,7 @@ impl Timer {
 
     /// The counter is clocked by encoder edges, not by time.
     fn encoder_mode(&self) -> bool {
-        (1..=3).contains(&(self.smcr & 7))
+        (1..=3).contains(&self.sms())
     }
 
     /// Bring the counter, flags and outputs up to `now`.
@@ -842,7 +1169,7 @@ impl Timer {
 
     /// When a PWM reference last changed, from the counter.
     fn pwm_edge_time(&self, ch: usize) -> Option<Cycles> {
-        if !matches!(self.oc_mode(ch), Some(6 | 7)) || !self.running() {
+        if !matches!(self.oc_mode(ch), Some(6 | 7)) || !self.time_clocked() {
             return None;
         }
         let (cnt, ccr, arr) = (
@@ -884,24 +1211,26 @@ impl Timer {
     }
 
     /// The next update event does more than set UIF: a DMA request (UDE,
-    /// or CCDS with a CCxDE), MOE set again (AOE), or the end of a one-pulse
-    /// run (OPM). Such an update must be run, not skipped arithmetically.
+    /// or CCDS with a CCxDE), MOE set again (AOE), a pulse on TRGO, or the
+    /// end of a one-pulse run (OPM). Such an update must be run, not skipped arithmetically.
     fn update_has_effects(&self) -> bool {
         let dma_on_update =
             self.dier & UDE != 0 || (self.cr2 & CCDS != 0 && self.dier & 0x1E00 != 0);
         // AOE sets MOE again at the next update.
         let aoe = self.info.advanced && self.bdtr & (AOE | MOE) == AOE && !self.break_active();
-        dma_on_update || aoe || self.cr1 & OPM != 0
+        let trgo = self.trgo_used && self.mms() == 2;
+        dma_on_update || aoe || trgo || self.cr1 & OPM != 0
     }
 
     /// Bring the counter and flags up to `now`.
     fn advance_to(&mut self, now: Cycles) {
-        if !self.running()
-            || self.gated
-            || self.encoder_mode()
-            || (self.center() && self.arr_act == 0)
-        {
-            self.ref_cycle = now;
+        if !self.time_clocked() {
+            // Paused by its gate, the prescaler keeps its count.
+            self.ref_cycle = if self.running() && self.paused() {
+                self.ref_cycle + now.saturating_sub(self.now)
+            } else {
+                now
+            };
             return;
         }
         loop {
@@ -913,6 +1242,7 @@ impl Timer {
             let wrap = self.ticks_to_wrap();
             if e < wrap {
                 self.advance_within(e);
+                self.ref_cycle += e * tick;
                 return;
             }
             // Run up to the wrap: the counter passes every remaining value
@@ -921,36 +1251,11 @@ impl Timer {
             if wrap > 1 {
                 self.advance_within(wrap - 1);
             }
-            self.ref_cycle += tick;
-            if self.center() {
-                let was_down = self.cdown;
-                self.cdown = !was_down;
-                self.cnt = if was_down { 0 } else { self.arr_act };
-            } else {
-                self.cnt = if self.down() { self.arr_act } else { 0 };
-            }
-            // An overflow/underflow: an update event when the repetition
-            // counter is at 0. The update loads the preloaded registers
-            // first; the new compare values apply to the counter's value.
-            let update = self.turns(1) == 1;
-            if update && self.cr1 & UDIS == 0 {
-                self.update_event(true);
-                self.uev_at = self.ref_cycle;
-            }
-            // A zero ARR loaded by that update stops a center-aligned
-            // counter (as at the entry).
-            if self.center() && self.arr_act == 0 {
-                self.ref_cycle = now;
-                return;
-            }
-            let flag = self.flags_match(self.down());
-            for ch in 0..self.info.channels as usize {
-                if self.ccr_act[ch] == self.cnt {
-                    self.compare_match(ch, 1, flag);
-                }
-            }
-            if update && self.cr1 & OPM != 0 {
-                self.cr1 &= !CEN;
+            self.ref_cycle += wrap * tick;
+            self.wrap();
+            // A one-pulse run ended, or a zero ARR loaded by the update
+            // stops a center-aligned counter (as at the entry).
+            if !self.time_clocked() {
                 self.ref_cycle = now;
                 return;
             }
@@ -993,6 +1298,37 @@ impl Timer {
                     }
                 }
             }
+        }
+    }
+
+    /// The step at `ref_cycle` that wraps the counter: an overflow or
+    /// underflow, and an update event when the repetition counter is at 0.
+    fn wrap(&mut self) {
+        if self.center() {
+            let was_down = self.cdown;
+            self.cdown = !was_down;
+            self.cnt = if was_down { 0 } else { self.arr_act };
+        } else {
+            self.cnt = if self.down() { self.arr_act } else { 0 };
+        }
+        // The update loads the preloaded registers first; the new compare
+        // values apply to the counter's value.
+        let update = self.turns(1) == 1;
+        if update && self.cr1 & UDIS == 0 {
+            self.update_event(true);
+            self.uev_at = self.ref_cycle;
+        }
+        if self.center() && self.arr_act == 0 {
+            return;
+        }
+        let flag = self.flags_match(self.down());
+        for ch in 0..self.info.channels as usize {
+            if self.ccr_act[ch] == self.cnt {
+                self.compare_match(ch, 1, flag);
+            }
+        }
+        if update && self.cr1 & OPM != 0 {
+            self.cr1 &= !CEN;
         }
     }
 
@@ -1119,19 +1455,14 @@ impl Timer {
             .filter_map(|ch| self.ref_at[ch].map(|t| t + dt))
             .filter(|&t| t > self.now)
             .min();
-        let counter = self.counter_event();
-        match (dead, counter) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        }
+        [dead, self.counter_event(), self.refresh_at]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     fn counter_event(&self) -> Option<Cycles> {
-        if !self.running()
-            || self.gated
-            || self.encoder_mode()
-            || (self.center() && self.arr_act == 0)
-        {
+        if !self.time_clocked() {
             return None;
         }
         let mut ticks: Option<u64> = None;
@@ -1140,8 +1471,10 @@ impl Timer {
                 ticks = Some(ticks.map_or(t, |x: u64| x.min(t)));
             }
         };
-        let any_pwm = (0..self.info.channels as usize)
-            .any(|ch| self.output_enabled(ch) && matches!(self.oc_mode(ch), Some(6 | 7)));
+        let any_pwm = (0..self.info.channels as usize).any(|ch| {
+            (self.output_enabled(ch) || self.trgo_from(ch))
+                && matches!(self.oc_mode(ch), Some(6 | 7))
+        });
         if self.dier & UIF != 0 || !self.shadows_settled() || self.update_has_effects() {
             consider(Some(self.ticks_to_update()));
         }
@@ -1154,7 +1487,8 @@ impl Timer {
             let Some(mode) = self.oc_mode(ch) else {
                 continue;
             };
-            let visible = self.output_enabled(ch) && matches!(mode, 1 | 2 | 3 | 6 | 7);
+            let visible = (self.output_enabled(ch) && matches!(mode, 1 | 2 | 3 | 6 | 7))
+                || self.trgo_from(ch);
             if self.dier & (CC_IF[ch] | CC_DE[ch]) != 0 || visible {
                 consider(self.ticks_to_value(self.ccr_act[ch]));
             }
@@ -1245,7 +1579,12 @@ impl Timer {
                 }
             }
             0x04 => self.cr2 = merge(self.cr2),
-            0x08 => self.smcr = merge(self.smcr),
+            0x08 => {
+                self.smcr = merge(self.smcr);
+                if self.etr_divider() == 1 {
+                    (self.etr_count, self.etr_div) = (0, false);
+                }
+            }
             0x0C => self.dier = merge(self.dier),
             0x10 => {
                 // rc_w0: writing 0 clears, 1 keeps.
@@ -1259,8 +1598,10 @@ impl Timer {
                     self.cdown = false;
                     self.cnt = if self.down() { self.arr } else { 0 };
                     self.rep = self.rcr;
+                    self.psc_cnt = 0;
                     self.ref_cycle = now;
                     self.uev_at = now;
+                    self.trgo_pulse(0, 1);
                     if self.cr1 & UDIS == 0 {
                         self.update_event(self.cr1 & URS == 0);
                     }
@@ -1268,14 +1609,17 @@ impl Timer {
                 for (ch, flag) in CC_IF.iter().enumerate() {
                     if v & (2 << ch) != 0 {
                         self.sr |= flag;
+                        if ch == 0 {
+                            self.trgo_pulse(3, 1);
+                        }
                     }
+                }
+                if v & TIF != 0 && self.info.channels > 1 {
+                    self.sr |= TIF;
                 }
                 if self.info.advanced {
                     if v & COMG != 0 {
                         self.com_event();
-                    }
-                    if v & TIF != 0 {
-                        self.sr |= TIF;
                     }
                     if v & BG != 0 {
                         // Software break.

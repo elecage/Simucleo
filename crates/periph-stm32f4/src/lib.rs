@@ -9,6 +9,7 @@
 //! simulated yet.
 
 pub mod adc;
+pub mod crc;
 pub mod dma;
 pub mod exti;
 pub mod flash;
@@ -18,6 +19,7 @@ pub mod iwdg;
 pub mod map;
 pub mod rcc;
 pub mod regmap;
+pub mod rtc;
 pub mod spi;
 #[rustfmt::skip]
 pub mod svd;
@@ -26,6 +28,7 @@ pub mod sysctl;
 pub mod timer;
 pub mod usart;
 pub mod wire;
+pub mod wwdg;
 
 use std::collections::BTreeSet;
 
@@ -84,6 +87,14 @@ pub enum Event {
     Iwdg {
         gen: u32,
     },
+    /// The window watchdog reaches 0x40 or 0x3F.
+    Wwdg {
+        gen: u32,
+    },
+    /// An RTC alarm or wake-up.
+    Rtc {
+        gen: u32,
+    },
 }
 
 /// Something the firmware did that would misbehave on real hardware.
@@ -103,6 +114,8 @@ pub enum Warning {
     },
     /// A write to the flash array that did not program it.
     FlashWrite { fault: FlashFault },
+    /// A write to the RTC or RCC_BDCR while PWR_CR.DBP protects them.
+    BackupLocked,
 }
 
 impl std::fmt::Display for Warning {
@@ -115,6 +128,10 @@ impl std::fmt::Display for Warning {
                 f,
                 "HCLK {:.0} MHz needs {required} flash wait states but FLASH.ACR.LATENCY is {latency}",
                 *hclk as f64 / 1e6
+            ),
+            Warning::BackupLocked => write!(
+                f,
+                "a write to the backup domain (RTC, RCC_BDCR) did nothing: PWR_CR.DBP is 0 (HAL_PWR_EnableBkUpAccess first)"
             ),
             Warning::FlashWrite { fault } => write!(
                 f,
@@ -458,6 +475,16 @@ pub struct Stm32f401Bus {
     pub pwr: Pwr,
     pub flash_if: FlashIf,
     pub iwdg: Iwdg,
+    pub wwdg: wwdg::Wwdg,
+    pub crc: crc::Crc,
+    pub rtc: rtc::Rtc,
+    /// The RTC's EXTI lines (17, 21, 22) as last passed on.
+    rtc_lines: [bool; 3],
+    /// Stop mode: the clocks of the core, the timers and the ADC are off.
+    pub stopped: bool,
+    /// Standby mode; and what ends it has come.
+    pub standby: bool,
+    standby_wake: bool,
     /// A reset the chip asked for itself (the watchdog), for the owner to
     /// carry out; see [`Stm32f401Bus::take_reset_request`].
     pub reset_request: Option<ResetCause>,
@@ -524,6 +551,13 @@ impl Stm32f401Bus {
             pwr: Pwr::default(),
             flash_if: FlashIf::default(),
             iwdg: Iwdg::default(),
+            wwdg: Default::default(),
+            crc: Default::default(),
+            rtc: Default::default(),
+            rtc_lines: [false; 3],
+            stopped: false,
+            standby: false,
+            standby_wake: false,
             reset_request: None,
             usart: USARTS.map(|(name, _, irq, apb2, ..)| Usart::new(name, irq, apb2)),
             exti: Exti::default(),
@@ -558,7 +592,7 @@ impl Stm32f401Bus {
     fn update_timer_gates(&mut self) {
         let now = self.now;
         for (i, t) in TIMERS.iter().enumerate() {
-            let gated = !self.rcc.clock_enabled(timer_enr(i), t.enable_bit);
+            let gated = self.stopped || !self.rcc.clock_enabled(timer_enr(i), t.enable_bit);
             if self.timers[i].gated != gated {
                 // Bring the counter to now under the old state; while gated
                 // `sync` only moves the reference, so it resumes in phase.
@@ -572,7 +606,7 @@ impl Stm32f401Bus {
     /// Pause the ADC while its bus clock is off: the conversion in progress
     /// is dropped from the schedule and starts over when the clock returns.
     fn update_adc_gate(&mut self) {
-        let gated = !self.rcc.clock_enabled(0x44, 8);
+        let gated = self.stopped || !self.rcc.clock_enabled(0x44, 8);
         if self.adc.gated == gated {
             return;
         }
@@ -809,6 +843,13 @@ impl Stm32f401Bus {
                     self.adc_trigger(adc::Trigger::Exti(line), false, time);
                 }
             }
+        }
+        if port == 2 && changed & 1 << 13 != 0 {
+            self.rtc.pin_edge(new & 1 << 13 != 0, time);
+            self.update_rtc(time);
+        }
+        if self.standby && port == 0 && changed & new & 1 != 0 && self.pwr.csr & 1 << 8 != 0 {
+            self.standby_wake = true; // WKUP
         }
         // Timer inputs (input capture, slave trigger) on alternate-function pins.
         for &(p, pin, af, ti, ch) in timer::PIN_MAP {
@@ -1154,7 +1195,13 @@ impl Stm32f401Bus {
         self.pwr = Pwr::default();
         self.flash_if.system_reset();
         self.iwdg = Iwdg::default();
+        self.wwdg = Default::default();
+        self.crc = Default::default();
         self.reset_request = None;
+        (self.stopped, self.standby, self.standby_wake) = (false, false, false);
+        for u in &mut self.usart {
+            u.stopped = false;
+        }
         for u in &mut self.usart {
             u.reset();
         }
@@ -1187,6 +1234,8 @@ impl Stm32f401Bus {
         self.retime_timers();
         self.flash_if.set_clock(self.clocks.hclk, now);
         self.iwdg.set_clock(self.clocks.hclk, now);
+        self.retime_wwdg(now);
+        self.retime_rtc(now);
         if self.flash_if.hardware_watchdog() {
             self.start_iwdg(now);
         }
@@ -1204,6 +1253,112 @@ impl Stm32f401Bus {
             let gen = self.iwdg.gen;
             self.sched.schedule_at(at, Event::Iwdg { gen });
         }
+    }
+
+    /// The core sleeps with SLEEPDEEP set: enter Stop or Standby mode.
+    pub fn enter_deep_sleep(&mut self, now: Cycles) {
+        self.now = self.now.max(now);
+        if self.pwr.standby_selected() {
+            // The 1.2 V domain is off: only the backup domain, the IWDG,
+            // the reset flags and the WKUP pin logic stay.
+            let (iwdg, csr) = (self.iwdg.clone(), self.pwr.csr);
+            self.system_reset(ResetCause::Standby);
+            self.iwdg = iwdg;
+            let at = self.iwdg.deadline();
+            self.schedule_iwdg(at);
+            self.pwr.csr = csr;
+            self.standby = true;
+            // A wake-up flag nobody cleared wakes it at once.
+            self.standby_wake = csr & 1 != 0;
+        } else {
+            self.set_stopped(true);
+        }
+    }
+
+    /// Stop mode ends: the clocks return, with the HSI as the system clock.
+    pub fn leave_stop(&mut self, now: Cycles) {
+        self.now = self.now.max(now);
+        self.rcc.leave_stop();
+        self.after_clock_write();
+        self.set_stopped(false);
+    }
+
+    fn set_stopped(&mut self, stopped: bool) {
+        self.stopped = stopped;
+        for u in &mut self.usart {
+            u.stopped = stopped;
+        }
+        self.update_timer_gates();
+        self.update_adc_gate();
+        self.retime_wwdg(self.now);
+    }
+
+    /// Whether Standby mode ends now; the chip is ready to boot then.
+    pub fn take_standby_wake(&mut self) -> bool {
+        if !std::mem::take(&mut self.standby_wake) {
+            return false;
+        }
+        self.standby = false;
+        self.pwr.csr |= 0b11; // WUF, SBF
+                              // SRAM lost its contents: whatever the cells come up with.
+        let mut x = 0x2545_F491u32;
+        let noise: Vec<u8> = (0..map::SRAM_SIZE)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 17;
+                x ^= x << 5;
+                x as u8
+            })
+            .collect();
+        self.sram.load(map::SRAM_BASE, &noise).ok();
+        true
+    }
+
+    fn retime_wwdg(&mut self, now: Cycles) {
+        let gated = self.stopped || !self.rcc.clock_enabled(0x40, 11);
+        self.wwdg
+            .set_clock(self.clocks.hclk, self.clocks.pclk1, gated, now);
+        self.schedule_wwdg();
+    }
+
+    fn schedule_wwdg(&mut self) {
+        if let Some(at) = self.wwdg.deadline() {
+            let gen = self.wwdg.gen;
+            self.sched.schedule_at(at, Event::Wwdg { gen });
+        }
+    }
+
+    /// The RTC's clock or HCLK changed.
+    fn retime_rtc(&mut self, now: Cycles) {
+        self.rtc.set_clock(self.rcc.rtc_hz(), self.clocks.hclk, now);
+        self.update_rtc(now);
+    }
+
+    /// Pass the RTC's interrupt lines on and schedule its next event.
+    fn update_rtc(&mut self, now: Cycles) {
+        self.rtc.sync(now);
+        let lines = self.rtc.lines();
+        for (i, line) in rtc::EXTI_LINES.into_iter().enumerate() {
+            if lines[i] != self.rtc_lines[i] {
+                self.exti.edge(line, lines[i]);
+                self.standby_wake |= self.standby && lines[i];
+            }
+        }
+        self.rtc_lines = lines;
+        self.rtc.gen = self.rtc.gen.wrapping_add(1);
+        if let Some(at) = self.rtc.deadline() {
+            let gen = self.rtc.gen;
+            self.sched.schedule_at(at, Event::Rtc { gen });
+        }
+    }
+
+    /// Whether PWR_CR.DBP lets the backup domain be written.
+    fn backup_open(&mut self) -> bool {
+        let open = self.pwr.backup_open();
+        if !open {
+            self.warnings.insert(Warning::BackupLocked);
+        }
+        open
     }
 
     fn schedule_flash(&mut self, at: Option<Cycles>) {
@@ -1326,6 +1481,20 @@ impl Stm32f401Bus {
                         self.reset_request = Some(ResetCause::Watchdog);
                     }
                 }
+                Event::Wwdg { gen } => {
+                    if self.wwdg.gen == gen {
+                        if self.wwdg.expired(at) {
+                            self.reset_request = Some(ResetCause::WindowWatchdog);
+                        } else {
+                            self.schedule_wwdg();
+                        }
+                    }
+                }
+                Event::Rtc { gen } => {
+                    if self.rtc.gen == gen {
+                        self.update_rtc(at);
+                    }
+                }
                 Event::Adc { gen } => {
                     if self.adc.gen == gen {
                         if let Some(ch) = self.adc.converting {
@@ -1366,6 +1535,8 @@ impl Stm32f401Bus {
                 let u = &self.usart[i as usize];
                 u.cr3 & (1 << 6) != 0 && u.sr & usart::RXNE != 0
             }
+            Request::I2cTx(i) => self.i2c[i as usize].dma_tx(),
+            Request::I2cRx(i) => self.i2c[i as usize].dma_rx(),
             Request::SpiTx(i) => {
                 let s = &self.spi[i as usize];
                 s.cr2 & 2 != 0 && s.sr & spi::TXE != 0
@@ -1435,6 +1606,13 @@ impl Stm32f401Bus {
                         }
                     }
                     self.dma[d].advance(i, ok);
+                    if self.dma[d].streams[i].ndtr == 1 {
+                        for r in self.dma[d].requests(i) {
+                            if let Request::I2cRx(n) = r {
+                                self.i2c[n as usize].dma_next_is_last();
+                            }
+                        }
+                    }
                     moved = true;
                 }
             }
@@ -1468,6 +1646,8 @@ impl Stm32f401Bus {
             self.schedule_flash(f);
             let w = self.iwdg.set_clock(c.hclk, now);
             self.schedule_iwdg(w);
+            self.retime_wwdg(now);
+            self.retime_rtc(now);
         }
         let required = FlashIf::required_latency(c.hclk);
         let latency = self.flash_if.latency();
@@ -1591,6 +1771,25 @@ impl Stm32f401Bus {
                 map::RCC_BASE => self.rcc.read(off),
                 map::FLASH_IF_BASE => self.flash_if.read(off),
                 IWDG_BASE => self.iwdg.read(off, self.now),
+                WWDG_BASE => {
+                    if enabled(0x40, 11) {
+                        self.wwdg.read(off, self.now)
+                    } else {
+                        0
+                    }
+                }
+                CRC_BASE => {
+                    if enabled(0x30, 12) {
+                        self.crc.read(off)
+                    } else {
+                        0
+                    }
+                }
+                RTC_BASE => {
+                    let mut rtc = self.rtc.clone();
+                    rtc.sync(self.now);
+                    rtc.peek(off)
+                }
                 map::EXTI_BASE => self.exti.read(off),
                 DMA1_BASE | DMA2_BASE => {
                     let d = (a & !0x3FF == DMA2_BASE) as usize;
@@ -1673,6 +1872,9 @@ impl Stm32f401Bus {
                 map::RCC_BASE
                     | map::FLASH_IF_BASE
                     | IWDG_BASE
+                    | WWDG_BASE
+                    | CRC_BASE
+                    | RTC_BASE
                     | map::EXTI_BASE
                     | DMA1_BASE
                     | DMA2_BASE
@@ -1706,6 +1908,19 @@ impl Stm32f401Bus {
             map::RCC_BASE => return self.rcc.read(off),
             map::FLASH_IF_BASE => return self.flash_if.read(off),
             IWDG_BASE => return self.iwdg.read(off, self.now),
+            WWDG_BASE => {
+                if self.gated(0x40, 11, "WWDG", "RCC.APB1ENR.WWDGEN") {
+                    return 0;
+                }
+                return self.wwdg.read(off, self.now);
+            }
+            CRC_BASE => {
+                if self.gated(0x30, 12, "CRC", "RCC.AHB1ENR.CRCEN") {
+                    return 0;
+                }
+                return self.crc.read(off);
+            }
+            RTC_BASE => return self.rtc.read(off, self.now),
             map::EXTI_BASE => return self.exti.read(off),
             DMA1_BASE | DMA2_BASE => {
                 let d = (a & !0x3FF == DMA2_BASE) as usize;
@@ -1819,8 +2034,22 @@ impl Stm32f401Bus {
         }
         match a & !0x3FF {
             map::RCC_BASE => {
+                if off == 0x70 {
+                    if !self.backup_open() {
+                        return;
+                    }
+                    if value & lanes & 1 << 16 != 0 {
+                        self.rtc = Default::default(); // BDRST
+                    }
+                }
                 if self.rcc.write(off, value, lanes) {
                     self.after_clock_write();
+                }
+                if matches!(off, 0x00 | 0x08 | 0x70 | 0x74) {
+                    self.retime_rtc(self.now);
+                }
+                if off == 0x40 {
+                    self.retime_wwdg(self.now);
                 }
                 if matches!(off, 0x10 | 0x14 | 0x20 | 0x24) {
                     self.apply_peripheral_resets(off);
@@ -1845,6 +2074,28 @@ impl Stm32f401Bus {
                     self.rcc.csr |= 0b11;
                 }
                 self.schedule_iwdg(at);
+                return;
+            }
+            WWDG_BASE => {
+                if !self.gated(0x40, 11, "WWDG", "RCC.APB1ENR.WWDGEN") {
+                    if self.wwdg.write(off, value, lanes, self.now) {
+                        self.reset_request = Some(ResetCause::WindowWatchdog);
+                    }
+                    self.schedule_wwdg();
+                }
+                return;
+            }
+            CRC_BASE => {
+                if !self.gated(0x30, 12, "CRC", "RCC.AHB1ENR.CRCEN") {
+                    self.crc.write(off, (value & lanes) >> (8 * (a & 3)));
+                }
+                return;
+            }
+            RTC_BASE => {
+                if self.backup_open() {
+                    self.rtc.write(off, value, lanes, self.now);
+                    self.update_rtc(self.now);
+                }
                 return;
             }
             map::EXTI_BASE => {
@@ -1992,6 +2243,9 @@ impl Stm32f401Bus {
 
 const DMA1_BASE: u32 = 0x4002_6000;
 const IWDG_BASE: u32 = 0x4000_3000;
+const WWDG_BASE: u32 = 0x4000_2C00;
+const RTC_BASE: u32 = 0x4000_2800;
+const CRC_BASE: u32 = 0x4002_3000;
 
 /// Flash as it leaves the factory: every cell erased (0xFF).
 fn erased_flash() -> Memory {
@@ -2122,6 +2376,9 @@ impl Bus for Stm32f401Bus {
         }
         for irq in self.exti.irqs() {
             raise(irq);
+        }
+        if self.wwdg.irq_line() {
+            raise(0);
         }
         for t in &self.timers {
             if t.info.advanced {
@@ -2287,13 +2544,13 @@ mod tests {
     #[test]
     fn unmodelled_peripherals_keep_values_and_are_counted() {
         let mut bus = Stm32f401Bus::new();
-        let wwdg_cfr = 0x4000_2C04;
-        let reset = regmap::register_at(wwdg_cfr).unwrap().1.reset;
-        assert_eq!(bus.read_u32(wwdg_cfr).unwrap(), reset, "SVD reset value");
-        bus.write(wwdg_cfr, AccessSize::Word, 0x1C0).unwrap();
-        assert_eq!(bus.read_u32(wwdg_cfr).unwrap(), 0x1C0);
+        let sdio_dctrl = 0x4001_2C2C;
+        let reset = regmap::register_at(sdio_dctrl).unwrap().1.reset;
+        assert_eq!(bus.read_u32(sdio_dctrl).unwrap(), reset, "SVD reset value");
+        bus.write(sdio_dctrl, AccessSize::Word, 0x81).unwrap();
+        assert_eq!(bus.read_u32(sdio_dctrl).unwrap(), 0x81);
         assert_eq!(bus.regs.accesses.len(), 2);
-        assert_eq!(regmap::describe(wwdg_cfr), "WWDG.CFR");
+        assert_eq!(regmap::describe(sdio_dctrl), "SDIO.DCTRL");
     }
 
     #[test]
@@ -3287,5 +3544,27 @@ mod tests {
         assert_eq!(conversions(&mut bus, 10, 500), 0);
         pulse(&mut bus, 0, 11, 600, 10);
         assert_eq!(conversions(&mut bus, 620, 1500), 1);
+    }
+
+    #[test]
+    fn the_backup_domain_needs_dbp_and_survives_a_system_reset() {
+        let mut bus = Stm32f401Bus::new();
+        let (pwr, rtc, bdcr) = (map::PWR_BASE, RTC_BASE, map::RCC_BASE + 0x70);
+        set(&mut bus, map::RCC_BASE + 0x40, 1 << 28);
+        set(&mut bus, rtc + 0x50, 7);
+        assert_eq!(bus.read_u32(rtc + 0x50).unwrap(), 0);
+        assert!(bus.warnings.contains(&Warning::BackupLocked));
+        set(&mut bus, pwr, 1 << 8);
+        set(&mut bus, rtc + 0x50, 7);
+        set(&mut bus, bdcr, 1 | 1 << 8 | 1 << 15); // LSE, RTCEN
+        go(&mut bus, 3 * 16_000_000);
+        bus.system_reset(ResetCause::Pin);
+        go(&mut bus, 5 * 16_000_000);
+        assert_eq!(bus.read_u32(rtc).unwrap(), 5);
+        assert_eq!(bus.read_u32(rtc + 0x50).unwrap(), 7);
+        set(&mut bus, map::RCC_BASE + 0x40, 1 << 28);
+        set(&mut bus, pwr, 1 << 8);
+        set(&mut bus, bdcr, 1 << 16); // BDRST
+        assert_eq!(bus.read_u32(rtc + 0x50).unwrap(), 0);
     }
 }

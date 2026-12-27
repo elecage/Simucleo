@@ -271,6 +271,7 @@ impl Nucleo {
 
     fn system_reset(&mut self, cause: ResetCause) -> Result<(), simucleo_core::bus::BusError> {
         self.bus.system_reset(cause);
+        self.sys.deep_sleep = false;
         self.last_reset = cause;
         self.note_clock();
         self.cpu.reset(&mut self.bus, &mut self.sys)
@@ -405,6 +406,23 @@ impl Nucleo {
                     stop,
                 };
             }
+            if self.bus.standby {
+                // Everything is off until the RTC, WKUP or a reset.
+                if self.bus.take_standby_wake() {
+                    self.sys.deep_sleep = false;
+                    self.last_reset = ResetCause::Standby;
+                    self.cpu.reset(&mut self.bus, &mut self.sys).ok();
+                    sleeping = false;
+                } else {
+                    let target = self.bus.next_deadline().map_or(end, |d| d.min(end));
+                    if target > now {
+                        self.sys.advance(target - now);
+                    }
+                    self.after_step();
+                    sleeping = true;
+                }
+                continue;
+            }
             let until = self
                 .bus
                 .next_deadline()
@@ -413,7 +431,15 @@ impl Nucleo {
             let r = self.cpu.run(&mut self.bus, &mut self.sys, until - now);
             self.after_step();
             sleeping = false;
+            if self.bus.stopped && !self.sys.deep_sleep {
+                self.bus.leave_stop(self.sys.cycles);
+                self.note_clock();
+            }
             match r.stop {
+                StopReason::Sleeping if self.sys.deep_sleep && !self.bus.stopped => {
+                    self.bus.enter_deep_sleep(self.sys.cycles);
+                    self.note_clock();
+                }
                 StopReason::BudgetExhausted | StopReason::Yield => {}
                 StopReason::Sleeping => {
                     // Only a peripheral can wake the core: skip to its event.
@@ -900,7 +926,9 @@ mod tests {
         // Clock gate, clock on, model.
         assert_eq!(board.sfr_status(gpioa), 0b101, "GPIOA: clock off at reset");
         assert_eq!(board.sfr_status(rcc), 0b110, "RCC: no gate");
-        assert_eq!(board.sfr_status(0x4000_2C00), 0b001, "WWDG: register file");
+        assert_eq!(board.sfr_status(0x4000_2C00), 0b101, "WWDG");
+        assert_eq!(board.sfr_status(0x4000_2800), 0b110, "RTC: no gate");
+        assert_eq!(board.sfr_status(0x4001_2C00), 0b001, "SDIO: register file");
         assert_eq!(board.sfr_status(0x4000_3800), 0b101, "SPI2");
         assert_eq!(
             board.sfr_status(0x4001_2300),

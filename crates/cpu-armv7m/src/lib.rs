@@ -539,6 +539,7 @@ impl ArmV7M {
         // SLEEPONEXIT: go back to sleep when returning to Thread mode.
         if self.ipsr == 0 && ctx.sys.scr & 0b10 != 0 {
             self.sleeping = true;
+            ctx.sys.deep_sleep = ctx.sys.deep_sleep_selected();
         }
         Ok(())
     }
@@ -596,6 +597,27 @@ impl CpuBackend for ArmV7M {
             }
             if ctx.sys.cycles >= end {
                 return result(&ctx, StopReason::BudgetExhausted);
+            }
+
+            // Deep sleep: the machine restores the clocks before the core
+            // goes on.
+            if self.sleeping && ctx.sys.deep_sleep {
+                ctx.sys.trace.pc = None;
+                let regs = self.registers();
+                let woken = Self::has_pending(ctx.sys)
+                    && (ctx.sys.exception_to_take(&regs).is_some()
+                        || ctx.sys.wakeup_pending(&regs));
+                let event = ctx.sys.take_event();
+                if event && self.sleep_wfe {
+                    self.sleeping = false;
+                } else {
+                    self.event |= event;
+                }
+                if woken || !self.sleeping {
+                    ctx.sys.deep_sleep = false;
+                    return result(&ctx, StopReason::Yield);
+                }
+                return result(&ctx, StopReason::Sleeping);
             }
 
             // Exceptions are taken at instruction boundaries.

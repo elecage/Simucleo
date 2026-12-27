@@ -19,6 +19,16 @@ impl Default for Pwr {
 }
 
 impl Pwr {
+    /// CR.PDDS: SLEEPDEEP enters Standby rather than Stop.
+    pub fn standby_selected(&self) -> bool {
+        self.cr & 2 != 0
+    }
+
+    /// CR.DBP: the backup domain can be written.
+    pub fn backup_open(&self) -> bool {
+        self.cr & (1 << 8) != 0
+    }
+
     const VOSRDY: u32 = 1 << 14;
 
     pub fn read(&self, offset: u32) -> u32 {

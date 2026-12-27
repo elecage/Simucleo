@@ -71,6 +71,8 @@ pub struct Usart {
     sr_read: bool,
     rx_queue: VecDeque<u8>,
     rx_busy: bool,
+    /// Stop mode: the receiver has no clock, what comes in is lost.
+    pub stopped: bool,
     /// Bumped on disable so stale scheduled events are ignored.
     gen: u32,
     /// Baud rate of the connected terminal.
@@ -115,6 +117,7 @@ impl Usart {
             sr_read: false,
             rx_queue: VecDeque::new(),
             rx_busy: false,
+            stopped: false,
             gen: 0,
             host_baud: 115_200,
             terminal: Vec::new(),
@@ -405,7 +408,7 @@ impl Usart {
             }
             UsartEventKind::RxDeliver => {
                 self.rx_busy = false;
-                if let Some(b) = self.rx_queue.pop_front() {
+                if let Some(b) = self.rx_queue.pop_front().filter(|_| !self.stopped) {
                     if self.wire_log {
                         // The terminal sends 8N1 at its own baud rate.
                         let bit = clocks.hclk as f64 / self.host_baud as f64;

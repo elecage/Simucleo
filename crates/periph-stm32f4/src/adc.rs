@@ -261,12 +261,20 @@ impl Adc {
     }
 
     /// Start the regular sequence, or its next part in discontinuous mode.
-    fn start_regular(&mut self) {
+    /// While injected channels are converted it only waits for them. Returns
+    /// whether a conversion starts now.
+    fn start_regular(&mut self) -> bool {
+        let waits = self.injecting && !self.interrupted;
+        if self.converting.is_some() && !waits {
+            return false; // busy: the trigger is ignored
+        }
         if self.cr1 & DISCEN == 0 {
             self.seq_pos = 0;
         }
         self.part = 0;
         self.sr |= STRT;
+        self.interrupted |= waits;
+        !waits
     }
 
     /// The DMA request line.
@@ -287,13 +295,11 @@ impl Adc {
         if (self.cr2 >> 28) & wanted == 0
             || self.cr2 & ADON == 0
             || self.gated
-            || self.converting.is_some()
             || self.sr & OVR != 0
         {
             return false;
         }
-        self.start_regular();
-        true
+        self.start_regular()
     }
 
     /// Number of conversions in the regular sequence.
@@ -427,8 +433,7 @@ impl Adc {
                     return AdcAction::Stop;
                 }
                 // SWSTART only starts a powered converter that is idle.
-                if v & lanes & SWSTART != 0 && self.cr2 & ADON != 0 && self.converting.is_none() {
-                    self.start_regular();
+                if v & lanes & SWSTART != 0 && self.cr2 & ADON != 0 && self.start_regular() {
                     return AdcAction::Start;
                 }
                 if v & lanes & JSWSTART != 0 && self.start_injected() {
@@ -643,6 +648,15 @@ mod tests {
         assert_eq!(a.converting, Some(5));
         assert!(!a.complete(3.3));
         assert_eq!(a.read(0x4C), 4095);
+        // A regular start meanwhile waits for the injected group.
+        assert_eq!(a.write(0x08, ADON | JSWSTART, u32::MAX), AdcAction::Start);
+        a.begin(40, &clocks(), &mut sched);
+        assert_eq!(a.write(0x08, ADON | SWSTART, u32::MAX), AdcAction::None);
+        assert!(a.complete(0.0));
+        a.begin(50, &clocks(), &mut sched);
+        assert!(a.complete(0.0));
+        a.begin(60, &clocks(), &mut sched);
+        assert_eq!(a.converting, Some(5));
     }
 
     #[test]

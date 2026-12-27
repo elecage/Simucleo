@@ -443,11 +443,13 @@ impl ArmV7M {
                 } else {
                     self.sleeping = true;
                     self.sleep_wfe = true;
+                    ctx.sys.deep_sleep = ctx.sys.deep_sleep_selected();
                 }
             }
             3 => {
                 self.sleeping = true;
                 self.sleep_wfe = false;
+                ctx.sys.deep_sleep = ctx.sys.deep_sleep_selected();
             }
             4 => self.event = true,
             _ => {}

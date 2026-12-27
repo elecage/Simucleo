@@ -4440,3 +4440,208 @@ fn bootloader_updates_over_xmodem_and_rolls_back() {
     assert_eq!(f.programmed[2], 11 * 16);
     assert!(board.bus.warnings.is_empty(), "{:?}", board.bus.warnings);
 }
+
+/// A board with an example's firmware and the circuit it is given.
+fn board_with(
+    name: &str,
+    parts: serde_json::Value,
+    wires: &[((&str, &str), (&str, &str))],
+) -> Nucleo {
+    let mut all = vec![serde_json::json!({"id": "nucleo", "kind": "nucleo-f401re"})];
+    all.extend(parts.as_array().unwrap().iter().cloned());
+    let circuit = serde_json::from_value(serde_json::json!({
+        "parts": all,
+        "wires": wires.iter().map(|&(a, b)| wire_json(a, b)).collect::<Vec<_>>()
+    }))
+    .unwrap();
+    let signals = [
+        ("A0", "PA0"),
+        ("A1", "PA1"),
+        ("D12", "PA6"),
+        ("D15", "PB8"),
+        ("D14", "PB9"),
+        ("3V3", "3V3"),
+        ("GND", "GND"),
+    ]
+    .into_iter()
+    .map(|(a, b)| (a.to_string(), b.to_string()))
+    .collect();
+    let mut board = Nucleo::new();
+    board.load_elf(&hal_firmware(name, name)).unwrap();
+    board.set_wall_clock(1_907_744_398.0); // 2030-06-15 08:59:58 UTC
+    board.set_circuit(&circuit, &simucleo_nucleo::BusCatalog::default(), &signals);
+    board
+}
+
+/// LD2 (PA5) is driven high.
+fn ld2(board: &Nucleo) -> bool {
+    board.bus.gpio[0].driven(5) == Some(true)
+}
+
+/// No warnings and nothing the simulator does not model.
+fn assert_clean(board: &Nucleo) {
+    assert!(board.bus.warnings.is_empty(), "{:?}", board.bus.warnings);
+    assert!(
+        board.circuit_warnings().is_empty(),
+        "{:?}",
+        board.circuit_warnings()
+    );
+    assert!(
+        board.bus.regs.accesses.is_empty(),
+        "unmodelled: {:?}",
+        board.bus.regs.accesses
+    );
+}
+
+#[test]
+#[ignore = "needs arm-none-eabi-gcc build of firmware/hal-rtc-calendar"]
+fn the_rtc_keeps_time_through_a_reset_and_stamps_the_button() {
+    let mut board = board_with("hal-rtc-calendar", serde_json::json!([]), &[]);
+    board.run_for_ns(6250e6);
+    let text = console_text(&mut board);
+    assert!(text.starts_with("RTC: first start, time set"), "{text}");
+    assert!(
+        text.contains("2026-03-02 Mon 09:00:10\r\nalarm A: second 10\r\n"),
+        "{text}"
+    );
+    board.set_user_button(true);
+    board.run_for_ns(100e6);
+    board.set_user_button(false);
+    board.run_for_ns(1000e6);
+    let text = console_text(&mut board);
+    assert!(text.contains("B1 pressed at 09:00:11.2"), "{text}");
+    // The backup domain does not notice a reset.
+    board.reset().unwrap();
+    board.run_for_ns(1500e6);
+    let text = console_text(&mut board);
+    assert!(text.contains("start 2, the clock kept running"), "{text}");
+    assert!(text.contains("2026-03-02 Mon 09:00:13"), "{text}");
+    assert_clean(&board);
+}
+
+#[test]
+#[ignore = "needs arm-none-eabi-gcc build of firmware/hal-low-power"]
+fn stop_and_standby_mode_wake_up_by_the_rtc_and_the_button() {
+    let mut board = board_with("hal-low-power", serde_json::json!([]), &[]);
+    // 0.5 s awake, then Stop mode: LD2 off, SysTick and the UART silent.
+    board.run_for_ns(1000e6);
+    assert!(!ld2(&board), "off in Stop mode");
+    board.console_send(b"x"); // no clock to receive it with, no wake-up
+    board.run_for_ns(1000e6);
+    assert!(!ld2(&board));
+    let text = console_text(&mut board);
+    assert!(text.ends_with("Stop mode 1 ... "), "{text}");
+    board.run_for_ns(1300e6); // 2.5 s: the RTC; 3.0 s: Stop mode again
+    let text = console_text(&mut board);
+    let awake = "running at 16 MHz until SystemClock_Config (84 MHz)";
+    assert!(
+        text.contains(&format!("woken by the RTC, {awake}")),
+        "{text}"
+    );
+    board.set_user_button(true);
+    board.run_for_ns(100e6);
+    board.set_user_button(false);
+    assert!(ld2(&board), "awake");
+    let text = console_text(&mut board);
+    assert!(text.contains(&format!("woken by B1, {awake}")), "{text}");
+    // 3.8 s: Stop mode 3; 5.8 s awake; 6.3 to 9.3 s: Standby.
+    board.run_for_ns(4000e6);
+    let text = console_text(&mut board);
+    assert!(text.ends_with("Standby mode for 3 s\r\n"), "{text}");
+    assert!(!ld2(&board), "the pins float in Standby mode");
+    board.run_for_ns(2200e6);
+    let text = console_text(&mut board);
+    assert!(
+        text.contains("started again from Standby mode (1)"),
+        "{text}"
+    );
+    assert_eq!(
+        board.last_reset_cause(),
+        simucleo_nucleo::ResetCause::Standby
+    );
+    assert_clean(&board);
+}
+
+#[test]
+#[ignore = "needs arm-none-eabi-gcc build of firmware/hal-wwdg"]
+fn the_window_watchdog_catches_late_and_early_refreshes() {
+    let mut board = board_with("hal-wwdg", serde_json::json!([]), &[]);
+    board.run_for_ns(1000e6);
+    for _ in 0..2 {
+        board.set_user_button(true);
+        board.run_for_ns(60e6);
+        board.set_user_button(false);
+        board.run_for_ns(500e6);
+    }
+    let text = console_text(&mut board);
+    let at = |what: &str| text.find(what).unwrap_or_else(|| panic!("{what}: {text}"));
+    let late = at("too late, after 24 refreshes in 1013 ms (CRC ok)");
+    assert!(late < at("too early, no record saved"), "{text}");
+    assert_clean(&board);
+}
+
+#[test]
+#[ignore = "needs arm-none-eabi-gcc build of firmware/hal-adc-injected"]
+fn injected_conversions_hit_the_high_part_of_the_pwm() {
+    let mut board = board_with(
+        "hal-adc-injected",
+        serde_json::json!([
+            {"id": "pot", "kind": "potentiometer", "props": {"position": 0.5}},
+            {"id": "r", "kind": "resistor", "props": {"ohms": 1000}}
+        ]),
+        &[
+            (("nucleo", "3V3"), ("pot", "1")),
+            (("pot", "W"), ("nucleo", "A0")),
+            (("pot", "2"), ("nucleo", "GND")),
+            (("nucleo", "D12"), ("r", "1")),
+            (("r", "2"), ("nucleo", "A1")),
+        ],
+    );
+    board.run_for_ns(1600e6);
+    let text = console_text(&mut board);
+    let line = text.lines().rfind(|l| l.starts_with("duty 49 %")).unwrap();
+    assert!(line.contains("regular: 0 to 4095, mean 20"), "{text}");
+    assert!(line.contains("injected: 4095 to 4095"), "{text}");
+    assert_clean(&board);
+}
+
+#[test]
+#[ignore = "needs arm-none-eabi-gcc build of firmware/hal-i2c-oled-dma"]
+fn the_dma_sends_display_frames_and_reads_the_clock() {
+    let wires: Vec<_> = ["oled", "rtc"]
+        .into_iter()
+        .flat_map(|m| {
+            [
+                ("3V3", "VCC"),
+                ("GND", "GND"),
+                ("D15", "SCL"),
+                ("D14", "SDA"),
+            ]
+            .map(|(a, b)| (("nucleo", a), (m, b)))
+        })
+        .collect();
+    let mut board = board_with(
+        "hal-i2c-oled-dma",
+        serde_json::json!([
+            {"id": "oled", "kind": "oled-ssd1306"},
+            {"id": "rtc", "kind": "rtc-ds3231"}
+        ]),
+        &wires,
+    );
+    board.run_for_ns(2500e6);
+    board.set_user_button(true);
+    board.run_for_ns(100e6);
+    board.set_user_button(false);
+    board.run_for_ns(1500e6);
+    let text = console_text(&mut board);
+    assert!(
+        text.contains("DMA     08:59:59  41 frames/s, CPU free 97 %"),
+        "{text}"
+    );
+    assert!(text.contains("polling 09:00:01"), "{text}");
+    assert!(text.contains("CPU free 0 %"), "{text}");
+    let v = board.circuit_frame(0.0);
+    let screen = part_visual(&v, "oled").screen.clone().expect("on");
+    assert!(screen.chars().any(|c| c != 'A'), "something drawn");
+    assert_clean(&board);
+}

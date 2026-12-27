@@ -40,6 +40,10 @@ pub enum ResetCause {
     Software,
     /// The independent watchdog ran out.
     Watchdog,
+    /// The window watchdog ran out, or was reloaded too early.
+    WindowWatchdog,
+    /// Wake-up from Standby mode (no flag in CSR: PWR_CSR.SBF says so).
+    Standby,
 }
 
 /// Bus clock frequencies in Hz.
@@ -115,6 +119,9 @@ impl Rcc {
             ResetCause::Software => 0x1400_0000,
             // IWDGRSTF | PINRSTF
             ResetCause::Watchdog => 0x2400_0000,
+            // WWDGRSTF | PINRSTF
+            ResetCause::WindowWatchdog => 0x4400_0000,
+            ResetCause::Standby => 0,
         };
         r
     }
@@ -133,6 +140,30 @@ impl Rcc {
 
     fn hse_ready(&self) -> bool {
         self.cr & HSEON != 0 && (self.cr & HSEBYP != 0 || self.hse_crystal)
+    }
+
+    /// RTCCLK in Hz: the source BDCR.RTCSEL selects, once RTCEN is set and
+    /// it is ready; 0 otherwise.
+    pub fn rtc_hz(&self) -> u32 {
+        if self.bdcr & (1 << 15) == 0 {
+            return 0;
+        }
+        match (self.bdcr >> 8) & 3 {
+            1 if self.bdcr & LSERDY != 0 => 32_768,
+            2 if self.csr & LSIRDY != 0 => 32_000,
+            3 if self.hse_ready() && (self.cfgr >> 16) & 0x1F >= 2 => {
+                HSE_BYPASS_HZ / ((self.cfgr >> 16) & 0x1F)
+            }
+            _ => 0,
+        }
+    }
+
+    /// Stop mode turned the PLL and the HSE off: the chip wakes up on HSI.
+    pub fn leave_stop(&mut self) {
+        self.cr &= !(HSEON | PLLON | PLLI2SON);
+        self.cr |= HSION;
+        self.cfgr &= !0b11;
+        self.settle();
     }
 
     fn pll_input_ready(&self) -> bool {

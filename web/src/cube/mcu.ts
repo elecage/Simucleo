@@ -192,6 +192,7 @@ export function signalSupported(signal: string): boolean {
     /^SPI[123]_(SCK|MISO|MOSI)$/.test(signal) ||
     /^TIM(1|2|3|4|5|9|10|11)_CH[1-4]$/.test(signal) ||
     /^TIM[123]_ETR$/.test(signal) ||
+    /^TIM1_(CH[123]N|BKIN)$/.test(signal) ||
     /^SYS_JT(MS-SWDIO|CK-SWCLK)$/.test(signal) ||
     /^RCC_OSC(32)?_(IN|OUT)$/.test(signal)
   );
@@ -247,7 +248,12 @@ export const ONBOARD: Record<string, string> = {
 export function irqsOf(peripheral: string): string[] {
   switch (peripheral) {
     case "TIM1":
-      return ["TIM1_UP_TIM10"];
+      return ["TIM1_UP_TIM10", "TIM1_CC", "TIM1_BRK_TIM9", "TIM1_TRG_COM_TIM11"];
+    case "RTC":
+      return ["RTC_WKUP", "RTC_Alarm"];
+    case "IWDG":
+    case "CRC":
+      return [];
     case "TIM9":
       return ["TIM1_BRK_TIM9"];
     case "TIM10":

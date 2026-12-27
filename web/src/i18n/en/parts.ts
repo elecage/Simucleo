@@ -48,8 +48,8 @@ export const PARTS: Record<string, string> = {
   "색띠는 IEC 60062 규격: 3띠(유효숫자 2 + 승수, ±20%), 4띠(+ 오차), 5띠(유효숫자 3 + 승수 + 오차), 6띠(+ 온도계수). 왼쪽부터 읽고, 떨어져 있는 띠가 오차입니다.":
     "Color bands per IEC 60062: 3 bands (2 significant digits + multiplier, ±20%), 4 bands (+ tolerance), 5 bands (3 significant digits + multiplier + tolerance), 6 bands (+ temperature coefficient). Read from the left; the band set apart is the tolerance.",
   "택트 스위치": "Tactile switch",
-  "누르는 동안 위(1a·1b)와 아래(2a·2b)가 연결됩니다. 실행 중 클릭해서 누르세요.":
-    "While pressed, the top (1a·1b) and bottom (2a·2b) are connected. Click it while running to press it.",
+  "누르는 동안 위(1a·1b)와 아래(2a·2b)가 연결됩니다. 실행 중 클릭해서 누르세요. bounce를 on으로 바꾸면 실제 스위치처럼 누르고 뗄 때 접점이 몇 ms 동안 붙었다 떨어졌다 합니다(바운싱).":
+    "While pressed, the top (1a·1b) and bottom (2a·2b) are connected. Click it while running to press it. Set bounce to on and its contact opens and closes for a few ms on every press and release, as a real switch's does.",
   "R·G·B 각각 저항을 거쳐 연결. 공통 단자(COM)는 캐소드형이면 GND, 애노드형이면 3V3.":
     "Connect R·G·B each through a resistor. The common pin (COM) goes to GND for common cathode, 3V3 for common anode.",
   "COM (공통, 가장 긴 다리)": "COM (common, longest leg)",
@@ -114,8 +114,8 @@ export const PARTS: Record<string, string> = {
     "{hint} The four digits share the segment pins and each digit has its own common pin (D1–D4), so you must light one digit at a time, cycling quickly (multiplexing).",
   "{id} (자리 공통)": "{id} (digit common)",
   "키패드 4×4": "Keypad 4×4",
-  "멤브레인 키패드. 키를 누르면 그 줄(R1–R4)과 칸(C1–C4)이 이어집니다. 줄 하나를 Low로 하고 칸들을 풀업 입력으로 읽는 식으로 스캔하세요. 키를 클릭해 누릅니다.":
-    "Membrane keypad. Pressing a key connects its row (R1–R4) and column (C1–C4). Scan it by driving one row Low and reading the columns as pull-up inputs. Click a key to press it.",
+  "멤브레인 키패드. 키를 누르면 그 줄(R1–R4)과 칸(C1–C4)이 이어집니다. 줄 하나를 Low로 하고 칸들을 풀업 입력으로 읽는 식으로 스캔하세요. 키를 클릭해 누릅니다. bounce를 on으로 바꾸면 실제 스위치처럼 누르고 뗄 때 접점이 몇 ms 동안 붙었다 떨어졌다 합니다(바운싱).":
+    "Membrane keypad. Pressing a key connects its row (R1–R4) and column (C1–C4). Scan it by driving one row Low and reading the columns as pull-up inputs. Click a key to press it. Set bounce to on and its contact opens and closes for a few ms on every press and release, as a real switch's does.",
   "R{i} (줄)": "R{i} (row)",
   "C{i} (칸)": "C{i} (column)",
   "로터리 엔코더": "Rotary encoder",

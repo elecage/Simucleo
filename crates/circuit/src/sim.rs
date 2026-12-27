@@ -27,7 +27,7 @@
 //! display frames, so a 25 % PWM duty shows as a dimmer LED.
 
 use std::collections::hash_map::Entry;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::rc::Rc;
 
 use crate::devices::{
@@ -61,6 +61,14 @@ const R_ON: f64 = 40.0;
 const R_PULL: f64 = 40_000.0;
 /// Board supply source resistance.
 const R_SUPPLY: f64 = 0.05;
+/// How a push button's contact bounces: when (ms after the first touch) it
+/// leaves and comes back again. Real ones take 1–5 ms; each time differs.
+const BOUNCES: [&[f64]; 4] = [
+    &[0.15, 0.4, 0.9, 1.3, 2.4, 2.8],
+    &[0.3, 0.5, 1.6, 1.9],
+    &[0.1, 0.25, 0.6, 0.9, 1.5, 2.1, 3.6, 3.9],
+    &[0.4, 1.1],
+];
 /// Leak to ground on every net so that floating nets stay solvable.
 const GMIN: f64 = 1e-9;
 /// Resistance of a closed relay contact (with its leads).
@@ -516,6 +524,13 @@ pub struct CircuitSim {
     visuals: Vec<VisualSlot>,
     /// Pressed switches (part ids; `"B1"` is the board's user button).
     pressed: BTreeSet<String>,
+    /// The push buttons and keypad keys whose contact is closed now: as
+    /// `pressed`, except while a part with `bounce` set is bouncing.
+    closed: BTreeSet<String>,
+    /// Contact changes still to come: when (s), which contact, closed.
+    bounces: VecDeque<(f64, String, bool)>,
+    /// Presses and releases of bouncing contacts so far: no two alike.
+    bounce_count: usize,
     circuit: Circuit,
     catalog: BusCatalog,
     signals: HashMap<String, String>,
@@ -973,6 +988,9 @@ impl CircuitSim {
             mcu: Vec::new(),
             visuals: Vec::new(),
             pressed: BTreeSet::new(),
+            closed: BTreeSet::new(),
+            bounces: VecDeque::new(),
+            bounce_count: 0,
             circuit: circuit.clone(),
             catalog: catalog.clone(),
             signals: signals.clone(),
@@ -1098,6 +1116,7 @@ impl CircuitSim {
                 Device::Robot(x) => x.restart(),
             }
         }
+        self.settle_contacts();
         self.can.reset_time();
         self.i2c_active.clear();
         // Simulated time starts again from 0 s: the motors keep where their
@@ -1149,6 +1168,7 @@ impl CircuitSim {
         let ids: BTreeSet<&str> = circuit.parts.iter().map(|p| p.id.as_str()).collect();
         self.pressed
             .retain(|p| p == "B1" || ids.contains(p.split(':').next().unwrap_or(p)));
+        self.settle_contacts();
         // The frame keeps its start: parts that survive the edit keep what
         // they accumulated since then (see `rebuild`).
         self.rebuild();
@@ -1168,9 +1188,107 @@ impl CircuitSim {
                 self.remote_button(id, key, pressed, time);
             }
             self.integrate(time);
+            self.move_contact(part, pressed, time);
             self.rebuild();
         }
         changed
+    }
+
+    /// The contact of `part` follows its button: at once, or bouncing for a
+    /// few ms first when the part's `bounce` is set.
+    fn move_contact(&mut self, part: &str, pressed: bool, time: Cycles) {
+        self.bounces.retain(|(_, p, _)| p != part);
+        self.set_contact(part, pressed);
+        let id = part.split(':').next().unwrap_or(part);
+        let bouncing = self
+            .circuit
+            .parts
+            .iter()
+            .any(|p| p.id == id && p.props.get("bounce").is_some_and(truthy));
+        if !bouncing {
+            return;
+        }
+        let now = self.seconds_at(time);
+        let pattern = BOUNCES[self.bounce_count % BOUNCES.len()];
+        self.bounce_count += 1;
+        // After the first touch: open, closed, … and last as the button is.
+        for (i, ms) in pattern.iter().enumerate() {
+            let as_pressed = i % 2 == 1;
+            let at = now + ms * 1e-3;
+            self.bounces
+                .push_back((at, part.to_string(), pressed == as_pressed));
+        }
+        self.bounces
+            .make_contiguous()
+            .sort_by(|a, b| a.0.total_cmp(&b.0));
+    }
+
+    fn set_contact(&mut self, part: &str, closed: bool) {
+        if closed {
+            self.closed.insert(part.to_string());
+        } else {
+            self.closed.remove(part);
+        }
+    }
+
+    /// Every contact is where its button is (no bounce to come).
+    fn settle_contacts(&mut self) {
+        self.bounces.clear();
+        self.closed = self.pressed.clone();
+    }
+
+    /// Bouncing contacts up to `time`.
+    fn advance_contacts(&mut self, time: Cycles, now: f64) {
+        let mut moved = false;
+        while self.bounces.front().is_some_and(|b| b.0 <= now + 1e-12) {
+            if !moved {
+                self.integrate(time);
+                moved = true;
+            }
+            if let Some((_, part, closed)) = self.bounces.pop_front() {
+                self.set_contact(&part, closed);
+            }
+        }
+        if moved {
+            self.rebuild();
+        }
+    }
+
+    /// The MCU pins that a push button or keypad key (`"kp:5"`) switches and
+    /// that nothing else holds at a level now: with the button up, such an
+    /// input floats unless the pin's own pull resistor is on.
+    pub fn floating_switch_pins(&self, part: &str) -> Vec<(u8, u8)> {
+        let Some(sol) = &self.current else {
+            return Vec::new();
+        };
+        let (id, key) = match part.split_once(':') {
+            Some((id, key)) => (id, Some(key)),
+            None => (part, None),
+        };
+        let kind = self.circuit.parts.iter().find(|p| p.id == id);
+        let ends: Vec<String> = match (kind.map(|p| p.kind.as_str()), key) {
+            (Some("tact-switch"), None) => vec!["1a".into(), "2a".into()],
+            (Some("keypad-4x4"), Some(key)) => KEYPAD
+                .iter()
+                .enumerate()
+                .filter_map(|(r, row)| {
+                    let c = row.iter().position(|k| *k == key)?;
+                    Some([format!("R{}", r + 1), format!("C{}", c + 1)])
+                })
+                .flatten()
+                .collect(),
+            _ => return Vec::new(),
+        };
+        let nodes: Vec<usize> = ends
+            .iter()
+            .filter_map(|e| self.pin_nodes.get(&PinRef::new(id, e)).copied())
+            .filter(|&n| !sol.driven[n])
+            .collect();
+        self.mcu
+            .iter()
+            .filter(|(_, n)| nodes.contains(n))
+            .map(|&(p, _)| p)
+            .collect()
     }
 
     /// Press or release button `key` of the remote that belongs to IR
@@ -1275,7 +1393,7 @@ impl CircuitSim {
             });
         }
         for p in &parts {
-            if p.kind == "tact-switch" && self.pressed.contains(&p.id) {
+            if p.kind == "tact-switch" && self.closed.contains(&p.id) {
                 wires.push(Wire {
                     a: PinRef::new(&p.id, "1a"),
                     b: PinRef::new(&p.id, "2a"),
@@ -1299,7 +1417,7 @@ impl CircuitSim {
             if p.kind == "keypad-4x4" {
                 for (r, row) in KEYPAD.iter().enumerate() {
                     for (c, key) in row.iter().enumerate() {
-                        if self.pressed.contains(&format!("{}:{key}", p.id)) {
+                        if self.closed.contains(&format!("{}:{key}", p.id)) {
                             wires.push(Wire {
                                 a: PinRef::new(&p.id, format!("R{}", r + 1)),
                                 b: PinRef::new(&p.id, format!("C{}", c + 1)),
@@ -3745,6 +3863,7 @@ impl CircuitSim {
         // the MCU's pins in the drive list, so they are part of the cache key.
         let now_s = self.seconds_at(time);
         let mcu = drives.len();
+        self.advance_contacts(time, now_s);
         self.advance_processes(time, now_s);
         // The MCU's pins as they were: a 3-phase bridge input may have
         // stopped switching (its outputs then change by themselves).
@@ -5334,6 +5453,7 @@ impl CircuitSim {
             .filter_map(|id| self.devices.get(id).and_then(|d| d.next_change()))
             .chain(self.phase_state.values().filter_map(|b| b.next_change()))
             .chain(self.can_next())
+            .chain(self.bounces.front().map(|b| b.0))
             .map(|t| c + ((t - s) * hz).ceil().max(0.0) as Cycles)
             // A probed net that a turning motor's back-EMF moves.
             .chain(
@@ -5602,7 +5722,12 @@ impl CircuitSim {
         // Thermocouple modules need SCK only (they have no data input).
         let (mut reply, mut drivers) = self.spi_thermocouples(sck, miso);
         let (Some(kn), Some(mn)) = (self.mcu_node(sck), self.mcu_node(mosi)) else {
-            return reply;
+            // No device without SCK and MOSI, but a loopback needs no SCK.
+            return if drivers.is_empty() {
+                self.spi_wired_miso(mosi, miso, out)
+            } else {
+                reply
+            };
         };
         let miso_n = miso.and_then(|p| self.mcu_node(p));
         let now_s = self.seconds_at(time);
@@ -5683,6 +5808,9 @@ impl CircuitSim {
                 drivers.join(" and ")
             ));
         }
+        if drivers.is_empty() {
+            reply = self.spi_wired_miso(mosi, miso, out);
+        }
         self.forward_matrix_chain(kn, overflow);
         self.spi_shift_registers(kn, mn, out);
         // A 74HC595 whose STCP is on SCK latched: its outputs changed with
@@ -5692,6 +5820,29 @@ impl CircuitSim {
             self.update_inner(time, &d[..mcu]);
         }
         reply
+    }
+
+    /// What MISO brings when no device drives it: MOSI's own bits if the two
+    /// are connected (a loopback jumper, also through a resistor), the level
+    /// of a line held by a pull or a supply, and ones when it floats.
+    fn spi_wired_miso(&mut self, mosi: (u8, u8), miso: Option<(u8, u8)>, out: u8) -> u8 {
+        let at = |pin: (u8, u8)| self.mcu.iter().position(|(p, _)| *p == pin);
+        let o = at(mosi);
+        let (Some(i), Some(drives)) = (miso.and_then(at), self.drives.clone()) else {
+            return 0xFF;
+        };
+        if o.is_some_and(|o| self.mcu[o].1 == self.mcu[i].1) {
+            return out;
+        }
+        let mut level = |d: Drive| {
+            let mut drives = drives.clone();
+            if let Some(o) = o {
+                drives[o] = d;
+            }
+            self.solution_for(&drives).inputs[i].unwrap_or(true)
+        };
+        let (ones, zeros) = (level(Drive::High), level(Drive::Low));
+        (if ones { out } else { 0 }) | (if zeros { !out } else { 0 })
     }
 
     /// Hardware SPI into 74HC595s: SCK on SHCP, MOSI on DS (they have no
@@ -5922,7 +6073,7 @@ fn shoot_through_warnings(id: &str, shoot: [bool; 3], warnings: &mut BTreeSet<St
     for (k, _) in shoot.iter().enumerate().filter(|(_, s)| **s) {
         let ph = ["A", "B", "C"][k];
         warnings.insert(format!(
-            "{id}: 데드타임 없이 상·하단이 동시에 켜짐(관통 전류) — INH{ph} and INL{ph} were on together (or one turned on less than {:.0} ns after the other turned off): shoot-through shorts the supply; insert dead time (TIM1 BDTR.DTG) and check the CHxN polarity",
+            "{id}: INH{ph} and INL{ph} were on together (or one turned on less than {:.0} ns after the other turned off): shoot-through shorts the supply; insert dead time (TIM1 BDTR.DTG) and check the CHxN polarity",
             crate::tier9::SWITCH_OFF_TIME * 1e9
         ));
     }
@@ -6988,6 +7139,32 @@ mod tests {
         );
         s.update(0, &drives(&s, |_| Drive::Float));
         assert_eq!(read_ay(&mut s), -8192 + 12288);
+    }
+
+    #[test]
+    fn miso_without_a_device_reads_what_it_is_wired_to() {
+        let byte = |parts: Vec<PartInstance>, wires: Vec<Wire>, pull: Drive| {
+            let mut s = sim(parts, wires);
+            let d = drives(&s, |p| if p == (0, 6) { pull } else { Drive::Float });
+            s.update(0, &d);
+            s.spi(1, (0, 5), (0, 7), Some((0, 6)), 0xA5)
+        };
+        let miso = |to: &str| vec![wire(("mcu", "PA6"), ("mcu", to))];
+        assert_eq!(byte(vec![], miso("PA7"), Drive::Float), 0xA5, "loopback");
+        assert_eq!(byte(vec![], miso("GND"), Drive::Float), 0x00);
+        assert_eq!(byte(vec![], miso("3V3"), Drive::Float), 0xFF);
+        assert_eq!(byte(vec![], vec![], Drive::Float), 0xFF, "floating");
+        let through_1k = || {
+            (
+                vec![part("r", "resistor", &[("ohms", "1000")])],
+                vec![
+                    wire(("mcu", "PA7"), ("r", "1")),
+                    wire(("r", "2"), ("mcu", "PA6")),
+                ],
+            )
+        };
+        let (p, w) = through_1k();
+        assert_eq!(byte(p, w, Drive::PullDown), 0xA5, "through a resistor");
     }
 
     /// An RC522 on SPI1 (PA5/PA6/PA7), SDA on PB6, IRQ on PA8 and RST on
@@ -8691,7 +8868,7 @@ mod tests {
         let mut s = bldc_sim();
         let mut t = 0.01;
         commutate_pwm(&mut s, &mut t, 0.02, 0.5, 0.0, false);
-        let shoot = |s: &CircuitSim| s.warnings.iter().any(|w| w.contains("관통 전류"));
+        let shoot = |s: &CircuitSim| s.warnings.iter().any(|w| w.contains("shoot-through"));
         assert!(shoot(&s), "{:?}", s.warnings);
         let br = motor(&mut s, t, "br").motor.unwrap();
         assert!(br.shoot_through);
@@ -9538,5 +9715,67 @@ mod tests {
             "{:?}",
             s.warnings
         );
+    }
+
+    #[test]
+    fn a_switch_with_bounce_chatters_and_settles() {
+        let mut p = part("sw1", "tact-switch", &[]);
+        p.props.insert("bounce".into(), "on".into());
+        let mut s = sim(
+            vec![p],
+            vec![
+                wire(("mcu", "PA10"), ("sw1", "1a")),
+                wire(("sw1", "2a"), ("mcu", "GND")),
+            ],
+        );
+        let drives = |s: &CircuitSim| vec![Drive::PullUp; s.mcu_pins().len()];
+        let at = s.mcu_pins().iter().position(|&p| p == (0, 10)).unwrap();
+        s.set_clock(0, 0.0, 84e6);
+        let d = drives(&s);
+        assert_eq!(s.update(0, &d).unwrap()[at], Some(true));
+        let mut t = 0;
+        for pressed in [true, false] {
+            s.set_pressed("sw1", pressed, t);
+            let mut last = s.update(t, &d).unwrap()[at];
+            assert_eq!(last, Some(!pressed), "the first touch counts");
+            let start = t;
+            let mut edges = 0;
+            while let Some(e) = s.next_event() {
+                t = e;
+                let now = s.update(t, &d).map_or(last, |v| v[at]);
+                edges += (now != last) as u32;
+                last = now;
+            }
+            assert_eq!(last, Some(!pressed), "it settles");
+            assert!(edges >= 2 && edges % 2 == 0, "{edges} more edges");
+            assert!(t - start < 84_000 * 5, "within 5 ms");
+            t += 84_000 * 20;
+        }
+    }
+
+    #[test]
+    fn switch_pins_that_nothing_holds_are_found() {
+        let mut s = sim(
+            vec![
+                part("sw1", "tact-switch", &[]),
+                part("kp", "keypad-4x4", &[]),
+            ],
+            vec![
+                wire(("mcu", "PA10"), ("sw1", "1a")),
+                wire(("sw1", "2a"), ("mcu", "3V3")),
+                wire(("mcu", "PB4"), ("kp", "R1")),
+                wire(("mcu", "PB5"), ("kp", "C2")),
+            ],
+        );
+        let pins = s.mcu_pins();
+        let mut d = vec![Drive::Float; pins.len()];
+        d[pins.iter().position(|&p| p == (1, 4)).unwrap()] = Drive::Low;
+        s.update(0, &d);
+        assert_eq!(s.floating_switch_pins("sw1"), [(0, 10)]);
+        assert_eq!(s.floating_switch_pins("kp:2"), [(1, 5)]);
+        assert!(s.floating_switch_pins("B1").is_empty());
+        d[pins.iter().position(|&p| p == (0, 10)).unwrap()] = Drive::PullDown;
+        s.update(1, &d);
+        assert!(s.floating_switch_pins("sw1").is_empty());
     }
 }

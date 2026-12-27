@@ -22,7 +22,7 @@ use simucleo_core::cpu::{CpuBackend, RunResult, StopReason};
 use simucleo_core::Cycles;
 use simucleo_cpu_armv7m::ArmV7M;
 use simucleo_elf::{ElfError, FirmwareImage};
-use simucleo_periph_stm32f4::gpio::PinDrive;
+use simucleo_periph_stm32f4::gpio::{PinDrive, PinMode};
 use simucleo_periph_stm32f4::i2c::{I2cOp, I2cReply};
 
 use simucleo_periph_stm32f4::{ExternalCircuit, Stm32f401Bus};
@@ -271,6 +271,7 @@ impl Nucleo {
 
     fn system_reset(&mut self, cause: ResetCause) -> Result<(), simucleo_core::bus::BusError> {
         self.bus.system_reset(cause);
+        self.sys.deep_sleep = false;
         self.last_reset = cause;
         self.note_clock();
         self.cpu.reset(&mut self.bus, &mut self.sys)
@@ -405,6 +406,23 @@ impl Nucleo {
                     stop,
                 };
             }
+            if self.bus.standby {
+                // Everything is off until the RTC, WKUP or a reset.
+                if self.bus.take_standby_wake() {
+                    self.sys.deep_sleep = false;
+                    self.last_reset = ResetCause::Standby;
+                    self.cpu.reset(&mut self.bus, &mut self.sys).ok();
+                    sleeping = false;
+                } else {
+                    let target = self.bus.next_deadline().map_or(end, |d| d.min(end));
+                    if target > now {
+                        self.sys.advance(target - now);
+                    }
+                    self.after_step();
+                    sleeping = true;
+                }
+                continue;
+            }
             let until = self
                 .bus
                 .next_deadline()
@@ -413,7 +431,15 @@ impl Nucleo {
             let r = self.cpu.run(&mut self.bus, &mut self.sys, until - now);
             self.after_step();
             sleeping = false;
+            if self.bus.stopped && !self.sys.deep_sleep {
+                self.bus.leave_stop(self.sys.cycles);
+                self.note_clock();
+            }
             match r.stop {
+                StopReason::Sleeping if self.sys.deep_sleep && !self.bus.stopped => {
+                    self.bus.enter_deep_sleep(self.sys.cycles);
+                    self.note_clock();
+                }
                 StopReason::BudgetExhausted | StopReason::Yield => {}
                 StopReason::Sleeping => {
                     // Only a peripheral can wake the core: skip to its event.
@@ -609,8 +635,28 @@ impl Nucleo {
     /// `"B1"`. A resulting interrupt is pending at once.
     pub fn press(&mut self, part: &str, pressed: bool) {
         let now = self.sys.cycles;
+        if pressed {
+            self.check_floating(part);
+        }
         if self.circuit.borrow_mut().set_pressed(part, pressed, now) {
             self.circuit_changed();
+        }
+    }
+
+    /// Before `part` closes: a pin it switches that is a digital input with
+    /// no pull resistor, inside or outside, reads noise on a real board.
+    fn check_floating(&mut self, part: &str) {
+        let mut c = self.circuit.borrow_mut();
+        for (port, pin) in c.floating_switch_pins(part) {
+            let name = (b'A' + port) as char;
+            let g = &self.bus.gpio[port as usize];
+            let open = g.mode(pin) == PinMode::Input && g.drive(pin) == PinDrive::Float;
+            if open && self.bus.clock_on(&format!("GPIO{name}")) == Some(true) {
+                let id = part.split(':').next().unwrap_or(part);
+                c.warnings.insert(format!(
+                    "P{name}{pin}: nothing holds this input while {id} is open — it floats and reads noise on a real board; turn on the pin's pull-up or pull-down (GPIO_PULLUP, GPIO_PULLDOWN) or add a 10 kΩ resistor"
+                ));
+            }
         }
     }
 
@@ -900,7 +946,9 @@ mod tests {
         // Clock gate, clock on, model.
         assert_eq!(board.sfr_status(gpioa), 0b101, "GPIOA: clock off at reset");
         assert_eq!(board.sfr_status(rcc), 0b110, "RCC: no gate");
-        assert_eq!(board.sfr_status(0x4000_2C00), 0b001, "WWDG: register file");
+        assert_eq!(board.sfr_status(0x4000_2C00), 0b101, "WWDG");
+        assert_eq!(board.sfr_status(0x4000_2800), 0b110, "RTC: no gate");
+        assert_eq!(board.sfr_status(0x4001_2C00), 0b001, "SDIO: register file");
         assert_eq!(board.sfr_status(0x4000_3800), 0b101, "SPI2");
         assert_eq!(
             board.sfr_status(0x4001_2300),

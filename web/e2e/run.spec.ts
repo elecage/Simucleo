@@ -62,7 +62,7 @@ test("LD2 blinks in real time and B1 speeds it up", async ({ page }) => {
 test("a wrong clock setup is diagnosed", async ({ page }) => {
   await loadExample(page, "hal-blinky-hse-crystal.elf");
   await page.getByRole("button", { name: "▶ 실행" }).click();
-  await expect(page.getByRole("alert")).toContainText("Error_Handler() was called from SystemClock_Config()");
+  await expect(page.getByRole("alert")).toContainText("SystemClock_Config()에서 Error_Handler()가 호출되었습니다");
   await expect(page.getByRole("button", { name: "▶ 실행" })).toBeDisabled();
 });
 

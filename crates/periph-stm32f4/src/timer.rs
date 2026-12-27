@@ -39,9 +39,11 @@
 //! What a trigger changes on the pins and on TRGO shows one cycle later
 //! ([`Timer::refresh_at`]), which also keeps a ring of timers from looping
 //! at one instant.
-//! Not yet: BDTR.LOCK, the COM event from TRGI (CCUS), capture on TRC,
-//! the XOR of TI1–TI3 (TI1S), the trigger DMA request (TDE). The input
-//! filters (ICxF, ETF) pass every edge.
+//! The hall sensor interface (§12.3.18): TI1 as the XOR of CH1–CH3 (TI1S),
+//! capture on TRC, and the COM event from TRGI (CCUS, with CCPC).
+//! The input filters (ICxF, ETF) pass a level once it has held for their N
+//! samples; the samples themselves are not modelled ([`filter_ticks`]).
+//! BDTR.LOCK write-protects the output configuration ([`Timer::locked`]).
 
 use simucleo_core::Cycles;
 
@@ -61,6 +63,11 @@ const CC_OF: [u32; 4] = [1 << 9, 1 << 10, 1 << 11, 1 << 12];
 // DIER DMA enables
 const UDE: u32 = 1 << 8;
 const CC_DE: [u32; 4] = [1 << 9, 1 << 10, 1 << 11, 1 << 12];
+const COMDE: u32 = 1 << 13;
+const TDE: u32 = 1 << 14;
+/// `Timer::dma_req` bits of the COM event and the trigger.
+pub const DMA_COM: u32 = 1 << 5;
+pub const DMA_TRIG: u32 = 1 << 6;
 // CR1 clock division (tDTS) for the dead-time generator.
 const CKD_SHIFT: u32 = 8;
 // SR / DIER: TIM1 COM, trigger and break.
@@ -78,6 +85,8 @@ const COMG: u32 = 1 << 5;
 const BG: u32 = 1 << 7;
 // CR2
 const CCPC: u32 = 1 << 0;
+const CCUS: u32 = 1 << 2;
+const TI1S: u32 = 1 << 7;
 const CCDS: u32 = 1 << 3;
 /// OISx (bit 8 + 2x) and OISxN (bit 9 + 2x).
 const OIS_SHIFT: u32 = 8;
@@ -114,6 +123,44 @@ pub fn dead_time_ticks(dtg: u32, ckd: u32) -> u64 {
         (32 + (dtg & 0x1F), 16)
     };
     n as u64 * mult * tdts
+}
+
+/// How long a level must hold to pass an input filter (ICxF, ETF), in timer
+/// kernel clock periods: N samples at fCK_INT or a fraction of fDTS (tDTS =
+/// 1, 2 or 4 tCK_INT by CR1.CKD), RM0368 §12.4.7.
+pub fn filter_ticks(f: u32, ckd: u32) -> u64 {
+    const TABLE: [(u64, u64); 16] = [
+        (0, 0),
+        (1, 2),
+        (1, 4),
+        (1, 8),
+        (2, 6),
+        (2, 8),
+        (4, 6),
+        (4, 8),
+        (8, 6),
+        (8, 8),
+        (16, 5),
+        (16, 6),
+        (16, 8),
+        (32, 5),
+        (32, 6),
+        (32, 8),
+    ];
+    let f = (f & 15) as usize;
+    let (every, n) = TABLE[f];
+    let tdts = if f < 4 { 1 } else { 1 << (ckd & 3).min(2) };
+    every * n * tdts
+}
+
+/// A level waiting in an input filter: it passes at `at` unless the input
+/// goes back before.
+#[derive(Debug, Clone, Copy)]
+struct Filtering {
+    at: Cycles,
+    level: bool,
+    /// The other input of the TI1/TI2 pair is routed (encoder mode).
+    pair: bool,
 }
 
 /// Static description of a timer instance.
@@ -353,7 +400,8 @@ pub struct Timer {
     pub gen: u32,
     /// The bus clock (RCC TIMxEN) is off: the counter and outputs freeze.
     pub gated: bool,
-    /// Pending DMA requests: bit 0 update, bits 1–4 capture/compare 1–4.
+    /// Pending DMA requests: bit 0 update, bits 1–4 capture/compare 1–4,
+    /// [`DMA_COM`], [`DMA_TRIG`].
     pub dma_req: u32,
     /// Input-capture edges counted per channel (for ICxPSC).
     ic_count: [u32; 4],
@@ -381,10 +429,15 @@ pub struct Timer {
     uev_at: Cycles,
     /// Clock pulses the prescaler has counted (external clock modes).
     psc_cnt: u32,
-    /// Levels of the trigger inputs: the TI1, TI2 and ETR pins, and the
-    /// selected ITR.
-    ti_level: [bool; 2],
+    /// Levels of the channel pins, and of TI1–TI4 behind their filters.
+    pins: [bool; 4],
+    ti_level: [bool; 4],
+    ti_wait: [Option<Filtering>; 4],
+    /// Levels of the ETR pin, of ETRF behind the prescaler and the filter,
+    /// and of the selected ITR.
     etr_level: bool,
+    etrf: bool,
+    etr_wait: Option<Filtering>,
     itr_level: bool,
     /// Rising edges of ETR counted by its prescaler, and the divided signal.
     etr_count: u32,
@@ -394,6 +447,12 @@ pub struct Timer {
     /// TRGO pulses not passed on yet, and its level as last passed on.
     trgo_pulses: u32,
     trgo_prev: bool,
+    /// The ADC listens to these channels' compare outputs (set by the bus),
+    /// and their levels as last passed on.
+    cc_used: [bool; 4],
+    cc_prev: [bool; 4],
+    /// BDTR has been written since the reset: LOCK is frozen.
+    lock_set: bool,
     /// A trigger changed the timer: its pins and TRGO are to be looked at
     /// again then.
     refresh_at: Option<Cycles>,
@@ -441,14 +500,21 @@ impl Timer {
             rep: 0,
             uev_at: 0,
             psc_cnt: 0,
-            ti_level: [false; 2],
+            pins: [false; 4],
+            ti_level: [false; 4],
+            ti_wait: [None; 4],
             etr_level: false,
+            etrf: false,
+            etr_wait: None,
             itr_level: false,
             etr_count: 0,
             etr_div: false,
             trgo_used: false,
             trgo_pulses: 0,
             trgo_prev: false,
+            cc_used: [false; 4],
+            cc_prev: [false; 4],
+            lock_set: false,
             refresh_at: None,
         }
     }
@@ -521,24 +587,53 @@ impl Timer {
             && !(self.center() && self.arr_act == 0)
     }
 
-    /// The slave controller listens to its trigger input (or ETR).
-    pub fn is_slave(&self) -> bool {
-        self.sms() >= 4 || self.ext_clock2()
+    /// CR2.TI1S: TI1 is the XOR of the CH1, CH2 and CH3 pins (TIM1–TIM5).
+    fn ti1_xor(&self) -> bool {
+        self.info.channels == 4 && self.cr2 & TI1S != 0
     }
 
-    /// The internal trigger (ITR0–ITR3) the slave controller listens to.
+    /// A trigger commutates (CCUS with CCPC, TIM1).
+    fn com_on_trigger(&self) -> bool {
+        self.com_preload() && self.cr2 & CCUS != 0
+    }
+
+    /// Something listens to the selected trigger: a slave mode, a capture
+    /// on TRC or the COM event.
+    fn uses_trigger(&self) -> bool {
+        self.sms() >= 4
+            || self.com_on_trigger()
+            || (0..self.info.channels as usize).any(|ch| self.ccs(ch) == 3)
+    }
+
+    /// The timer listens to any of its inputs.
+    pub fn has_inputs(&self) -> bool {
+        self.sms() != 0
+            || self.ext_clock2()
+            || self.com_on_trigger()
+            || (0..self.info.channels as usize).any(|ch| self.is_input(ch))
+    }
+
+    /// The timer listens to the pin of channel `ch`.
+    pub fn uses_pin(&self, ch: usize) -> bool {
+        let ti1 = ch == 0 || (self.ti1_xor() && ch < 3);
+        (0..self.info.channels as usize).any(|ch| self.is_input(ch))
+            || (self.encoder_mode() && (ti1 || ch == 1))
+            || (self.uses_trigger()
+                && match self.ts() {
+                    4 | 5 => ti1,
+                    6 => ch == 1,
+                    _ => false,
+                })
+    }
+
+    /// The internal trigger (ITR0–ITR3) the timer listens to.
     pub fn itr(&self) -> Option<usize> {
-        (self.sms() >= 4 && self.ts() < 4).then(|| self.ts() as usize)
+        (self.uses_trigger() && self.ts() < 4).then(|| self.ts() as usize)
     }
 
-    /// The slave controller listens to the TI1 or TI2 pin.
-    pub fn triggered_by_ti(&self, ti: usize) -> bool {
-        self.sms() >= 4 && matches!((self.ts(), ti), (4 | 5, 0) | (6, 1))
-    }
-
-    /// The slave controller listens to the ETR pin.
+    /// The timer listens to the ETR pin.
     pub fn uses_etr(&self) -> bool {
-        self.ext_clock2() || (self.sms() >= 4 && self.ts() == 7)
+        self.ext_clock2() || (self.uses_trigger() && self.ts() == 7)
     }
 
     /// CR1.CMS (0 = edge-aligned). Only TIM1–TIM5 have it.
@@ -642,6 +737,9 @@ impl Timer {
         self.ccer_sh = self.ccer;
         self.ccmr_sh = self.ccmr;
         self.sr |= COMIF;
+        if self.dier & COMDE != 0 {
+            self.dma_req |= DMA_COM;
+        }
     }
 
     fn preload(&self, ch: usize) -> bool {
@@ -846,16 +944,124 @@ impl Timer {
         self.ccs(ch) != 0
     }
 
-    /// An edge on the timer input pin of channel `ti` (TI1 = 0, …) at
-    /// `now`: input capture on the channels listening to it, and the slave
-    /// controller's trigger if it comes from there.
-    /// `other` is the level of the other input of the TI1/TI2 pair, for
-    /// encoder mode.
-    pub fn input_edge(&mut self, ti: usize, rising: bool, now: Cycles, other: Option<bool>) {
-        self.sync(now);
-        if ti < 2 {
-            self.ti_level[ti] = rising;
+    /// How long a level must hold on TIx to pass its filter (ICxF), in core
+    /// cycles. The bits belong to an output channel's OCxM otherwise.
+    fn ti_filter(&self, ti: usize) -> Cycles {
+        if !self.is_input(ti) && self.ccer & (1 << (4 * ti)) != 0 {
+            return 0;
         }
+        let f = self.ccmr[ti / 2] >> (8 * (ti % 2) + 4);
+        filter_ticks(f, self.cr1 >> CKD_SHIFT) * self.clk_div
+    }
+
+    /// The same for ETR (SMCR.ETF).
+    fn etr_filter(&self) -> Cycles {
+        filter_ticks(self.smcr >> 8, self.cr1 >> CKD_SHIFT) * self.clk_div
+    }
+
+    /// An edge on the pin of channel `pin` (0–3) at `now`, for TI1–TI4.
+    /// `pair`: the other input of the TI1/TI2 pair is routed to a pin too
+    /// (for encoder mode).
+    pub fn input_edge(&mut self, pin: usize, rising: bool, now: Cycles, pair: bool) {
+        self.sync(now);
+        self.pins[pin] = rising;
+        if pin > 0 {
+            self.filter_ti(pin, rising, now, pair);
+        }
+        if pin == 0 || (pin < 3 && self.ti1_xor()) {
+            self.filter_ti(0, self.ti1_raw(), now, pair);
+        }
+    }
+
+    /// TI1 before its filter: the CH1 pin, or the XOR of CH1–CH3.
+    fn ti1_raw(&self) -> bool {
+        self.pins[0] ^ (self.ti1_xor() && (self.pins[1] ^ self.pins[2]))
+    }
+
+    /// TIx changed to `level` before its filter.
+    fn filter_ti(&mut self, ti: usize, level: bool, now: Cycles, pair: bool) {
+        let hold = self.ti_filter(ti);
+        if hold == 0 {
+            self.ti_wait[ti] = None;
+            self.ti_edge(ti, level, now, pair);
+        } else if level == self.ti_level[ti] {
+            self.ti_wait[ti] = None;
+        } else if self.ti_wait[ti].is_none() {
+            self.ti_wait[ti] = Some(Filtering {
+                at: now + hold,
+                level,
+                pair,
+            });
+        }
+    }
+
+    /// Levels that passed an input filter by `now`, in order.
+    fn run_filters(&mut self, now: Cycles) {
+        loop {
+            let waits = self.ti_wait.iter().chain([&self.etr_wait]).enumerate();
+            let next = waits
+                .filter_map(|(i, w)| w.map(|w| (w.at, i)))
+                .filter(|&(at, _)| at <= now)
+                .min();
+            let Some((at, i)) = next else {
+                return;
+            };
+            self.advance_to(at);
+            self.now = at;
+            self.track();
+            if i < 4 {
+                if let Some(w) = self.ti_wait[i].take() {
+                    self.ti_edge(i, w.level, at, w.pair);
+                }
+            } else if let Some(w) = self.etr_wait.take() {
+                self.etrf_edge(w.level, at);
+            }
+        }
+    }
+
+    /// The time of the next level to pass an input filter.
+    fn next_filtered(&self) -> Option<Cycles> {
+        let waits = self.ti_wait.iter().chain([&self.etr_wait]);
+        waits.flatten().map(|w| w.at).min()
+    }
+
+    /// A capture on channel `ch` (its selected edge arrived).
+    fn capture(&mut self, ch: usize) {
+        // ICxPSC: capture every 1, 2, 4 or 8 edges.
+        let psc = (self.ccmr[ch / 2] >> (8 * (ch % 2) + 2)) & 3;
+        self.ic_count[ch] = self.ic_count[ch].wrapping_add(1);
+        if !self.ic_count[ch].is_multiple_of(1 << psc) {
+            return;
+        }
+        if self.sr & CC_IF[ch] != 0 {
+            self.sr |= CC_OF[ch];
+        }
+        self.ccr[ch] = self.cnt;
+        self.ccr_act[ch] = self.cnt;
+        self.sr |= CC_IF[ch];
+        if ch == 0 {
+            self.trgo_pulse(3, 1);
+        }
+        if self.dier & CC_DE[ch] != 0 {
+            self.dma_req |= 2 << ch;
+        }
+    }
+
+    /// An active edge on TRC (an ITR or TI1F_ED): the channels that capture
+    /// it, before the slave controller acts on the counter.
+    fn trc_edge(&mut self) {
+        for ch in 0..self.info.channels as usize {
+            if self.ccs(ch) == 3 && self.ccer & (1 << (4 * ch)) != 0 {
+                self.capture(ch);
+            }
+        }
+    }
+
+    /// An edge on TIxF (TI1 = 0, …) at `now`, after `sync`: input capture on
+    /// the channels listening to it, and the slave controller's trigger if
+    /// it comes from there.
+    fn ti_edge(&mut self, ti: usize, rising: bool, now: Cycles, pair: bool) {
+        self.ti_level[ti] = rising;
         if self.gated {
             return;
         }
@@ -865,8 +1071,8 @@ impl Timer {
         if (1..=3).contains(&sms) && ti < 2 && self.running() && sms & (1 << ti) != 0 {
             let pol = |ch: usize| self.ccer & (2 << (4 * ch)) != 0;
             let me = rising ^ pol(ti);
-            if let Some(o) = other {
-                let o = o ^ pol(ti ^ 1);
+            if pair {
+                let o = self.ti_level[ti ^ 1] ^ pol(ti ^ 1);
                 let up = if ti == 0 { me != o } else { me == o };
                 if up {
                     self.cr1 &= !DIR;
@@ -905,28 +1111,14 @@ impl Timer {
             if src != ti || self.ccer & (1 << (4 * ch)) == 0 || !wants(self.ccer, ch) {
                 continue;
             }
-            // ICxPSC: capture every 1, 2, 4 or 8 edges.
-            let psc = (self.ccmr[ch / 2] >> (8 * (ch % 2) + 2)) & 3;
-            self.ic_count[ch] = self.ic_count[ch].wrapping_add(1);
-            if !self.ic_count[ch].is_multiple_of(1 << psc) {
-                continue;
-            }
-            if self.sr & CC_IF[ch] != 0 {
-                self.sr |= CC_OF[ch];
-            }
-            self.ccr[ch] = self.cnt;
-            self.ccr_act[ch] = self.cnt;
-            self.sr |= CC_IF[ch];
-            if ch == 0 {
-                self.trgo_pulse(3, 1);
-            }
-            if self.dier & CC_DE[ch] != 0 {
-                self.dma_req |= 2 << ch;
-            }
+            self.capture(ch);
         }
         // The slave controller: both edges of TI1 (TI1F_ED), TI1FP1, TI2FP2.
         match (self.ts(), ti) {
-            (4, 0) => self.trigger(true, now),
+            (4, 0) => {
+                self.trc_edge();
+                self.trigger(true, now);
+            }
             (5, 0) | (6, 1) => self.trigger(wants(self.ccer, ti), now),
             _ => {}
         }
@@ -939,8 +1131,7 @@ impl Timer {
             0..=3 => self.itr_level,
             5 => self.ti_level[0] ^ inverted(0),
             6 => self.ti_level[1] ^ inverted(1),
-            7 if self.etr_divider() > 1 => self.etr_div,
-            7 => self.etr_level ^ (self.smcr & ETP != 0),
+            7 => self.etrf,
             _ => false,
         }
     }
@@ -948,12 +1139,16 @@ impl Timer {
     /// An edge on the trigger input TRGI (`rising`: the active one), after
     /// `sync` and with the new level noted.
     fn trigger(&mut self, rising: bool, now: Cycles) {
+        if rising && self.com_on_trigger() {
+            self.com_event();
+            self.refresh_at = Some(now + 1);
+        }
         let sms = self.sms();
         // TIF: the active edge, or both in gated mode.
         if sms < 4 || !(rising || sms == 5) {
             return;
         }
-        self.sr |= TIF;
+        self.trigger_flag();
         self.refresh_at = Some(now + 1);
         match sms {
             // Reset mode: the counter restarts.
@@ -973,6 +1168,13 @@ impl Timer {
             // External clock mode 1 (ETRF clocks the counter if ECE is set).
             7 if !self.ext_clock2() => self.clock(now),
             _ => {}
+        }
+    }
+
+    fn trigger_flag(&mut self) {
+        self.sr |= TIF;
+        if self.dier & TDE != 0 {
+            self.dma_req |= DMA_TRIG;
         }
     }
 
@@ -1001,8 +1203,9 @@ impl Timer {
         1 << ((self.smcr >> ETPS_SHIFT) & 3)
     }
 
-    /// An edge on the ETR pin at `now`: through its polarity and prescaler
-    /// to the counter (external clock mode 2) and the slave controller.
+    /// An edge on the ETR pin at `now`: through its polarity, prescaler and
+    /// filter to the counter (external clock mode 2) and the slave
+    /// controller.
     pub fn etr_edge(&mut self, level: bool, now: Cycles) {
         self.sync(now);
         self.etr_level = level;
@@ -1026,6 +1229,27 @@ impl Timer {
             self.etr_div = high;
             high
         };
+        let hold = self.etr_filter();
+        if hold == 0 {
+            self.etr_wait = None;
+            self.etrf_edge(out, now);
+        } else if out == self.etrf {
+            self.etr_wait = None;
+        } else if self.etr_wait.is_none() {
+            self.etr_wait = Some(Filtering {
+                at: now + hold,
+                level: out,
+                pair: false,
+            });
+        }
+    }
+
+    /// An edge on ETRF (the external trigger behind its filter).
+    fn etrf_edge(&mut self, out: bool, now: Cycles) {
+        self.etrf = out;
+        if self.gated {
+            return;
+        }
         if out && self.ext_clock2() {
             self.clock(now);
         }
@@ -1043,21 +1267,50 @@ impl Timer {
             return;
         }
         for _ in 0..pulses {
+            self.trc_edge();
             self.trigger(true, now);
         }
         if let Some(level) = level {
+            if level {
+                self.trc_edge();
+            }
             self.trigger(level, now);
         }
     }
 
     /// The trigger inputs were routed anew (a pin's mode, SMCR): take their
     /// levels without an edge. Returns whether anything changed.
-    pub fn set_trigger_levels(&mut self, ti: [bool; 2], etr: bool, itr: bool, now: Cycles) -> bool {
-        if (self.ti_level, self.etr_level, self.itr_level) == (ti, etr, itr) {
+    pub fn set_trigger_levels(
+        &mut self,
+        pins: [bool; 4],
+        etr: bool,
+        itr: bool,
+        now: Cycles,
+    ) -> bool {
+        // TI1 also changes with TI1S, and ETRF with the polarity.
+        let ti1 = self.ti_wait[0].map_or(self.ti_level[0], |w| w.level);
+        let etrf = etr ^ (self.smcr & ETP != 0);
+        let was = self.etr_wait.map_or(self.etrf, |w| w.level);
+        let etr_same = self.etr_level == etr && (self.etr_divider() > 1 || was == etrf);
+        if self.pins == pins && ti1 == self.ti1_raw() && etr_same && self.itr_level == itr {
             return false;
         }
         self.sync(now);
-        (self.ti_level, self.etr_level, self.itr_level) = (ti, etr, itr);
+        if self.pins != pins || ti1 != self.ti1_raw() {
+            self.pins = pins;
+            self.ti_level = [self.ti1_raw(), pins[1], pins[2], pins[3]];
+            self.ti_wait = [None; 4];
+        }
+        if !etr_same {
+            self.etr_level = etr;
+            self.etrf = if self.etr_divider() > 1 {
+                self.etr_div
+            } else {
+                etrf
+            };
+            self.etr_wait = None;
+        }
+        self.itr_level = itr;
         true
     }
 
@@ -1098,6 +1351,69 @@ impl Timer {
         self.trgo_prev
     }
 
+    /// Which channels' compare outputs the ADC listens to. Returns whether
+    /// that changed.
+    pub fn listen_cc(&mut self, used: [bool; 4]) -> bool {
+        if self.cc_used == used {
+            return false;
+        }
+        self.cc_used = used;
+        self.cc_prev = [0, 1, 2, 3].map(|ch| used[ch] && self.cc_level(ch));
+        true
+    }
+
+    /// A compare output as the ADC sees it: OCxREF once CCxE is set.
+    fn cc_level(&self, ch: usize) -> bool {
+        let (e, p, _, _) = self.cc_bits(ch);
+        e && !self.is_input(ch) && self.reference(ch) ^ p
+    }
+
+    /// The new level of an output the ADC listens to, if it changed since
+    /// the last call.
+    pub fn take_cc(&mut self, ch: usize) -> Option<bool> {
+        if !self.cc_used[ch] {
+            return None;
+        }
+        let level = self.cc_level(ch);
+        (std::mem::replace(&mut self.cc_prev[ch], level) != level).then_some(level)
+    }
+
+    /// The bits of the register at `offset` that BDTR.LOCK protects (RM0368
+    /// §12.4.18): level 1 the dead time, break and idle levels, level 2 also
+    /// the polarities and off-states, level 3 also the output modes.
+    fn locked(&self, offset: u32) -> u32 {
+        if !self.info.advanced {
+            return 0;
+        }
+        let level = (self.bdtr >> 8) & 3;
+        let frozen = if self.lock_set { 3 << 8 } else { 0 };
+        let output = |ch: usize| !self.is_input(ch);
+        match offset {
+            0x44 => {
+                let l1 = if level >= 1 {
+                    0xFF | BKE | BKP | AOE
+                } else {
+                    0
+                };
+                let l2 = if level >= 2 { OSSR | OSSI } else { 0 };
+                frozen | l1 | l2
+            }
+            0x04 if level >= 1 => 0x7F << OIS_SHIFT,
+            0x20 if level >= 2 => (0..4)
+                .filter(|&ch| output(ch))
+                .map(|ch| 0xA << (4 * ch))
+                .sum(),
+            0x18 | 0x1C if level >= 3 => {
+                let first = if offset == 0x18 { 0 } else { 2 };
+                (0..2)
+                    .filter(|k| output(first + k))
+                    .map(|k| 0x78 << (8 * k))
+                    .sum()
+            }
+            _ => 0,
+        }
+    }
+
     /// What happened on TRGO since the last call: pulses, and the level if
     /// it changed; `None` if nothing.
     pub fn take_trgo(&mut self) -> Option<(u32, Option<bool>)> {
@@ -1118,9 +1434,10 @@ impl Timer {
         }
     }
 
-    /// TRGO follows this channel's compare match or reference.
+    /// TRGO or the ADC follows this channel's compare match or reference.
     fn trgo_from(&self, ch: usize) -> bool {
-        self.trgo_used && (self.mms() == 4 + ch as u32 || (self.mms() == 3 && ch == 0))
+        self.cc_used[ch]
+            || (self.trgo_used && (self.mms() == 4 + ch as u32 || (self.mms() == 3 && ch == 0)))
     }
 
     /// Side effects of a register read: reading CCRx of an input channel
@@ -1141,6 +1458,7 @@ impl Timer {
 
     /// Bring the counter, flags and outputs up to `now`.
     pub fn sync(&mut self, now: Cycles) {
+        self.run_filters(now);
         self.advance_to(now);
         self.now = now;
         self.track();
@@ -1455,7 +1773,8 @@ impl Timer {
             .filter_map(|ch| self.ref_at[ch].map(|t| t + dt))
             .filter(|&t| t > self.now)
             .min();
-        [dead, self.counter_event(), self.refresh_at]
+        let filtered = self.next_filtered();
+        [dead, self.counter_event(), self.refresh_at, filtered]
             .into_iter()
             .flatten()
             .min()
@@ -1557,6 +1876,7 @@ impl Timer {
     /// Register write (after `sync`). The caller recomputes outputs and
     /// the schedule afterwards.
     pub fn write(&mut self, offset: u32, value: u32, lanes: u32, now: Cycles) {
+        let lanes = lanes & !self.locked(offset);
         let merge = |old: u32| (old & !lanes) | (value & lanes);
         let max = self.max();
         match offset {
@@ -1615,7 +1935,7 @@ impl Timer {
                     }
                 }
                 if v & TIF != 0 && self.info.channels > 1 {
-                    self.sr |= TIF;
+                    self.trigger_flag();
                 }
                 if self.info.advanced {
                     if v & COMG != 0 {
@@ -1653,7 +1973,10 @@ impl Timer {
                     self.load_unbuffered_ccr();
                 }
             }
-            0x44 if self.info.advanced => self.bdtr = merge(self.bdtr) & 0xFFFF,
+            0x44 if self.info.advanced => {
+                self.bdtr = merge(self.bdtr) & 0xFFFF;
+                self.lock_set = true;
+            }
             0x48 => self.dcr = merge(self.dcr),
             0x50 => self.or = merge(self.or),
             _ => {}
@@ -1802,9 +2125,9 @@ mod tests {
         t.write(0x20, 1 | (1 << 4) | (1 << 5), 0xFFFF, 0);
         t.write(0x08, 4 | 5 << 4, 0xFFFF, 0);
         t.write(0x00, 1, 0xFFFF, 0); // CEN, 1 tick per cycle
-        t.input_edge(0, true, 100, None); // period start: counter reset
-        t.input_edge(0, false, 130, None); // 30 high
-        t.input_edge(0, true, 200, None); // period 100
+        t.input_edge(0, true, 100, false); // period start: counter reset
+        t.input_edge(0, false, 130, false); // 30 high
+        t.input_edge(0, true, 200, false); // period 100
         assert_eq!(t.read(0x34), 100, "period");
         assert_eq!(t.read(0x38), 30, "high time");
         assert_ne!(t.sr & (CC_IF[0] | CC_IF[1]), 0);
@@ -1818,6 +2141,15 @@ mod tests {
     }
 
     #[test]
+    fn filter_lengths_follow_the_manual() {
+        assert_eq!(filter_ticks(0, 2), 0);
+        assert_eq!(filter_ticks(3, 2), 8, "fCK_INT, whatever CKD is");
+        assert_eq!(filter_ticks(4, 0), 12);
+        assert_eq!(filter_ticks(15, 0), 256);
+        assert_eq!(filter_ticks(15, 2), 1024);
+    }
+
+    #[test]
     fn encoder_mode_counts_quadrature_both_ways() {
         let mut t = tim3();
         t.write(0x18, 1 | 1 << 8, 0xFFFF, 0); // CC1S = CC2S = TI
@@ -1825,14 +2157,15 @@ mod tests {
         t.write(0x2C, 99, 0xFFFF, 0);
         t.write(0x00, 1, 0xFFFF, 0);
         // Clockwise, A leads: (A, B) 11 → 01 → 00 → 10 → 11.
+        t.set_trigger_levels([true, true, false, false], false, false, 0);
         let (mut a, mut b) = (true, true);
         let mut step = |t: &mut Timer, ti: usize| {
             if ti == 0 {
                 a = !a;
-                t.input_edge(0, a, 0, Some(b));
+                t.input_edge(0, a, 0, true);
             } else {
                 b = !b;
-                t.input_edge(1, b, 0, Some(a));
+                t.input_edge(1, b, 0, true);
             }
         };
         for ti in [0, 1, 0, 1] {
@@ -2454,5 +2787,25 @@ mod tests {
         assert_eq!(t.next_event(), Some(210));
         t.sync(210);
         assert_eq!((t.output(0), t.output_n(0)), (s, c));
+    }
+
+    #[test]
+    fn lock_protects_the_output_configuration() {
+        let mut t = tim1();
+        t.write(0x44, 42 | OSSR | 2 << 8, 0xFFFF, 0);
+        t.write(0x44, 7 | BKE | MOE, 0xFFFF, 0);
+        assert_eq!(t.read(0x44), 42 | OSSR | 2 << 8 | MOE, "level 2, frozen");
+        t.write(0x20, 1 | 2, 0xFFFF, 0);
+        assert_eq!(t.read(0x20), 1, "no polarity change");
+        t.write(0x04, 1 << 8 | 2 << 4, 0xFFFF, 0);
+        assert_eq!(t.read(0x04), 2 << 4, "no idle level change");
+        t.write(0x18, 6 << 4, 0xFFFF, 0);
+        assert_eq!(t.read(0x18), 6 << 4, "modes only from level 3");
+        // A first write without LOCK freezes it at 0.
+        let mut t = tim1();
+        t.write(0x44, 1, 0xFFFF, 0);
+        t.write(0x44, 3 << 8, 0xFFFF, 0);
+        t.write(0x44, 5, 0xFFFF, 0);
+        assert_eq!(t.read(0x44), 5);
     }
 }

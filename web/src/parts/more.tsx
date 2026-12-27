@@ -131,13 +131,15 @@ export const keypad: PartDef = {
   name: t("키패드 4×4"),
   category: "input",
   description:
-    t("멤브레인 키패드. 키를 누르면 그 줄(R1–R4)과 칸(C1–C4)이 이어집니다. 줄 하나를 Low로 하고 칸들을 풀업 입력으로 읽는 식으로 스캔하세요. 키를 클릭해 누릅니다."),
+    t("멤브레인 키패드. 키를 누르면 그 줄(R1–R4)과 칸(C1–C4)이 이어집니다. 줄 하나를 Low로 하고 칸들을 풀업 입력으로 읽는 식으로 스캔하세요. 키를 클릭해 누릅니다. bounce를 on으로 바꾸면 실제 스위치처럼 누르고 뗄 때 접점이 몇 ms 동안 붙었다 떨어졌다 합니다(바운싱)."),
   w: 9,
   h: 12,
   pins: [
     ...[1, 2, 3, 4].map((i) => ({ id: `R${i}`, x: i, y: 12, label: t("R{i} (줄)", { i }) })),
     ...[1, 2, 3, 4].map((i) => ({ id: `C${i}`, x: 4 + i, y: 12, label: t("C{i} (칸)", { i }) })),
   ],
+  props: { bounce: "off" },
+  propOptions: { bounce: ["off", "on"] },
   render: (_props, visual) => (
     <g>
       <rect x={0} y={0} width={9 * P} height={10.6 * P} rx={2} className="keypad-body" />

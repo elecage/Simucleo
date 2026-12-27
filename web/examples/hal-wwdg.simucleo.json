@@ -1,0 +1,19 @@
+{
+  "format": "simucleo-project",
+  "version": 1,
+  "name": "윈도 워치독과 CRC",
+  "parts": [
+    {
+      "id": "nucleo",
+      "kind": "nucleo-f401re",
+      "x": 4,
+      "y": 2,
+      "props": {}
+    }
+  ],
+  "wires": [],
+  "firmware": {
+    "name": "hal-wwdg",
+    "example": "hal-wwdg.elf"
+  }
+}

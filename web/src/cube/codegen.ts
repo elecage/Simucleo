@@ -8,14 +8,22 @@
 import { computeClock } from "./clock.ts";
 import {
   labelMacro,
+  nvicGroup,
   peripherals,
+  tickPriority,
+  ADC_INTERNAL,
+  defaultCapture,
   hasSlave,
+  isOutput,
+  SYSTEM_PERIPHERALS,
   hasTrgo,
   TIMS,
   type AdcConfig,
   type CubeConfig,
+  type DmaConfig,
   type I2cConfig,
   type PinConfig,
+  type RtcConfig,
   type SpiConfig,
   type TimConfig,
   type TimName,
@@ -25,6 +33,7 @@ import {
   I2CS,
   SPIS,
 } from "./config.ts";
+import { dmaChannel, dmaRequestsOf } from "./dma.ts";
 import { afMacro, afNumber, extiIrq, irqsOf, PACKAGE_PINS, portPin } from "./mcu.ts";
 
 export interface GeneratedFile {
@@ -82,8 +91,10 @@ const pinMacro = (pin: string, v: PinConfig) => (v.label ? `${labelMacro(v.label
 const portOf = (pin: string) => `GPIO${portPin(pin).port}`;
 /** The port of a group: the label's `_GPIO_Port` when the group is one labelled pin. */
 const portExpr = (pins: [string, PinConfig][]) => (pins.length === 1 && pins[0][1].label ? `${labelMacro(pins[0][1].label)}_GPIO_Port` : portOf(pins[0][0]));
-const pinList = (pins: [string, PinConfig][]) => pins.map(([p, v]) => pinMacro(p, v)).join("|");
-const pinNames = (pins: [string, PinConfig][]) => pins.map(([p, v]) => (v.label ? `${labelMacro(v.label)}_Pin` : p)).join(" ");
+/** Four pins on a line, as CubeMX breaks its lists. */
+const wrapPins = (names: string[], sep: string, indent = " ".repeat(26)) => names.map((n, i) => (i === 0 ? n : i % 4 ? sep + n : `\n${indent}${sep.trim()}${n}`)).join("");
+const pinList = (pins: [string, PinConfig][]) => wrapPins(pins.map(([p, v]) => pinMacro(p, v)), "|");
+const pinNames = (pins: [string, PinConfig][]) => wrapPins(pins.map(([p, v]) => (v.label ? `${labelMacro(v.label)}_Pin` : p)), " ", " ".repeat(27));
 
 /** Group pins (same port) by a key, keeping package order of first members. */
 function group<T>(pins: [string, PinConfig][], key: (pin: string, v: PinConfig) => T): [string, PinConfig][][] {
@@ -102,21 +113,28 @@ const nvicOn = (c: CubeConfig, irq: string) => !!c.nvic[irq]?.enabled;
 const nvicLines = (c: CubeConfig, irq: string, indent: string) =>
   `${indent}HAL_NVIC_SetPriority(${irq}_IRQn, ${c.nvic[irq].preempt}, ${c.nvic[irq].sub});\n${indent}HAL_NVIC_EnableIRQ(${irq}_IRQn);\n`;
 
+const SYSTEM: string[] = [...SYSTEM_PERIPHERALS];
 const handleOf = (p: string) => {
   if (/^USART/.test(p)) return `huart${p.slice(5)}`;
   if (/^I2C/.test(p)) return `hi2c${p.slice(3)}`;
   if (/^SPI/.test(p)) return `hspi${p.slice(3)}`;
   if (/^TIM/.test(p)) return `htim${p.slice(3)}`;
+  if (SYSTEM.includes(p)) return `h${p.toLowerCase()}`;
   return `hadc${p.slice(3)}`;
 };
-const typeOf = (p: string) => (/^USART/.test(p) ? "UART_HandleTypeDef" : /^I2C/.test(p) ? "I2C_HandleTypeDef" : /^SPI/.test(p) ? "SPI_HandleTypeDef" : /^TIM/.test(p) ? "TIM_HandleTypeDef" : "ADC_HandleTypeDef");
+const typeOf = (p: string) => (/^USART/.test(p) ? "UART_HandleTypeDef" : /^I2C/.test(p) ? "I2C_HandleTypeDef" : /^SPI/.test(p) ? "SPI_HandleTypeDef" : /^TIM/.test(p) ? "TIM_HandleTypeDef" : SYSTEM.includes(p) ? `${p}_HandleTypeDef` : "ADC_HandleTypeDef");
 const initName = (p: string) => (/^USART/.test(p) ? `MX_${p}_UART_Init` : `MX_${p}_Init`);
-const pwmTimers = (c: CubeConfig) => TIMS.filter((t) => c.tim[t]?.channels.some(Boolean));
+/** Timers with output channels: their pins are set up after the init functions. */
+const pwmTimers = (c: CubeConfig) => TIMS.filter((t) => c.tim[t]?.channels.some((_, i) => isOutput(c.tim[t], i + 1)));
+
+const dmaHandle = (request: string) => `hdma_${request.toLowerCase()}`;
+const dmaOf = (c: CubeConfig, p: string) => dmaRequestsOf(p).flatMap((r) => (c.dma?.[r] ? [[r, c.dma[r]] as const] : []));
+const dmaRequests = (c: CubeConfig) => handles(c).flatMap((p) => dmaOf(c, p).map(([r]) => r));
 
 /** Handles in CubeMX's order (by type: ADC, I2C, SPI, TIM, UART). */
 function handles(c: CubeConfig): string[] {
   const ps = peripherals(c);
-  const order = ["ADC", "I2C", "SPI", "TIM", "USART"];
+  const order = ["ADC", "CRC", "I2C", "IWDG", "RTC", "SPI", "TIM", "USART", "WWDG"];
   return [...ps].sort((a, b) => order.findIndex((o) => a.startsWith(o)) - order.findIndex((o) => b.startsWith(o)) || a.localeCompare(b, "en", { numeric: true }));
 }
 
@@ -131,7 +149,7 @@ function handles(c: CubeConfig): string[] {
  * (as CubeMX writes it).
  */
 function tickPriorityLine(c: CubeConfig): string {
-  const p = c.nvic.SysTick?.preempt ?? 15;
+  const p = tickPriority(c);
   if (p === 15) return "";
   return "  /* SysTick priority from the configuration (TICK_INT_PRIORITY), also for a HAL built before */\n  HAL_InitTick(TICK_INT_PRIORITY);\n";
 }
@@ -143,7 +161,7 @@ export function mainH(c: CubeConfig): string {
     const m = labelMacro(v.label);
     defines.push(`#define ${m}_Pin GPIO_PIN_${portPin(pin).pin}`);
     defines.push(`#define ${m}_GPIO_Port ${portOf(pin)}`);
-    if (/^GPXTI/.test(v.signal)) defines.push(`#define ${m}_EXTI_IRQn ${extiIrq(portPin(pin).pin)}_IRQn`);
+    if (/^GPXTI/.test(v.signal) && nvicOn(c, extiIrq(portPin(pin).pin))) defines.push(`#define ${m}_EXTI_IRQn ${extiIrq(portPin(pin).pin)}_IRQn`);
   }
   return `${header("main.h", "Header for main.c file.\n  *                   This file contains the common defines of the application.")}
 
@@ -194,7 +212,9 @@ function systemClock(c: CubeConfig): string {
   const t = computeClock(k);
   const hsiUsed = k.sysclk === "HSI" || (k.pllOn && k.pllSource === "HSI");
   const hseUsed = k.hse !== "off" && (k.sysclk === "HSE" || (k.pllOn && k.pllSource === "HSE"));
-  const osc = [hseUsed && "RCC_OSCILLATORTYPE_HSE", hsiUsed && "RCC_OSCILLATORTYPE_HSI"].filter(Boolean).join("|") || "RCC_OSCILLATORTYPE_HSI";
+  const lsi = !!c.iwdg || c.rtc?.clock === "LSI";
+  const lse = c.rtc?.clock === "LSE";
+  const osc = [hseUsed && "RCC_OSCILLATORTYPE_HSE", hsiUsed && "RCC_OSCILLATORTYPE_HSI", lsi && "RCC_OSCILLATORTYPE_LSI", lse && "RCC_OSCILLATORTYPE_LSE"].filter(Boolean).join("|") || "RCC_OSCILLATORTYPE_HSI";
   let s = `void SystemClock_Config(void)
 {
   RCC_OscInitTypeDef RCC_OscInitStruct = {0};
@@ -211,7 +231,9 @@ function systemClock(c: CubeConfig): string {
   RCC_OscInitStruct.OscillatorType = ${osc};
 `;
   if (hseUsed) s += `  RCC_OscInitStruct.HSEState = ${k.hse === "bypass" ? "RCC_HSE_BYPASS" : "RCC_HSE_ON"};\n`;
+  if (lse) s += `  RCC_OscInitStruct.LSEState = RCC_LSE_ON;\n`;
   if (hsiUsed || !hseUsed) s += `  RCC_OscInitStruct.HSIState = RCC_HSI_ON;\n  RCC_OscInitStruct.HSICalibrationValue = RCC_HSICALIBRATION_DEFAULT;\n`;
+  if (lsi) s += `  RCC_OscInitStruct.LSIState = RCC_LSI_ON;\n`;
   if (k.pllOn) {
     s += `  RCC_OscInitStruct.PLL.PLLState = RCC_PLL_ON;
   RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_${k.pllSource};
@@ -340,18 +362,22 @@ const ETR_EDGE = { rising: "NONINVERTED", falling: "INVERTED", both: "NONINVERTE
 
 function slaveInit(h: string, s: TimSlave): string {
   let out = `  sSlaveConfig.SlaveMode = TIM_SLAVEMODE_${SLAVE_MODE[s.mode]};\n  sSlaveConfig.InputTrigger = TIM_TS_${TRIGGER[s.trigger]};\n`;
-  if (s.trigger === "etrf") out += `  sSlaveConfig.TriggerPolarity = TIM_TRIGGERPOLARITY_${ETR_EDGE[s.edge]};\n  sSlaveConfig.TriggerPrescaler = TIM_TRIGGERPRESCALER_DIV${s.divider ?? 1};\n  sSlaveConfig.TriggerFilter = 0;\n`;
-  else if (s.trigger === "ti1f_ed") out += `  sSlaveConfig.TriggerFilter = 0;\n`;
-  else if (/^ti/.test(s.trigger)) out += `  sSlaveConfig.TriggerPolarity = TIM_TRIGGERPOLARITY_${TI_EDGE[s.edge]};\n  sSlaveConfig.TriggerFilter = 0;\n`;
+  if (s.trigger === "etrf") out += `  sSlaveConfig.TriggerPolarity = TIM_TRIGGERPOLARITY_${ETR_EDGE[s.edge]};\n  sSlaveConfig.TriggerPrescaler = TIM_TRIGGERPRESCALER_DIV${s.divider ?? 1};\n  sSlaveConfig.TriggerFilter = ${s.filter ?? 0};\n`;
+  else if (s.trigger === "ti1f_ed") out += `  sSlaveConfig.TriggerFilter = ${s.filter ?? 0};\n`;
+  else if (/^ti/.test(s.trigger)) out += `  sSlaveConfig.TriggerPolarity = TIM_TRIGGERPOLARITY_${TI_EDGE[s.edge]};\n  sSlaveConfig.TriggerFilter = ${s.filter ?? 0};\n`;
   return out + check(`HAL_TIM_SlaveConfigSynchro(&${h}, &sSlaveConfig)`);
 }
 
-function timInit(t: TimName, v: TimConfig): string {
+/** `brk`: the break input has a pin. */
+function timInit(t: TimName, v: TimConfig, brk = false): string {
   const h = handleOf(t);
-  const pwm = v.channels.some(Boolean);
+  const pwm = v.channels.some((ch) => ch?.mode === "pwm");
+  const oc = v.channels.some((ch) => ch?.mode === "oc");
+  const ic = v.channels.some((ch) => ch?.mode === "ic");
+  const enc = v.encoder;
   const adv = t === "TIM1";
   // The internal clock is selected unless external clock mode 1 replaces it.
-  const clock = hasSlave(t) && v.slave?.mode !== "external1";
+  const clock = hasSlave(t) && !enc && v.slave?.mode !== "external1";
   let s = `${doc(`${t} Initialization Function`)}
 static void ${initName(t)}(void)
 {
@@ -361,9 +387,11 @@ static void ${initName(t)}(void)
 `;
   if (clock) s += `  TIM_ClockConfigTypeDef sClockSourceConfig = {0};\n`;
   if (v.slave) s += `  TIM_SlaveConfigTypeDef sSlaveConfig = {0};\n`;
+  if (enc) s += `  TIM_Encoder_InitTypeDef sConfig = {0};\n`;
   if (hasTrgo(t)) s += `  TIM_MasterConfigTypeDef sMasterConfig = {0};\n`;
-  if (pwm) s += `  TIM_OC_InitTypeDef sConfigOC = {0};\n`;
-  if (adv && pwm) s += `  TIM_BreakDeadTimeConfigTypeDef sBreakDeadTimeConfig = {0};\n`;
+  if (ic) s += `  TIM_IC_InitTypeDef sConfigIC = {0};\n`;
+  if (pwm || oc) s += `  TIM_OC_InitTypeDef sConfigOC = {0};\n`;
+  if (adv && (pwm || oc)) s += `  TIM_BreakDeadTimeConfigTypeDef sBreakDeadTimeConfig = {0};\n`;
   s += `
   ${R(`${t}_Init 1`, "\n\n  ")}
   ${h}.Instance = ${t};
@@ -372,15 +400,25 @@ static void ${initName(t)}(void)
   ${h}.Init.Period = ${v.period};
   ${h}.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
 ${adv ? `  ${h}.Init.RepetitionCounter = ${v.repetition ?? 0};\n` : ""}  ${h}.Init.AutoReloadPreload = ${v.autoReloadPreload ? "TIM_AUTORELOAD_PRELOAD_ENABLE" : "TIM_AUTORELOAD_PRELOAD_DISABLE"};
-${check(`HAL_TIM_Base_Init(&${h})`)}`;
+`;
+  if (enc) {
+    const e = (n: 1 | 2) => `  sConfig.IC${n}Polarity = TIM_ICPOLARITY_${(n === 1 ? enc.edge1 : enc.edge2).toUpperCase()};
+  sConfig.IC${n}Selection = TIM_ICSELECTION_DIRECTTI;
+  sConfig.IC${n}Prescaler = TIM_ICPSC_DIV1;
+  sConfig.IC${n}Filter = ${enc.filter ?? 0};
+`;
+    s += `  sConfig.EncoderMode = TIM_ENCODERMODE_${enc.count.toUpperCase()};\n${e(1)}${e(2)}${check(`HAL_TIM_Encoder_Init(&${h}, &sConfig)`)}`;
+  } else s += check(`HAL_TIM_Base_Init(&${h})`);
   if (clock) {
     const e = v.etrClock;
     s += e
-      ? `  sClockSourceConfig.ClockSource = TIM_CLOCKSOURCE_ETRMODE2;\n  sClockSourceConfig.ClockPolarity = TIM_CLOCKPOLARITY_${ETR_EDGE[e.edge]};\n  sClockSourceConfig.ClockPrescaler = TIM_CLOCKPRESCALER_DIV${e.divider};\n  sClockSourceConfig.ClockFilter = 0;\n`
+      ? `  sClockSourceConfig.ClockSource = TIM_CLOCKSOURCE_ETRMODE2;\n  sClockSourceConfig.ClockPolarity = TIM_CLOCKPOLARITY_${ETR_EDGE[e.edge]};\n  sClockSourceConfig.ClockPrescaler = TIM_CLOCKPRESCALER_DIV${e.divider};\n  sClockSourceConfig.ClockFilter = ${e.filter ?? 0};\n`
       : `  sClockSourceConfig.ClockSource = TIM_CLOCKSOURCE_INTERNAL;\n`;
     s += check(`HAL_TIM_ConfigClockSource(&${h}, &sClockSourceConfig)`);
   }
   if (pwm) s += check(`HAL_TIM_PWM_Init(&${h})`);
+  if (oc) s += check(`HAL_TIM_OC_Init(&${h})`);
+  if (ic) s += check(`HAL_TIM_IC_Init(&${h})`);
   if (v.onePulse) s += check(`HAL_TIM_OnePulse_Init(&${h}, TIM_OPMODE_SINGLE)`);
   if (v.slave) s += slaveInit(h, v.slave);
   if (hasTrgo(t)) {
@@ -388,34 +426,45 @@ ${check(`HAL_TIM_Base_Init(&${h})`)}`;
   }
   v.channels.forEach((ch, i) => {
     if (!ch) return;
-    s += `  sConfigOC.OCMode = TIM_OCMODE_PWM${ch.pwmMode};
+    if (ch.mode === "ic") {
+      const x = ch.capture ?? defaultCapture();
+      s += `  sConfigIC.ICPolarity = TIM_INPUTCHANNELPOLARITY_${TI_EDGE[x.edge]};
+  sConfigIC.ICSelection = TIM_ICSELECTION_${x.indirect ? "INDIRECTTI" : "DIRECTTI"};
+  sConfigIC.ICPrescaler = TIM_ICPSC_DIV${x.divider};
+  sConfigIC.ICFilter = ${x.filter ?? 0};
+${check(`HAL_TIM_IC_ConfigChannel(&${h}, &sConfigIC, TIM_CHANNEL_${i + 1})`)}`;
+      return;
+    }
+    s += `  sConfigOC.OCMode = TIM_OCMODE_${ch.mode === "pwm" ? `PWM${ch.pwmMode}` : (ch.ocMode ?? "timing").toUpperCase()};
   sConfigOC.Pulse = ${ch.pulse};
   sConfigOC.OCPolarity = TIM_OCPOLARITY_${ch.polarity.toUpperCase()};
 ${adv ? "  sConfigOC.OCNPolarity = TIM_OCNPOLARITY_HIGH;\n" : ""}  sConfigOC.OCFastMode = TIM_OCFAST_DISABLE;
 ${adv ? "  sConfigOC.OCIdleState = TIM_OCIDLESTATE_RESET;\n  sConfigOC.OCNIdleState = TIM_OCNIDLESTATE_RESET;\n" : ""}`;
-    s += check(`HAL_TIM_PWM_ConfigChannel(&${h}, &sConfigOC, TIM_CHANNEL_${i + 1})`);
+    s += check(`HAL_TIM_${ch.mode === "pwm" ? "PWM" : "OC"}_ConfigChannel(&${h}, &sConfigOC, TIM_CHANNEL_${i + 1})`);
   });
-  if (adv && pwm) {
+  if (adv && (pwm || oc)) {
     s += `  sBreakDeadTimeConfig.OffStateRunMode = TIM_OSSR_DISABLE;
   sBreakDeadTimeConfig.OffStateIDLEMode = TIM_OSSI_DISABLE;
   sBreakDeadTimeConfig.LockLevel = TIM_LOCKLEVEL_OFF;
-  sBreakDeadTimeConfig.DeadTime = 0;
-  sBreakDeadTimeConfig.BreakState = TIM_BREAK_DISABLE;
+  sBreakDeadTimeConfig.DeadTime = ${v.deadTime ?? 0};
+  sBreakDeadTimeConfig.BreakState = ${brk ? "TIM_BREAK_ENABLE" : "TIM_BREAK_DISABLE"};
   sBreakDeadTimeConfig.BreakPolarity = TIM_BREAKPOLARITY_HIGH;
   sBreakDeadTimeConfig.AutomaticOutput = TIM_AUTOMATICOUTPUT_DISABLE;
 ${check(`HAL_TIMEx_ConfigBreakDeadTime(&${h}, &sBreakDeadTimeConfig)`)}`;
   }
   s += `  ${R(`${t}_Init 2`, "\n\n  ")}
-${pwm ? `  HAL_TIM_MspPostInit(&${h});\n` : ""}
+${pwm || oc ? `  HAL_TIM_MspPostInit(&${h});\n` : ""}
 }
 `;
   return s;
 }
 
 const SAMPLE = (n: number) => `ADC_SAMPLETIME_${n}CYCLES`;
-const adcChannelMacro = (n: number) => `ADC_CHANNEL_${n}`;
+const adcChannelMacro = (n: number) => ADC_INTERNAL[n]?.macro ?? `ADC_CHANNEL_${n}`;
+const ADC_EDGE = { rising: "RISING", falling: "FALLING", both: "RISINGFALLING" } as const;
 
-function adcInit(v: AdcConfig): string {
+/** `dma`: the ADC's DMA stream, when it has one. */
+function adcInit(v: AdcConfig, dma?: DmaConfig): string {
   const h = "hadc1";
   const en = (b: boolean) => (b ? "ENABLE" : "DISABLE");
   let s = `${doc("ADC1 Initialization Function")}
@@ -425,7 +474,7 @@ static void MX_ADC1_Init(void)
   ${R("ADC1_Init 0", "\n\n  ")}
 
   ADC_ChannelConfTypeDef sConfig = {0};
-
+${v.injected ? "  ADC_InjectionConfTypeDef sConfigInjected = {0};\n" : ""}
   ${R("ADC1_Init 1", "\n\n  ")}
 
   /** Configure the global features of the ADC (Clock, Resolution, Data Alignment and number of conversion)
@@ -436,11 +485,11 @@ static void MX_ADC1_Init(void)
   ${h}.Init.ScanConvMode = ${en(v.scan)};
   ${h}.Init.ContinuousConvMode = ${en(v.continuous)};
   ${h}.Init.DiscontinuousConvMode = DISABLE;
-  ${h}.Init.ExternalTrigConvEdge = ADC_EXTERNALTRIGCONVEDGE_NONE;
-  ${h}.Init.ExternalTrigConv = ADC_SOFTWARE_START;
+  ${h}.Init.ExternalTrigConvEdge = ADC_EXTERNALTRIGCONVEDGE_${v.trigger ? ADC_EDGE[v.trigger.edge] : "NONE"};
+  ${h}.Init.ExternalTrigConv = ${v.trigger ? `ADC_EXTERNALTRIGCONV_${v.trigger.source}` : "ADC_SOFTWARE_START"};
   ${h}.Init.DataAlign = ADC_DATAALIGN_RIGHT;
   ${h}.Init.NbrOfConversion = ${Math.max(1, v.ranks.length)};
-  ${h}.Init.DMAContinuousRequests = DISABLE;
+  ${h}.Init.DMAContinuousRequests = ${en(!!dma?.circular)};
   ${h}.Init.EOCSelection = ${v.eocEachConversion ? "ADC_EOC_SINGLE_CONV" : "ADC_EOC_SEQ_CONV"};
 ${check(`HAL_ADC_Init(&${h})`)}`;
   v.ranks.forEach((r, i) => {
@@ -451,11 +500,121 @@ ${check(`HAL_ADC_Init(&${h})`)}`;
   sConfig.Rank = ${i + 1};
 ${i === 0 || v.ranks[i - 1].sampling !== r.sampling ? `  sConfig.SamplingTime = ${SAMPLE(r.sampling)};\n` : ""}${check(`HAL_ADC_ConfigChannel(&${h}, &sConfig)`)}`;
   });
+  v.injected?.ranks.forEach((r, i) => {
+    const tr = v.injected!.trigger;
+    s += `
+  /** Configures for the selected ADC injected channel its corresponding rank in the sequencer and its sample time
+  */
+  sConfigInjected.InjectedChannel = ${adcChannelMacro(r.channel)};
+  sConfigInjected.InjectedRank = ${i + 1};
+${i ? "" : `  sConfigInjected.InjectedNbrOfConversion = ${v.injected!.ranks.length};\n`}  sConfigInjected.InjectedSamplingTime = ${SAMPLE(r.sampling)};
+${i ? "" : `  sConfigInjected.ExternalTrigInjecConvEdge = ADC_EXTERNALTRIGINJECCONVEDGE_${tr ? ADC_EDGE[tr.edge] : "NONE"};
+  sConfigInjected.ExternalTrigInjecConv = ${tr ? `ADC_EXTERNALTRIGINJECCONV_${tr.source}` : "ADC_INJECTED_SOFTWARE_START"};
+  sConfigInjected.AutoInjectedConv = ${en(!!v.injected!.auto)};
+  sConfigInjected.InjectedDiscontinuousConvMode = DISABLE;
+  sConfigInjected.InjectedOffset = 0;
+`}${check(`HAL_ADCEx_InjectedConfigChannel(&${h}, &sConfigInjected)`)}`;
+  });
   s += `  ${R("ADC1_Init 2", "\n\n  ")}
 
 }
 `;
   return s;
+}
+
+/** The init function of a peripheral without pins: its handle's fields between the USER CODE regions. */
+function plainInit(p: string, locals: string, body: string): string {
+  return `${doc(`${p} Initialization Function`)}
+static void ${initName(p)}(void)
+{
+
+  ${R(`${p}_Init 0`, "\n\n  ")}
+${locals ? `\n${locals}` : ""}
+  ${R(`${p}_Init 1`, "\n\n  ")}
+${body}  ${R(`${p}_Init 2`, "\n\n  ")}
+
+}
+`;
+}
+
+const init = (p: string, fields: Record<string, string | number> = {}) =>
+  `  ${handleOf(p)}.Instance = ${p};\n${Object.entries(fields).map(([k, v]) => `  ${handleOf(p)}.Init.${k} = ${v};\n`).join("")}${check(`HAL_${p}_Init(&${handleOf(p)})`)}`;
+
+function rtcInit(v: RtcConfig): string {
+  const [h, m, s] = v.time;
+  const [y, mo, d] = v.date;
+  // Monday 1 … Sunday 7 (RTC_WEEKDAY_x).
+  const weekday = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"][(new Date(Date.UTC(2000 + y, mo - 1, d)).getUTCDay() + 6) % 7];
+  const month = ["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"][mo - 1] ?? "JANUARY";
+  let body = `
+  /** Initialize RTC Only
+  */
+${init("RTC", { HourFormat: "RTC_HOURFORMAT_24", AsynchPrediv: v.asyncPrediv, SynchPrediv: v.syncPrediv, OutPut: "RTC_OUTPUT_DISABLE", OutPutPolarity: "RTC_OUTPUT_POLARITY_HIGH", OutPutType: "RTC_OUTPUT_TYPE_OPENDRAIN" })}
+  ${R("Check_RTC_BKUP", "\n\n  ")}
+
+  /** Initialize RTC and set the Time and Date
+  */
+  sTime.Hours = ${h};
+  sTime.Minutes = ${m};
+  sTime.Seconds = ${s};
+  sTime.DayLightSaving = RTC_DAYLIGHTSAVING_NONE;
+  sTime.StoreOperation = RTC_STOREOPERATION_RESET;
+${check("HAL_RTC_SetTime(&hrtc, &sTime, RTC_FORMAT_BIN)")}  sDate.WeekDay = RTC_WEEKDAY_${weekday};
+  sDate.Month = RTC_MONTH_${month};
+  sDate.Date = ${d};
+  sDate.Year = ${y};
+
+${check("HAL_RTC_SetDate(&hrtc, &sDate, RTC_FORMAT_BIN)")}`;
+  if (v.alarm) {
+    const a = v.alarm;
+    const mask = ["RTC_ALARMMASK_DATEWEEKDAY", a.hours === null && "RTC_ALARMMASK_HOURS", a.minutes === null && "RTC_ALARMMASK_MINUTES"].filter(Boolean).join("|");
+    body += `
+  /** Enable the Alarm A
+  */
+  sAlarm.AlarmTime.Hours = ${a.hours ?? 0};
+  sAlarm.AlarmTime.Minutes = ${a.minutes ?? 0};
+  sAlarm.AlarmTime.Seconds = ${a.seconds};
+  sAlarm.AlarmTime.SubSeconds = 0;
+  sAlarm.AlarmTime.DayLightSaving = RTC_DAYLIGHTSAVING_NONE;
+  sAlarm.AlarmTime.StoreOperation = RTC_STOREOPERATION_RESET;
+  sAlarm.AlarmMask = ${mask};
+  sAlarm.AlarmSubSecondMask = RTC_ALARMSUBSECONDMASK_ALL;
+  sAlarm.AlarmDateWeekDaySel = RTC_ALARMDATEWEEKDAYSEL_DATE;
+  sAlarm.AlarmDateWeekDay = 1;
+  sAlarm.Alarm = RTC_ALARM_A;
+${check("HAL_RTC_SetAlarm_IT(&hrtc, &sAlarm, RTC_FORMAT_BIN)")}`;
+  }
+  if (v.wakeup)
+    body += `
+  /** Enable the WakeUp
+  */
+${check(`HAL_RTCEx_SetWakeUpTimer_IT(&hrtc, ${v.wakeup - 1}, RTC_WAKEUPCLOCK_CK_SPRE_16BITS)`)}`;
+  return plainInit("RTC", `  RTC_TimeTypeDef sTime = {0};\n  RTC_DateTypeDef sDate = {0};\n${v.alarm ? "  RTC_AlarmTypeDef sAlarm = {0};\n" : ""}`, body);
+}
+
+function systemInit(c: CubeConfig, p: string): string {
+  if (p === "RTC") return rtcInit(c.rtc!);
+  if (p === "IWDG") return plainInit(p, "", init(p, { Prescaler: `IWDG_PRESCALER_${c.iwdg!.prescaler}`, Reload: c.iwdg!.reload }));
+  if (p === "WWDG") return plainInit(p, "", init(p, { Prescaler: `WWDG_PRESCALER_${c.wwdg!.prescaler}`, Window: c.wwdg!.window, Counter: c.wwdg!.counter, EWIMode: nvicOn(c, "WWDG") ? "WWDG_EWI_ENABLE" : "WWDG_EWI_DISABLE" }));
+  return plainInit(p, "", init(p));
+}
+
+/** The streams' interrupts, in stream order; the streams themselves are set up with their peripherals (MSP). */
+function dmaInit(c: CubeConfig): string {
+  const streams = [...new Set(Object.values(c.dma ?? {}).map((d) => d.stream))].sort();
+  const on = streams.filter((x) => nvicOn(c, x));
+  return `/**
+  * Enable DMA controller clock
+  */
+static void MX_DMA_Init(void)
+{
+
+  /* DMA controller clock enable */
+${[...new Set(streams.map((x) => x.slice(0, 4)))].map((d) => `  __HAL_RCC_${d}_CLK_ENABLE();\n`).join("")}
+  /* DMA interrupt init */
+${on.map((x) => `  /* ${x}_IRQn interrupt configuration */\n${nvicLines(c, x, "  ")}`).join("")}
+}
+`;
 }
 
 function gpioInit(c: CubeConfig): string {
@@ -490,7 +649,7 @@ ${ports.map((p) => `  __HAL_RCC_GPIO${p}_CLK_ENABLE();\n`).join("")}`;
 ${v.signal === "GPIO_Output" ? `  GPIO_InitStruct.Speed = ${SPEED[v.speed ?? "low"]};\n` : ""}  HAL_GPIO_Init(${portExpr(g)}, &GPIO_InitStruct);
 `;
   }
-  const extiIrqs = [...new Set(gpio.filter(([, v]) => /^GPXTI/.test(v.signal)).map(([p]) => extiIrq(portPin(p).pin)))].filter((i) => nvicOn(c, i));
+  const extiIrqs = [...new Set(gpio.filter(([, v]) => /^GPXTI/.test(v.signal)).map(([p]) => portPin(p).pin).sort((a, b) => a - b).map(extiIrq))].filter((i) => nvicOn(c, i));
   if (extiIrqs.length) {
     s += `\n  /* EXTI interrupt init*/\n`;
     for (const i of extiIrqs) s += nvicLines(c, i, "  ") + "\n";
@@ -503,8 +662,12 @@ ${v.signal === "GPIO_Output" ? `  GPIO_InitStruct.Speed = ${SPEED[v.speed ?? "lo
 
 export function mainC(c: CubeConfig): string {
   const ps = peripherals(c);
-  const vars = handles(c).map((p) => `${typeOf(p)} ${handleOf(p)};\n`).join("");
-  const inits = ["MX_GPIO_Init", ...ps.map(initName)];
+  const vars = handles(c)
+    .map((p) => `${typeOf(p)} ${handleOf(p)};\n${dmaOf(c, p).map(([r]) => `DMA_HandleTypeDef ${dmaHandle(r)};\n`).join("")}`)
+    .join("");
+  const dma = !!Object.keys(c.dma ?? {}).length;
+  // The DMA clock before the peripherals whose MSP sets the streams up.
+  const inits = ["MX_GPIO_Init", ...(dma ? ["MX_DMA_Init"] : []), ...ps.map(initName)];
   let s = `${header("main.c", "Main program body")}
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
@@ -574,9 +737,11 @@ ${systemClock(c)}
     if (c.usart[p as (typeof USARTS)[number]]) s += uartInit(p, c.usart[p as (typeof USARTS)[number]]!) + "\n";
     else if (c.i2c[p as (typeof I2CS)[number]]) s += i2cInit(p, c.i2c[p as (typeof I2CS)[number]]!) + "\n";
     else if (c.spi[p as (typeof SPIS)[number]]) s += spiInit(p, c.spi[p as (typeof SPIS)[number]]!) + "\n";
-    else if (c.tim[p as TimName]) s += timInit(p as TimName, c.tim[p as TimName]!) + "\n";
-    else if (p === "ADC1") s += adcInit(c.adc.ADC1!) + "\n";
+    else if (c.tim[p as TimName]) s += timInit(p as TimName, c.tim[p as TimName]!, Object.values(c.pins).some((x) => x.signal === `${p}_BKIN`)) + "\n";
+    else if (p === "ADC1") s += adcInit(c.adc.ADC1!, c.dma?.ADC1) + "\n";
+    else s += systemInit(c, p) + "\n";
   }
+  if (dma) s += dmaInit(c) + "\n";
   s += `${gpioInit(c)}
 ${R("4")}
 
@@ -619,8 +784,42 @@ interface AfPin {
 
 /** A timer pin set up as an input (trigger, external clock): in MspInit, not with the PWM outputs. */
 const isTimInput = (c: CubeConfig, p: string, signal: string) => {
-  const ch = /_CH([1-4])$/.exec(signal);
-  return !ch || !c.tim[p as TimName]?.channels[Number(ch[1]) - 1];
+  const ch = /_CH([1-4])N?$/.exec(signal);
+  return !ch || !isOutput(c.tim[p as TimName], Number(ch[1]));
+};
+
+/** The streams of a peripheral, in its MspInit (`arg`: the handle there), linked to it. */
+function dmaMsp(c: CubeConfig, p: string, arg: string): string {
+  let s = "";
+  for (const [r, d] of dmaOf(c, p)) {
+    const h = dmaHandle(r);
+    const width = p === "ADC1" || (/^SPI/.test(p) && c.spi[p as (typeof SPIS)[number]]!.dataSize === 16) ? "HALFWORD" : "BYTE";
+    const fields = {
+      Channel: `DMA_CHANNEL_${dmaChannel(r, d.stream)}`,
+      Direction: r.endsWith("_TX") ? "DMA_MEMORY_TO_PERIPH" : "DMA_PERIPH_TO_MEMORY",
+      PeriphInc: "DMA_PINC_DISABLE",
+      MemInc: "DMA_MINC_ENABLE",
+      PeriphDataAlignment: `DMA_PDATAALIGN_${width}`,
+      MemDataAlignment: `DMA_MDATAALIGN_${width}`,
+      Mode: d.circular ? "DMA_CIRCULAR" : "DMA_NORMAL",
+      Priority: `DMA_PRIORITY_${d.priority.toUpperCase()}`,
+      FIFOMode: "DMA_FIFOMODE_DISABLE",
+    };
+    // The pins' block ends with a blank line, except I2C's, which comes before the clock.
+    s += `${s || /^I2C/.test(p) ? "\n" : ""}    /* ${p} DMA Init */
+    /* ${r} Init */
+    ${h}.Instance = ${d.stream};
+${Object.entries(fields).map(([k, v]) => `    ${h}.Init.${k} = ${v};\n`).join("")}${check(`HAL_DMA_Init(&${h})`).replace(/^(?=.)/gm, "  ")}
+    __HAL_LINKDMA(${arg}, ${dmaMember(r)}, ${h});
+`;
+  }
+  return s;
+}
+
+const dmaMember = (request: string) => (request === "ADC1" ? "DMA_Handle" : request.endsWith("_TX") ? "hdmatx" : "hdmarx");
+const dmaDeinit = (c: CubeConfig, p: string, arg: string) => {
+  const list = dmaOf(c, p);
+  return list.length ? `\n    /* ${p} DMA DeInit */\n${list.map(([r]) => `    HAL_DMA_DeInit(${arg}->${dmaMember(r)});\n`).join("")}` : "";
 };
 
 /** `inputs`: only a timer's inputs (true) or only its outputs (false). */
@@ -667,19 +866,19 @@ ${g[0].speed ? `${indent}GPIO_InitStruct.Speed = ${g[0].speed};\n` : ""}${g[0].a
   return s;
 }
 
-function mspPair(c: CubeConfig, kind: string, handleType: string, arg: string, members: string[], body: (p: string) => { init: string; deinit: string }): string {
+function mspPair(c: CubeConfig, kind: string, handleType: string, arg: string, members: string[], body: (p: string) => { init: string; deinit: string }, deinit = true): string {
   if (!members.length) return "";
-  const needsGpio = members.some((p) => afPins(c, p, kind === "TIM_Base" ? true : undefined).length);
+  const needsGpio = members.some((p) => afPins(c, p, arg.startsWith("htim") ? true : undefined).length);
   const fn = (de: boolean) => {
     let s = `/**
-* @brief ${kind.replace("_Base", " Base")} MSP ${de ? "De-Initialization" : "Initialization"}
+* @brief ${kind.replace("_", " ")} MSP ${de ? "De-Initialization" : "Initialization"}
 * This function ${de ? "freeze" : "configures"} the hardware resources used in this example
 * @param ${arg}: ${kind.replace("_Base", "_Base")} handle pointer
 * @retval None
 */
 void HAL_${kind}_Msp${de ? "DeInit" : "Init"}(${handleType}* ${arg})
 {
-${!de && needsGpio ? "  GPIO_InitTypeDef GPIO_InitStruct = {0};\n" : ""}`;
+${!de && needsGpio ? "  GPIO_InitTypeDef GPIO_InitStruct = {0};\n" : ""}${!de && kind === "RTC" ? "  RCC_PeriphCLKInitTypeDef PeriphClkInitStruct = {0};\n" : ""}`;
     members.forEach((p, i) => {
       const b = body(p);
       s += `  ${i ? "else if" : "if"}(${arg}->Instance==${p})
@@ -691,7 +890,7 @@ ${de ? b.deinit : b.init}  ${R(`${p}_Msp${de ? "DeInit" : "Init"} 1`, "\n\n  ")}
     });
     return s + "\n}\n\n";
   };
-  return fn(false) + fn(true);
+  return fn(false) + (deinit ? fn(true) : "");
 }
 
 function irqInit(c: CubeConfig, p: string, indent: string, label: string): string {
@@ -726,7 +925,7 @@ export function mspC(c: CubeConfig): string {
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
 ${R("Includes")}
-
+${dmaRequests(c).map((r) => `extern DMA_HandleTypeDef ${dmaHandle(r)};\n`).join("\n")}
 /* Private typedef -----------------------------------------------------------*/
 ${R("TD")}
 
@@ -758,7 +957,7 @@ void HAL_MspInit(void)
   __HAL_RCC_SYSCFG_CLK_ENABLE();
   __HAL_RCC_PWR_CLK_ENABLE();
 
-  /* System interrupt init*/
+${nvicGroup(c) === 4 ? "" : `  HAL_NVIC_SetPriorityGrouping(NVIC_PRIORITYGROUP_${nvicGroup(c)});\n\n`}  /* System interrupt init*/
 
   ${R("MspInit 1", "\n\n  ")}
 }
@@ -766,24 +965,27 @@ void HAL_MspInit(void)
 `;
   const adc = ps.filter((p) => p === "ADC1");
   s += mspPair(c, "ADC", "ADC_HandleTypeDef", "hadc", adc, (p) => ({
-    init: `${ind}/* Peripheral clock enable */\n${ind}${clk(p)}_ENABLE();\n\n${gpioBlock(c, p, ind)}${irqInit(c, p, ind, p)}`,
-    deinit: `${ind}/* Peripheral clock disable */\n${ind}${clk(p)}_DISABLE();\n${gpioDeinit(c, p, ind)}${irqDeinit(c, p, ind, p)}`,
+    init: `${ind}/* Peripheral clock enable */\n${ind}${clk(p)}_ENABLE();\n\n${gpioBlock(c, p, ind)}${dmaMsp(c, p, "hadc")}${irqInit(c, p, ind, p)}`,
+    deinit: `${ind}/* Peripheral clock disable */\n${ind}${clk(p)}_DISABLE();\n${gpioDeinit(c, p, ind)}${dmaDeinit(c, p, "hadc")}${irqDeinit(c, p, ind, p)}`,
   }));
   const i2c = ps.filter((p) => /^I2C/.test(p));
   s += mspPair(c, "I2C", "I2C_HandleTypeDef", "hi2c", i2c, (p) => ({
-    init: `\n${gpioBlock(c, p, ind)}${ind}/* Peripheral clock enable */\n${ind}${clk(p)}_ENABLE();\n${irqInit(c, p, ind, p)}`,
-    deinit: `${ind}/* Peripheral clock disable */\n${ind}${clk(p)}_DISABLE();\n${gpioDeinit(c, p, ind)}${irqDeinit(c, p, ind, p)}`,
+    init: `\n${gpioBlock(c, p, ind)}${ind}/* Peripheral clock enable */\n${ind}${clk(p)}_ENABLE();\n${dmaMsp(c, p, "hi2c")}${irqInit(c, p, ind, p)}`,
+    deinit: `${ind}/* Peripheral clock disable */\n${ind}${clk(p)}_DISABLE();\n${gpioDeinit(c, p, ind)}${dmaDeinit(c, p, "hi2c")}${irqDeinit(c, p, ind, p)}`,
   }));
   const spi = ps.filter((p) => /^SPI/.test(p));
   s += mspPair(c, "SPI", "SPI_HandleTypeDef", "hspi", spi, (p) => ({
-    init: `${ind}/* Peripheral clock enable */\n${ind}${clk(p)}_ENABLE();\n\n${gpioBlock(c, p, ind)}${irqInit(c, p, ind, p)}`,
-    deinit: `${ind}/* Peripheral clock disable */\n${ind}${clk(p)}_DISABLE();\n${gpioDeinit(c, p, ind)}${irqDeinit(c, p, ind, p)}`,
+    init: `${ind}/* Peripheral clock enable */\n${ind}${clk(p)}_ENABLE();\n\n${gpioBlock(c, p, ind)}${dmaMsp(c, p, "hspi")}${irqInit(c, p, ind, p)}`,
+    deinit: `${ind}/* Peripheral clock disable */\n${ind}${clk(p)}_DISABLE();\n${gpioDeinit(c, p, ind)}${dmaDeinit(c, p, "hspi")}${irqDeinit(c, p, ind, p)}`,
   }));
   const tims = ps.filter((p) => /^TIM/.test(p));
-  s += mspPair(c, "TIM_Base", "TIM_HandleTypeDef", "htim_base", tims, (p) => ({
+  const timMsp = (p: string) => ({
     init: `${ind}/* Peripheral clock enable */\n${ind}${clk(p)}_ENABLE();\n${afPins(c, p, true).length ? "\n" : ""}${gpioBlock(c, p, ind, true)}${irqInit(c, p, ind, p)}`,
     deinit: `${ind}/* Peripheral clock disable */\n${ind}${clk(p)}_DISABLE();\n${gpioDeinit(c, p, ind, true)}${irqDeinit(c, p, ind, p)}`,
-  }));
+  });
+  // The encoder interface is initialised instead of the time base, with its own MSP.
+  s += mspPair(c, "TIM_Base", "TIM_HandleTypeDef", "htim_base", tims.filter((p) => !c.tim[p as TimName]!.encoder), timMsp);
+  s += mspPair(c, "TIM_Encoder", "TIM_HandleTypeDef", "htim_encoder", tims.filter((p) => c.tim[p as TimName]!.encoder), timMsp);
   const pwm = pwmTimers(c);
   if (pwm.length) {
     s += `void HAL_TIM_MspPostInit(TIM_HandleTypeDef* htim)
@@ -803,9 +1005,26 @@ ${gpioBlock(c, t, ind, false)}  ${R(`${t}_MspPostInit 1`, "\n\n  ")}
   }
   const uarts = ps.filter((p) => /^USART/.test(p));
   s += mspPair(c, "UART", "UART_HandleTypeDef", "huart", uarts, (p) => ({
-    init: `${ind}/* Peripheral clock enable */\n${ind}${clk(p)}_ENABLE();\n\n${gpioBlock(c, p, ind)}${irqInit(c, p, ind, p)}`,
-    deinit: `${ind}/* Peripheral clock disable */\n${ind}${clk(p)}_DISABLE();\n${gpioDeinit(c, p, ind)}${irqDeinit(c, p, ind, p)}`,
+    init: `${ind}/* Peripheral clock enable */\n${ind}${clk(p)}_ENABLE();\n\n${gpioBlock(c, p, ind)}${dmaMsp(c, p, "huart")}${irqInit(c, p, ind, p)}`,
+    deinit: `${ind}/* Peripheral clock disable */\n${ind}${clk(p)}_DISABLE();\n${gpioDeinit(c, p, ind)}${dmaDeinit(c, p, "huart")}${irqDeinit(c, p, ind, p)}`,
   }));
+  const plain = (p: string, lead = "") => ({
+    init: `${lead}${ind}/* Peripheral clock enable */\n${ind}__HAL_RCC_${p}_${p === "RTC" ? "ENABLE" : "CLK_ENABLE"}();\n${irqInit(c, p, ind, p)}`,
+    deinit: `${ind}/* Peripheral clock disable */\n${ind}__HAL_RCC_${p}_${p === "RTC" ? "DISABLE" : "CLK_DISABLE"}();\n${irqDeinit(c, p, ind, p)}`,
+  });
+  if (c.crc) s += mspPair(c, "CRC", "CRC_HandleTypeDef", "hcrc", ["CRC"], (p) => plain(p));
+  if (c.rtc)
+    s += mspPair(c, "RTC", "RTC_HandleTypeDef", "hrtc", ["RTC"], (p) =>
+      plain(
+        p,
+        `\n  /** Initializes the peripherals clock\n  */
+    PeriphClkInitStruct.PeriphClockSelection = RCC_PERIPHCLK_RTC;
+    PeriphClkInitStruct.RTCClockSelection = RCC_RTCCLKSOURCE_${c.rtc!.clock};
+${check("HAL_RCCEx_PeriphCLKConfig(&PeriphClkInitStruct)").replace(/^(?=.)/gm, "  ")}
+`,
+      ),
+    );
+  if (c.wwdg) s += mspPair(c, "WWDG", "WWDG_HandleTypeDef", "hwwdg", ["WWDG"], (p) => plain(p), false);
   s += `${R("1")}
 `;
   return s;
@@ -828,6 +1047,10 @@ const CORE_HANDLERS: [string, string, string, boolean][] = [
 
 const IRQ_BRIEF: Record<string, string> = {
   ADC: "ADC1 global interrupt",
+  WWDG: "Window watchdog interrupt",
+  RTC_WKUP: "RTC wake-up interrupt through EXTI line 22",
+  RTC_Alarm: "RTC alarms A and B interrupt through EXTI line 17",
+  TIM1_CC: "TIM1 capture compare interrupt",
   TIM1_BRK_TIM9: "TIM1 break interrupt and TIM9 global interrupt",
   TIM1_UP_TIM10: "TIM1 update interrupt and TIM10 global interrupt",
   TIM1_TRG_COM_TIM11: "TIM1 trigger and commutation interrupts and TIM11 global interrupt",
@@ -854,10 +1077,11 @@ function peripheralIrqs(c: CubeConfig): IrqHandler[] {
     .sort((a, b) => portPin(a[0]).pin - portPin(b[0]).pin);
   const all: { order: number; irq: string; call: string }[] = [];
   for (const [p, v] of exti) all.push({ order: irqOrder(extiIrq(portPin(p).pin)), irq: extiIrq(portPin(p).pin), call: `HAL_GPIO_EXTI_IRQHandler(${pinMacro(p, v)});` });
+  for (const [r, d] of Object.entries(c.dma ?? {})) all.push({ order: irqOrder(d.stream), irq: d.stream, call: `HAL_DMA_IRQHandler(&${dmaHandle(r)});` });
   for (const p of peripherals(c)) {
     for (const irq of irqsOf(p)) {
       const h = handleOf(p);
-      const call = /^USART/.test(p)
+      const call = irq === "RTC_WKUP" ? `HAL_RTCEx_WakeUpTimerIRQHandler(&${h});` : irq === "RTC_Alarm" ? `HAL_RTC_AlarmIRQHandler(&${h});` : irq === "WWDG" ? `HAL_WWDG_IRQHandler(&${h});` : /^USART/.test(p)
         ? `HAL_UART_IRQHandler(&${h});`
         : /^I2C/.test(p)
           ? irq.endsWith("_EV")
@@ -878,8 +1102,10 @@ function peripheralIrqs(c: CubeConfig): IrqHandler[] {
 
 /** Vector table position (startup_stm32f401xe.s), so handlers come in CubeMX's order. */
 const IRQ_ORDER = [
-  "EXTI0", "EXTI1", "EXTI2", "EXTI3", "EXTI4", "ADC", "EXTI9_5", "TIM1_BRK_TIM9", "TIM1_UP_TIM10", "TIM1_TRG_COM_TIM11", "TIM1_CC", "TIM2", "TIM3", "TIM4",
-  "I2C1_EV", "I2C1_ER", "I2C2_EV", "I2C2_ER", "SPI1", "SPI2", "USART1", "USART2", "EXTI15_10", "TIM5", "SPI3", "USART6", "I2C3_EV", "I2C3_ER",
+  "WWDG", "RTC_WKUP", "EXTI0", "EXTI1", "EXTI2", "EXTI3", "EXTI4",
+  "DMA1_Stream0", "DMA1_Stream1", "DMA1_Stream2", "DMA1_Stream3", "DMA1_Stream4", "DMA1_Stream5", "DMA1_Stream6", "ADC", "EXTI9_5", "TIM1_BRK_TIM9", "TIM1_UP_TIM10", "TIM1_TRG_COM_TIM11", "TIM1_CC", "TIM2", "TIM3", "TIM4",
+  "I2C1_EV", "I2C1_ER", "I2C2_EV", "I2C2_ER", "SPI1", "SPI2", "USART1", "USART2", "EXTI15_10", "RTC_Alarm", "DMA1_Stream7", "TIM5", "SPI3",
+  "DMA2_Stream0", "DMA2_Stream1", "DMA2_Stream2", "DMA2_Stream3", "DMA2_Stream4", "DMA2_Stream5", "DMA2_Stream6", "DMA2_Stream7", "USART6", "I2C3_EV", "I2C3_ER",
 ];
 const irqOrder = (irq: string) => {
   const i = IRQ_ORDER.indexOf(irq);
@@ -890,7 +1116,8 @@ export function itC(c: CubeConfig): string {
   const irqs = peripheralIrqs(c);
   const used = new Set<string>();
   for (const h of irqs) for (const call of h.calls) for (const m of call.matchAll(/&(h\w+)/g)) used.add(m[1]);
-  const externs = handles(c).filter((p) => used.has(handleOf(p))).map((p) => `extern ${typeOf(p)} ${handleOf(p)};\n`).join("");
+  const dmaExterns = dmaRequests(c).filter((r) => used.has(dmaHandle(r))).map((r) => `extern DMA_HandleTypeDef ${dmaHandle(r)};\n`).join("");
+  const externs = dmaExterns + handles(c).filter((p) => used.has(handleOf(p))).map((p) => `extern ${typeOf(p)} ${handleOf(p)};\n`).join("");
   let s = `${header("stm32f4xx_it.c", "Interrupt Service Routines.")}
 
 /* Includes ------------------------------------------------------------------*/
@@ -1017,11 +1244,12 @@ export function halModules(c: CubeConfig): string[] {
   if (ps.some((p) => /^SPI/.test(p))) on.add("SPI");
   if (ps.some((p) => /^TIM/.test(p))) on.add("TIM");
   if (ps.some((p) => /^USART/.test(p))) on.add("UART");
+  for (const p of SYSTEM) if (ps.includes(p)) on.add(p);
   return [...MODULES.filter((m) => on.has(m)), ...BASE_MODULES];
 }
 
 /** The order of the module headers in ST's template. */
-const INCLUDE_ORDER = ["RCC", "GPIO", "EXTI", "DMA", "CORTEX", "ADC", "FLASH", "I2C", "PWR", "SPI", "TIM", "UART"];
+const INCLUDE_ORDER = ["RCC", "GPIO", "EXTI", "DMA", "CORTEX", "ADC", "CRC", "FLASH", "I2C", "IWDG", "PWR", "RTC", "SPI", "TIM", "UART", "WWDG"];
 
 export function halConfH(c: CubeConfig): string {
   const on = new Set(halModules(c));
@@ -1098,7 +1326,7 @@ ${MODULES.map((m) => (on.has(m) ? `#define HAL_${m}_MODULE_ENABLED\n` : `/* #def
   * @brief This is the HAL system configuration section
   */
 #define  VDD_VALUE                    3300U /*!< Value of VDD in mv */
-#define  TICK_INT_PRIORITY            ${c.nvic.SysTick?.preempt ?? 15}U /*!< tick interrupt priority */
+#define  TICK_INT_PRIORITY            ${tickPriority(c)}U /*!< tick interrupt priority */
 #define  USE_RTOS                     0U
 #define  PREFETCH_ENABLE              1U
 #define  INSTRUCTION_CACHE_ENABLE     1U
@@ -1197,7 +1425,7 @@ void _exit(int status)
   while (1) {}
 }
 
-int _read(int file, char *ptr, int len)
+int __attribute__((weak)) _read(int file, char *ptr, int len)
 {
   (void)file;
   int n = 0;

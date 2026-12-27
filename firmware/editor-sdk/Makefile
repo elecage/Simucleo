@@ -42,7 +42,7 @@ CFLAGS  := $(ARCH) -DUSE_HAL_DRIVER -DSTM32F401xE -Og -Wall -fdata-sections -ffu
            -I$(VENDOR)/cmsis_device_f4/Include -I$(VENDOR)/CMSIS/Include $(PREFIX_MAP)
 
 HAL_MODULES := stm32f4xx_hal $(addprefix stm32f4xx_hal_,cortex rcc rcc_ex gpio pwr pwr_ex flash flash_ex \
-               uart dma dma_ex exti tim tim_ex adc adc_ex i2c i2c_ex spi)
+               uart dma dma_ex exti tim tim_ex adc adc_ex i2c i2c_ex spi rtc rtc_ex iwdg wwdg crc)
 HAL_OBJS := $(addprefix $(BUILD)/hal/,$(addsuffix .o,$(HAL_MODULES))) $(BUILD)/hal/font5x7.o \
             $(patsubst $(COMMON)/Src/%.c,$(BUILD)/hal/%.o,$(wildcard $(COMMON)/Src/kit_*.c)) $(BUILD)/hal/ff.o
 COMMON_OBJS := $(addprefix $(BUILD)/lib/obj/,startup_stm32f401xe.o system_stm32f4xx.o stm32f4xx_it.o \

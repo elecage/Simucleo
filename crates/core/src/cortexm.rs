@@ -254,6 +254,9 @@ pub struct CortexM {
 
     /// Total simulated processor cycles since power-on.
     pub cycles: Cycles,
+    /// The core sleeps with SCR.SLEEPDEEP set: SysTick stops, and the
+    /// machine decides what else does.
+    pub deep_sleep: bool,
     /// Set by AIRCR.SYSRESETREQ; the machine performs the reset.
     pub reset_requested: bool,
     /// Number of reads of registers that change every cycle (SysTick CVR,
@@ -322,6 +325,7 @@ impl CortexM {
             trace: Trace::default(),
             trace_data: false,
             cycles: 0,
+            deep_sleep: false,
             reset_requested: false,
             time_reads: 0,
             epoch: 0,
@@ -363,6 +367,11 @@ impl CortexM {
 
     // ----------------------------------------------------------------- time
 
+    /// SCR.SLEEPDEEP: the next WFI or WFE enters deep sleep.
+    pub fn deep_sleep_selected(&self) -> bool {
+        self.scr & 0b100 != 0
+    }
+
     /// Account for `cycles` processor cycles of execution.
     pub fn advance(&mut self, cycles: Cycles) {
         let from = self.cycles;
@@ -374,7 +383,7 @@ impl CortexM {
         if self.dwt_ctrl & 1 != 0 {
             self.dwt_cyccnt = self.dwt_cyccnt.wrapping_add(cycles as u32);
         }
-        if self.systick.advance(cycles) {
+        if !self.deep_sleep && self.systick.advance(cycles) {
             self.epoch += 1;
             if self.systick.tickint {
                 self.set_pending(exc::SYSTICK);

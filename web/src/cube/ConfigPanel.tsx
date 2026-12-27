@@ -9,8 +9,15 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { CodeProject } from "../code/project.ts";
 import { AHB_DIVS, APB_DIVS, computeClock, HSE_HZ, HSI_HZ, PLLP_VALUES, type ClockConfig, type ClockIssue } from "./clock.ts";
 import {
+  ADC_INJECTED_TRIGGERS,
+  ADC_INTERNAL,
+  ADC_TRIGGERS,
   assignPin,
+  captureInputs,
   clone,
+  defaultCapture,
+  defaultChannel,
+  defaultEncoder,
   disablePeripheralWithPins,
   enablePeripheralWithPins,
   hasErrors,
@@ -28,13 +35,34 @@ import {
   type CubeConfig,
   type Issue,
   type PinConfig,
+  hasEncoder,
   hasEtr,
+  isOutput,
+  iwdgMs,
+  setDma,
+  setRtcClock,
+  setTimChannel,
+  SYSTEM_PERIPHERALS,
+  type AdcRank,
+  type AdcTrigger,
+  type DmaConfig,
+  type OcMode,
+  type TimCapture,
+  type TimChannel,
+  type TimEncoder,
+  wwdgMs,
   hasSlave,
   hasTrgo,
   internalClock,
   itrSource,
   setTimSync,
   timInputs,
+  maxPreempt,
+  maxSub,
+  nvicGroup,
+  setNvicGroup,
+  tickPriority,
+  type NvicGroup,
   type EtrDivider,
   type SlaveMode,
   type TimName,
@@ -42,7 +70,8 @@ import {
   type Trgo,
   type TriggerSource,
 } from "./config.ts";
-import { adcPin, boardNames, IO_PINS, ONBOARD, PACKAGE_PINS, peripheralOf, pinsFor, signalChoices, type PackagePin } from "./mcu.ts";
+import { DMA_REQUESTS, dmaRequestsOf } from "./dma.ts";
+import { adcPin, boardNames, IO_PINS, ONBOARD, PACKAGE_PINS, peripheralOf, irqsOf, pinsFor, signalChoices, type PackagePin } from "./mcu.ts";
 import { exportIoc, parseIoc } from "./ioc.ts";
 import { DEFAULT_PACK, PACKS } from "./packs.ts";
 import { applyRegeneration, newCubeProject, planRegeneration, projectConfig, type FileChange } from "./tree.ts";
@@ -732,7 +761,7 @@ const PERI_GROUPS: [string, string[]][] = [
   [t("연결", undefined, "category"), [...USARTS, ...I2CS, ...SPIS]],
   [t("타이머"), [...TIMS]],
   [t("아날로그"), ["ADC1"]],
-  [t("시스템"), ["GPIO", "NVIC", "SYS"]],
+  [t("시스템"), ["GPIO", "NVIC", "SYS", ...SYSTEM_PERIPHERALS]],
 ];
 
 function PeripheralTab({ cfg, setCfg, update }: { cfg: CubeConfig; setCfg: (c: CubeConfig) => void; update: (f: (c: CubeConfig) => void) => void }) {
@@ -770,6 +799,74 @@ function Enable({ p, cfg, setCfg, hint }: { p: string; cfg: CubeConfig; setCfg: 
   );
 }
 
+/** A number of a form. */
+function Num({ label, name, value, onChange, min = 0, max }: { label: string; name: string; value: number; onChange: (n: number) => void; min?: number; max?: number }) {
+  return (
+    <label>
+      {label} <input aria-label={name} type="number" min={min} max={max} value={value} onChange={(e) => onChange(Number(e.target.value))} />
+    </label>
+  );
+}
+
+/** A timer input's filter: 0 (off) to 15. */
+const Filter = ({ of, value, onChange }: { of: string; value: number | undefined; onChange: (n: number | undefined) => void }) => (
+  <Num label={t("입력 필터")} name={t("{p} 입력 필터", { p: of })} value={value ?? 0} max={15} onChange={(n) => onChange(n || undefined)} />
+);
+
+const EdgeOptions = () => (
+  <>
+    <option value="rising">{t("상승")}</option>
+    <option value="falling">{t("하강")}</option>
+    <option value="both">{t("양쪽")}</option>
+  </>
+);
+
+/** The DMA streams of a peripheral. */
+function DmaOf({ p, cfg, setCfg }: { p: string; cfg: CubeConfig; setCfg: (c: CubeConfig) => void }) {
+  return (
+    <>
+      <h5>DMA</h5>
+      {dmaRequestsOf(p).map((r) => {
+        const d = cfg.dma?.[r];
+        const what = r === p ? t("변환 결과") : r.endsWith("_RX") ? t("수신") : t("송신");
+        return (
+          <div key={r} className="peri-grid" data-dma={r}>
+            <label>
+              <input type="checkbox" aria-label={`${r} DMA`} checked={!!d} onChange={(e) => setCfg(setDma(cfg, r, e.target.checked ? {} : null))} /> {r} ({what})
+            </label>
+            {d && (
+              <>
+                <label>
+                  {t("스트림")}{" "}
+                  <select aria-label={t("{p} DMA 스트림", { p: r })} value={d.stream} onChange={(e) => setCfg(setDma(cfg, r, { stream: e.target.value }))}>
+                    {DMA_REQUESTS[r].map(([s, ch]) => (
+                      <option key={s} value={s}>
+                        {s} ({t("채널 {n}", { n: ch })})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <input type="checkbox" aria-label={t("{p} DMA 순환", { p: r })} checked={d.circular} onChange={(e) => setCfg(setDma(cfg, r, { circular: e.target.checked }))} /> {t("순환(Circular)")}
+                </label>
+                <label>
+                  {t("우선순위")}{" "}
+                  <select aria-label={t("{p} DMA 우선순위", { p: r })} value={d.priority} onChange={(e) => setCfg(setDma(cfg, r, { priority: e.target.value as DmaConfig["priority"] }))}>
+                    <option value="low">Low</option>
+                    <option value="medium">Medium</option>
+                    <option value="high">High</option>
+                    <option value="very_high">Very High</option>
+                  </select>
+                </label>
+              </>
+            )}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
 const TRIGGER_LABEL: Record<TriggerSource, string> = { itr0: "ITR0", itr1: "ITR1", itr2: "ITR2", itr3: "ITR3", ti1fp1: "TI1FP1 (CH1)", ti2fp2: "TI2FP2 (CH2)", ti1f_ed: "TI1F_ED (CH1)", etrf: "ETRF (ETR)" };
 
 /** Clock source, slave mode, trigger source and TRGO of a timer (CubeMX's Mode panel). */
@@ -777,12 +874,13 @@ function TimSync({ name, cfg, setCfg, update }: { name: TimName; cfg: CubeConfig
   const v = cfg.tim[name]!;
   const s = v.slave;
   const triggers = (Object.keys(TRIGGER_LABEL) as TriggerSource[]).filter((x) => (/^itr/.test(x) ? itrSource(name, x) : x === "etrf" ? hasEtr(name) : true) && !(x === "ti1f_ed" && s?.mode === "gated"));
-  const slave = (change: Partial<TimSlave>) => {
+  const slave = (change: Partial<TimSlave>, more: { encoder?: undefined } = {}) => {
     const next: TimSlave = { mode: "trigger", trigger: "ti1fp1", edge: "rising", ...s, ...change };
     if (next.mode === "gated" && next.trigger === "ti1f_ed") next.trigger = "ti1fp1";
     if (next.trigger !== "etrf") delete next.divider;
+    if (/^itr/.test(next.trigger) || !next.filter) delete next.filter;
     if (next.edge === "both" && (next.trigger === "etrf" || next.mode === "gated")) next.edge = "rising";
-    setCfg(setTimSync(cfg, name, { slave: next, ...(next.mode === "external1" ? { etrClock: undefined } : {}) }));
+    setCfg(setTimSync(cfg, name, { slave: next, ...more, ...(next.mode === "external1" ? { etrClock: undefined } : {}) }));
   };
   const divider = (value: EtrDivider, set: (d: EtrDivider) => void, label: string) => (
     <label>
@@ -807,16 +905,18 @@ function TimSync({ name, cfg, setCfg, update }: { name: TimName; cfg: CubeConfig
           {t("클럭 소스")}{" "}
           <select
             aria-label={t("{p} 클럭 소스", { p: name })}
-            value={v.etrClock ? "etr2" : s?.mode === "external1" ? "ext1" : "int"}
+            value={v.encoder ? "enc" : v.etrClock ? "etr2" : s?.mode === "external1" ? "ext1" : "int"}
             onChange={(e) => {
               const x = e.target.value;
-              if (x === "ext1") slave({ mode: "external1" });
-              else setCfg(setTimSync(cfg, name, { etrClock: x === "etr2" ? { edge: "rising", divider: 1 } : undefined, ...(s?.mode === "external1" ? { slave: undefined } : {}) }));
+              if (x === "enc") setCfg(setTimSync(cfg, name, { encoder: defaultEncoder(), etrClock: undefined }));
+              else if (x === "ext1") slave({ mode: "external1" }, { encoder: undefined });
+              else setCfg(setTimSync(cfg, name, { encoder: undefined, etrClock: x === "etr2" ? { edge: "rising", divider: 1 } : undefined, ...(s?.mode === "external1" ? { slave: undefined } : {}) }));
             }}
           >
             <option value="int">{t("내부 클럭")}</option>
             <option value="ext1">{t("외부 클럭 모드 1 (트리거 입력)")}</option>
             {hasEtr(name) && <option value="etr2">{t("외부 클럭 모드 2 (ETR 핀)")}</option>}
+            {hasEncoder(name) && <option value="enc">{t("엔코더 (CH1·CH2)")}</option>}
           </select>
         </label>
         {v.etrClock && (
@@ -829,9 +929,11 @@ function TimSync({ name, cfg, setCfg, update }: { name: TimName; cfg: CubeConfig
               </select>
             </label>
             {divider(v.etrClock.divider, (d) => update((c) => void (c.tim[name]!.etrClock!.divider = d)), t("{p} 클럭 ETR 분주", { p: name }))}
+            <Filter of={t("{p} 클럭", { p: name })} value={v.etrClock.filter} onChange={(n) => setCfg(setTimSync(cfg, name, { etrClock: withFilter(v.etrClock!, n) }))} />
           </>
         )}
-        {s?.mode !== "external1" && (
+        {v.encoder && <EncoderForm name={name} e={v.encoder} set={(encoder) => setCfg(setTimSync(cfg, name, { encoder }))} />}
+        {s?.mode !== "external1" && !v.encoder && (
           <label>
             {t("슬레이브 모드")}{" "}
             <select aria-label={t("{p} 슬레이브 모드", { p: name })} value={s?.mode ?? ""} onChange={(e) => (e.target.value ? slave({ mode: e.target.value as SlaveMode }) : setCfg(setTimSync(cfg, name, { slave: undefined })))}>
@@ -865,6 +967,7 @@ function TimSync({ name, cfg, setCfg, update }: { name: TimName; cfg: CubeConfig
                 </select>
               </label>
             )}
+            {!/^itr/.test(s.trigger) && <Filter of={t("{p} 트리거", { p: name })} value={s.filter} onChange={(filter) => slave({ filter })} />}
             {s.trigger === "etrf" && divider(s.divider ?? 1, (d) => slave({ divider: d }), t("{p} 트리거 ETR 분주", { p: name }))}
           </>
         )}
@@ -907,12 +1010,395 @@ function TimSync({ name, cfg, setCfg, update }: { name: TimName; cfg: CubeConfig
           </label>
         )}
       </div>
+      {v.encoder && <p className="dim">{t("USER CODE에서 HAL_TIM_Encoder_Start(&htim{n}, TIM_CHANNEL_ALL)로 시작합니다. 위치는 __HAL_TIM_GET_COUNTER(&htim{n})이고, 주기(ARR)를 넘으면 0으로 돌아갑니다.", { n: name.slice(3) })}</p>}
       {(s || v.etrClock) && (
         <p className="dim">
           {s?.mode === "trigger"
             ? t("입력이 오면 하드웨어가 카운터를 켭니다. PWM 채널은 USER CODE에서 HAL_TIM_PWM_Start()로 먼저 켜 둡니다.")
             : t("USER CODE에서 HAL_TIM_Base_Start(&htim{n})로 카운터를 켭니다. 센 값은 __HAL_TIM_GET_COUNTER(&htim{n})입니다.", { n: name.slice(3) })}
         </p>
+      )}
+    </>
+  );
+}
+
+/** `filter` set, or left out when it is 0. */
+function withFilter<T extends { filter?: number }>(x: T, filter: number | undefined): T {
+  const { filter: _, ...rest } = x;
+  return (filter ? { ...rest, filter } : rest) as T;
+}
+
+function EncoderForm({ name, e, set }: { name: TimName; e: TimEncoder; set: (e: TimEncoder) => void }) {
+  return (
+    <>
+      <label>
+        {t("세는 에지")}{" "}
+        <select aria-label={t("{p} 엔코더 모드", { p: name })} value={e.count} onChange={(x) => set({ ...e, count: x.target.value as TimEncoder["count"] })}>
+          <option value="ti12">{t("CH1·CH2 모두 (4체배)")}</option>
+          <option value="ti1">{t("CH1만 (2체배)")}</option>
+          <option value="ti2">{t("CH2만 (2체배)")}</option>
+        </select>
+      </label>
+      {([["edge1", 1], ["edge2", 2]] as const).map(([k, n]) => (
+        <label key={k}>
+          {t("CH{n} 극성", { n })}{" "}
+          <select aria-label={t("{p} 엔코더 CH{n} 극성", { p: name, n })} value={e[k]} onChange={(x) => set({ ...e, [k]: x.target.value })}>
+            <option value="rising">{t("그대로")}</option>
+            <option value="falling">{t("반전")}</option>
+          </select>
+        </label>
+      ))}
+      <Filter of={t("{p} 엔코더", { p: name })} value={e.filter} onChange={(n) => set(withFilter(e, n))} />
+    </>
+  );
+}
+
+const OC_LABEL: Record<OcMode, string> = { timing: t("출력 비교: 인터럽트만"), active: t("출력 비교: 일치하면 High"), inactive: t("출력 비교: 일치하면 Low"), toggle: t("출력 비교: 일치할 때마다 토글") };
+
+/** One channel of a timer: its pin, what it does and that mode's values. */
+function ChannelRow({ name, i, cfg, setCfg, tree }: { name: TimName; i: number; cfg: CubeConfig; setCfg: (c: CubeConfig) => void; tree: ReturnType<typeof computeClock> }) {
+  const v = cfg.tim[name]!;
+  const sig = `${name}_CH${i + 1}`;
+  const ch = v.channels[i];
+  const info = pwmInfo(cfg, name, i, tree);
+  const trigger = timInputs(name, v).includes(sig);
+  const captured = captureInputs(name, v).includes(sig);
+  const x = ch?.capture ?? defaultCapture();
+  const mode = !ch ? "" : ch.mode === "pwm" ? String(ch.pwmMode) : ch.mode === "oc" ? `oc:${ch.ocMode ?? "timing"}` : x.indirect ? "ic:indirect" : "ic";
+  const set = (next: TimChannel | null) => setCfg(setTimChannel(cfg, name, i, next));
+  const capture = (change: Partial<TimCapture>) => set({ ...ch!, capture: withFilter({ ...x, ...change }, "filter" in change ? change.filter : x.filter) });
+  const choose = (m: string) => {
+    const base: TimChannel = { ...defaultChannel(), pulse: ch?.pulse ?? 0, polarity: ch?.polarity ?? "high" };
+    if (!m) set(null);
+    else if (m === "1" || m === "2") set({ ...base, pwmMode: Number(m) as 1 | 2 });
+    else if (m.startsWith("oc:")) set({ ...base, mode: "oc", ocMode: m.slice(3) as OcMode });
+    else set({ ...defaultChannel(), mode: "ic", capture: m === "ic" ? defaultCapture() : { ...defaultCapture(), indirect: true } });
+  };
+  const other = (i ^ 1) + 1;
+  const pinSelect = (s: string) => {
+    const pin = Object.entries(cfg.pins).find(([, pv]) => pv.signal === s)?.[0] ?? "";
+    return (
+      <select
+        aria-label={t("{sig} 핀", { sig: s })}
+        value={pin}
+        onChange={(e) => {
+          let c = cfg;
+          // Moving a pin must not lose what the channel does.
+          const channels = v.channels;
+          if (pin) c = assignPin(c, pin, null);
+          if (e.target.value) {
+            c = assignPin(c, e.target.value, s, c.pins[e.target.value]?.label);
+            if (pin) (c = clone(c)).tim[name]!.channels = channels;
+          }
+          setCfg(c);
+        }}
+      >
+        <option value="">{t("끄기")}</option>
+        {pinsFor(s).map((q) => (
+          <option key={q} value={q}>
+            {q} {boardNames(q)[0] ?? ""}
+            {cfg.pins[q] && cfg.pins[q].signal !== s ? ` (${cfg.pins[q].signal})` : ""}
+          </option>
+        ))}
+      </select>
+    );
+  };
+  return (
+    <tr data-channel={i + 1}>
+      <td>CH{i + 1}</td>
+      <td>
+        {pinSelect(sig)}
+        {name === "TIM1" && i < 3 && (
+          <>
+            {" "}
+            CH{i + 1}N {pinSelect(`${sig}N`)}
+          </>
+        )}
+      </td>
+      {trigger && <td className="dim">{v.encoder ? t("엔코더 입력") : t("트리거 입력")}</td>}
+      {!(v.encoder && i < 2) && (
+        <td>
+          <select aria-label={t("{sig} 모드", { sig })} value={mode} onChange={(e) => choose(e.target.value)}>
+            <option value="">{t("끄기")}</option>
+            {!trigger && (!captured || isOutput(v, i + 1)) && (
+              <>
+                <option value={1}>PWM1</option>
+                <option value={2}>PWM2</option>
+                {(Object.keys(OC_LABEL) as OcMode[]).map((m) => (
+                  <option key={m} value={`oc:${m}`}>
+                    {OC_LABEL[m]}
+                  </option>
+                ))}
+              </>
+            )}
+            <option value="ic">{t("입력 캡처")}</option>
+            {v.channels.length > 1 && !isOutput(v, other) && <option value="ic:indirect">{t("입력 캡처: CH{n}의 핀", { n: other })}</option>}
+          </select>
+        </td>
+      )}
+      {ch && ch.mode !== "ic" && (
+        <>
+          <td>
+            {ch.mode === "pwm" ? t("펄스") : t("비교 값")} <input aria-label={t("{sig} 펄스", { sig })} type="number" min={0} value={ch.pulse} onChange={(e) => set({ ...ch, pulse: Number(e.target.value) })} />
+          </td>
+          {ch.ocMode !== "timing" && (
+            <td>
+              <select aria-label={t("{sig} 극성", { sig })} value={ch.polarity} onChange={(e) => set({ ...ch, polarity: e.target.value as "high" })}>
+                <option value="high">High</option>
+                <option value="low">Low</option>
+              </select>
+            </td>
+          )}
+          <td className="dim">{info ? `${info.hz.toFixed(info.hz < 10 ? 2 : 0)} Hz · ${(info.duty * 100).toFixed(1)}%` : ""}</td>
+        </>
+      )}
+      {ch?.mode === "ic" && (
+        <>
+          <td>
+            <select aria-label={t("{sig} 캡처 에지", { sig })} value={x.edge} onChange={(e) => capture({ edge: e.target.value as TimCapture["edge"] })}>
+              <EdgeOptions />
+            </select>
+          </td>
+          <td>
+            <select aria-label={t("{sig} 캡처 분주", { sig })} value={x.divider} onChange={(e) => capture({ divider: Number(e.target.value) as EtrDivider })}>
+              {[1, 2, 4, 8].map((d) => (
+                <option key={d} value={d}>
+                  {t("에지 {n}번마다", { n: d })}
+                </option>
+              ))}
+            </select>
+          </td>
+          <td>
+            <Filter of={sig} value={x.filter} onChange={(filter) => capture({ filter })} />
+          </td>
+        </>
+      )}
+    </tr>
+  );
+}
+
+function AdcTriggerForm({ name, value, sources, none, set }: { name: string; value: AdcTrigger | undefined; sources: string[]; none: string; set: (t: AdcTrigger | undefined) => void }) {
+  const text = (s: string) => {
+    const ext = /IT(\d+)$/i.exec(s);
+    const m = /^T(\d)_(TRGO|CC(\d))$/.exec(s);
+    return ext ? `EXTI${ext[1]}` : m ? `TIM${m[1]} ${m[3] ? `CH${m[3]}` : "TRGO"}` : s;
+  };
+  return (
+    <>
+      <label>
+        {t("시작")}{" "}
+        <select aria-label={t("{p} 트리거", { p: name })} value={value?.source ?? ""} onChange={(e) => set(e.target.value ? { source: e.target.value, edge: value?.edge ?? "rising" } : undefined)}>
+          <option value="">{none}</option>
+          {sources.map((s) => (
+            <option key={s} value={s}>
+              {text(s)}
+            </option>
+          ))}
+        </select>
+      </label>
+      {value && (
+        <label>
+          {t("에지")}{" "}
+          <select aria-label={t("{p} 트리거 에지", { p: name })} value={value.edge} onChange={(e) => set({ ...value, edge: e.target.value as AdcTrigger["edge"] })}>
+            <EdgeOptions />
+          </select>
+        </label>
+      )}
+    </>
+  );
+}
+
+/** The conversions of an ADC group: order, sampling time, and moving one to the other group. */
+function AdcRanks({ ranks, injected, change, move }: { ranks: AdcRank[]; injected?: boolean; change: (r: AdcRank[]) => void; move: (i: number) => void }) {
+  return (
+    <ol className="adc-ranks" data-group={injected ? "injected" : "regular"}>
+      {ranks.map((r, i) => {
+        const ch = ADC_INTERNAL[r.channel]?.name ?? `IN${r.channel}`;
+        return (
+          <li key={r.channel}>
+            {ch} {adcPin(r.channel) ? `(${adcPin(r.channel)}) ` : ""}
+            <select aria-label={t("IN{ch} 샘플링", { ch: r.channel })} value={r.sampling} onChange={(e) => change(ranks.map((x, j) => (j === i ? { ...x, sampling: Number(e.target.value) } : x)))}>
+              {[3, 15, 28, 56, 84, 112, 144, 480].map((s) => (
+                <option key={s} value={s}>
+                  {t("{n} 사이클", { n: s })}
+                </option>
+              ))}
+            </select>{" "}
+            <button disabled={i === 0} onClick={() => change([...ranks.slice(0, i - 1), r, ranks[i - 1], ...ranks.slice(i + 1)])} aria-label={t("위로")}>
+              ↑
+            </button>{" "}
+            <button onClick={() => move(i)}>{injected ? t("일반 변환으로") : t("주입 변환으로")}</button>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function SystemForm({ p, cfg, setCfg, update }: { p: string; cfg: CubeConfig; setCfg: (c: CubeConfig) => void; update: (f: (c: CubeConfig) => void) => void }) {
+  const tree = computeClock(cfg.clock);
+  const { rtc, iwdg, wwdg } = cfg;
+  const hint: Record<string, string> = {
+    CRC: t("CRC-32(0x04C11DB7)를 하드웨어로 계산"),
+    RTC: t("날짜와 시각, 알람, 깨우기 타이머"),
+    IWDG: t("프로그램이 멈추면 리셋 (LSI 32 kHz)"),
+    WWDG: t("너무 이르거나 늦게 갱신하면 리셋 (PCLK1)"),
+  };
+  const lines = (list: string[]) => list.map((irq) => <Nvic key={irq} irq={irq} cfg={cfg} update={update} />);
+  const two = (label: string, name: string, value: number, max: number, set: (n: number) => void, min = 0) => <Num label={label} name={name} value={value} min={min} max={max} onChange={set} />;
+  return (
+    <>
+      <h4>{p}</h4>
+      <Enable p={p} cfg={cfg} setCfg={setCfg} hint={hint[p]} />
+      {p === "CRC" && cfg.crc && <p className="dim">{t("USER CODE에서 HAL_CRC_Calculate(&hcrc, 버퍼, 워드 수)로 계산합니다.")}</p>}
+      {p === "IWDG" && iwdg && (
+        <>
+          <div className="peri-grid">
+            <label>
+              {t("분주")}{" "}
+              <select aria-label={t("{p} 분주", { p })} value={iwdg.prescaler} onChange={(e) => update((c) => void (c.iwdg!.prescaler = Number(e.target.value)))}>
+                {[4, 8, 16, 32, 64, 128, 256].map((d) => (
+                  <option key={d} value={d}>
+                    /{d}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {two(t("리로드"), t("{p} 리로드", { p }), iwdg.reload, 4095, (n) => update((c) => void (c.iwdg!.reload = n)))}
+            <span className="dim">{t("제한 시간 {ms} ms", { ms: +iwdgMs(iwdg).toFixed(1) })}</span>
+          </div>
+          <p className="dim">{t("MX_IWDG_Init()부터 세기 시작합니다. while (1) 안에서 HAL_IWDG_Refresh(&hiwdg)를 호출하세요.")}</p>
+        </>
+      )}
+      {p === "WWDG" && wwdg && (
+        <>
+          <div className="peri-grid">
+            <label>
+              {t("분주")}{" "}
+              <select aria-label={t("{p} 분주", { p })} value={wwdg.prescaler} onChange={(e) => update((c) => void (c.wwdg!.prescaler = Number(e.target.value) as 1))}>
+                {[1, 2, 4, 8].map((d) => (
+                  <option key={d} value={d}>
+                    /{d}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {two(t("윈도"), t("{p} 윈도", { p }), wwdg.window, 127, (n) => update((c) => void (c.wwdg!.window = n)), 64)}
+            {two(t("카운터"), t("{p} 카운터", { p }), wwdg.counter, 127, (n) => update((c) => void (c.wwdg!.counter = n)), 64)}
+            <span className="dim">{t("갱신은 {from}–{to} ms 사이", { from: wwdgMs(wwdg, tree.pclk1).from.toFixed(1), to: wwdgMs(wwdg, tree.pclk1).to.toFixed(1) })}</span>
+            {lines(["WWDG"])}
+          </div>
+          <p className="dim">{t("이 시간 안에 while (1)에서 HAL_WWDG_Refresh(&hwwdg)를 호출하세요. HAL_Delay()가 길면 리셋됩니다.")}</p>
+        </>
+      )}
+      {p === "RTC" && rtc && (
+        <>
+          <div className="peri-grid">
+            <label>
+              {t("클럭")}{" "}
+              <select aria-label={t("{p} 클럭", { p })} value={rtc.clock} onChange={(e) => setCfg(setRtcClock(cfg, e.target.value as "LSE"))}>
+                <option value="LSE">{t("LSE 32.768 kHz (보드의 수정 X2)")}</option>
+                <option value="LSI">{t("LSI 약 32 kHz (내장, 정확하지 않음)")}</option>
+              </select>
+            </label>
+            {two(t("비동기 분주"), t("{p} 비동기 분주", { p }), rtc.asyncPrediv, 127, (n) => update((c) => void (c.rtc!.asyncPrediv = n)))}
+            {two(t("동기 분주"), t("{p} 동기 분주", { p }), rtc.syncPrediv, 32767, (n) => update((c) => void (c.rtc!.syncPrediv = n)))}
+            <label>
+              {t("시작 날짜")}{" "}
+              <input
+                aria-label={t("{p} 시작 날짜", { p })}
+                type="date"
+                min="2000-01-01"
+                max="2099-12-31"
+                value={`20${rtc.date.map((n) => String(n).padStart(2, "0")).join("-")}`}
+                onChange={(e) => {
+                  const m = /^20(\d\d)-(\d\d)-(\d\d)$/.exec(e.target.value);
+                  if (m) update((c) => void (c.rtc!.date = [Number(m[1]), Number(m[2]), Number(m[3])]));
+                }}
+              />
+            </label>
+            <label>
+              {t("시작 시각")}{" "}
+              <input
+                aria-label={t("{p} 시작 시각", { p })}
+                type="time"
+                step={1}
+                value={rtc.time.map((n) => String(n).padStart(2, "0")).join(":")}
+                onChange={(e) => {
+                  const m = /^(\d\d):(\d\d)(?::(\d\d))?$/.exec(e.target.value);
+                  if (m) update((c) => void (c.rtc!.time = [Number(m[1]), Number(m[2]), Number(m[3] ?? 0)]));
+                }}
+              />
+            </label>
+          </div>
+          <h5>{t("깨우기와 알람")}</h5>
+          <div className="peri-grid">
+            <label>
+              <input
+                type="checkbox"
+                aria-label={t("깨우기 타이머")}
+                checked={!!rtc.wakeup}
+                onChange={(e) =>
+                  update((c) => {
+                    if (e.target.checked) {
+                      c.rtc!.wakeup = 1;
+                      c.nvic.RTC_WKUP = { enabled: true, preempt: 0, sub: 0 };
+                    } else {
+                      delete c.rtc!.wakeup;
+                      delete c.nvic.RTC_WKUP;
+                    }
+                  })
+                }
+              />{" "}
+              {t("깨우기 타이머")}
+            </label>
+            {rtc.wakeup !== undefined && two(t("주기(초)"), t("깨우기 주기"), rtc.wakeup, 65536, (n) => update((c) => void (c.rtc!.wakeup = n)), 1)}
+            <label>
+              <input
+                type="checkbox"
+                aria-label={t("알람 A")}
+                checked={!!rtc.alarm}
+                onChange={(e) =>
+                  update((c) => {
+                    if (e.target.checked) {
+                      c.rtc!.alarm = { hours: null, minutes: null, seconds: 0 };
+                      c.nvic.RTC_Alarm = { enabled: true, preempt: 0, sub: 0 };
+                    } else {
+                      delete c.rtc!.alarm;
+                      delete c.nvic.RTC_Alarm;
+                    }
+                  })
+                }
+              />{" "}
+              {t("알람 A")}
+            </label>
+            {rtc.alarm && (
+              <>
+                <label>
+                  {t("시")}{" "}
+                  <select aria-label={t("알람 시")} value={rtc.alarm.hours ?? ""} onChange={(e) => update((c) => void (c.rtc!.alarm!.hours = e.target.value === "" ? null : Number(e.target.value)))}>
+                    <option value="">{t("매시")}</option>
+                    {Array.from({ length: 24 }, (_, n) => (
+                      <option key={n}>{n}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  {t("분")}{" "}
+                  <select aria-label={t("알람 분")} value={rtc.alarm.minutes ?? ""} onChange={(e) => update((c) => void (c.rtc!.alarm!.minutes = e.target.value === "" ? null : Number(e.target.value)))}>
+                    <option value="">{t("매분")}</option>
+                    {Array.from({ length: 60 }, (_, n) => (
+                      <option key={n}>{n}</option>
+                    ))}
+                  </select>
+                </label>
+                {two(t("초"), t("알람 초"), rtc.alarm.seconds, 59, (n) => update((c) => void (c.rtc!.alarm!.seconds = n)))}
+              </>
+            )}
+          </div>
+          <div className="peri-grid">{lines(irqsOf("RTC"))}</div>
+          <p className="dim">{t("리셋할 때마다 시작 시각으로 돌아갑니다. 시각을 유지하려면 USER CODE Check_RTC_BKUP에서 백업 레지스터를 확인하고 return 하세요.")}</p>
+        </>
       )}
     </>
   );
@@ -926,6 +1412,7 @@ function PinsOf({ p, cfg }: { p: string; cfg: CubeConfig }) {
 
 function Nvic({ irq, cfg, update, label }: { irq: string; cfg: CubeConfig; update: (f: (c: CubeConfig) => void) => void; label?: string }) {
   const n = cfg.nvic[irq];
+  const g = nvicGroup(cfg);
   return (
     <div className="peri-nvic">
       <label>
@@ -933,7 +1420,7 @@ function Nvic({ irq, cfg, update, label }: { irq: string; cfg: CubeConfig; updat
           type="checkbox"
           aria-label={t("{irq}_IRQn 인터럽트", { irq })}
           checked={!!n?.enabled}
-          onChange={(e) => update((c) => void (c.nvic[irq] = { enabled: e.target.checked, preempt: c.nvic[irq]?.preempt ?? 0, sub: 0 }))}
+          onChange={(e) => update((c) => void (c.nvic[irq] = { enabled: e.target.checked, preempt: c.nvic[irq]?.preempt ?? 0, sub: c.nvic[irq]?.sub ?? 0 }))}
         />{" "}
         {t("{name} 인터럽트", { name: label ?? `${irq}_IRQn` })}
       </label>
@@ -942,7 +1429,20 @@ function Nvic({ irq, cfg, update, label }: { irq: string; cfg: CubeConfig; updat
           {" "}
           {t("우선순위")}{" "}
           <select aria-label={t("{irq} 우선순위", { irq })} value={n.preempt} onChange={(e) => update((c) => void (c.nvic[irq].preempt = Number(e.target.value)))}>
-            {Array.from({ length: 16 }, (_, i) => (
+            {Array.from({ length: maxPreempt(g) + 1 }, (_, i) => (
+              <option key={i} value={i}>
+                {i}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {n?.enabled && g < 4 && (
+        <label>
+          {" "}
+          {t("서브 우선순위")}{" "}
+          <select aria-label={t("{irq} 서브 우선순위", { irq })} value={n.sub} onChange={(e) => update((c) => void (c.nvic[irq].sub = Number(e.target.value)))}>
+            {Array.from({ length: maxSub(g) + 1 }, (_, i) => (
               <option key={i} value={i}>
                 {i}
               </option>
@@ -1002,6 +1502,7 @@ function PeripheralForm({ p, cfg, setCfg, update }: { p: string; cfg: CubeConfig
             <Nvic irq={p} cfg={cfg} update={update} />
           </div>
         )}
+        {u && <DmaOf p={p} cfg={cfg} setCfg={setCfg} />}
       </>
     );
   }
@@ -1038,6 +1539,7 @@ function PeripheralForm({ p, cfg, setCfg, update }: { p: string; cfg: CubeConfig
             <Nvic irq={`${p}_ER`} cfg={cfg} update={update} label={t("{p} 오류", { p })} />
           </div>
         )}
+        {v && <DmaOf p={p} cfg={cfg} setCfg={setCfg} />}
       </>
     );
   }
@@ -1108,13 +1610,13 @@ function PeripheralForm({ p, cfg, setCfg, update }: { p: string; cfg: CubeConfig
             <Nvic irq={p} cfg={cfg} update={update} />
           </div>
         )}
+        {v && <DmaOf p={p} cfg={cfg} setCfg={setCfg} />}
       </>
     );
   }
   if ((TIMS as readonly string[]).includes(p)) {
     const name = p as TimName;
     const v = cfg.tim[name];
-    const irq = name === "TIM1" ? "TIM1_UP_TIM10" : name === "TIM9" ? "TIM1_BRK_TIM9" : name === "TIM10" ? "TIM1_UP_TIM10" : name === "TIM11" ? "TIM1_TRG_COM_TIM11" : name;
     const clk = /^TIM[2-5]$/.test(p) ? tree.tim1 : tree.tim2;
     return (
       <>
@@ -1148,63 +1650,22 @@ function PeripheralForm({ p, cfg, setCfg, update }: { p: string; cfg: CubeConfig
               {internalClock(v) && <span className="dim">
                 {t("업데이트 {hz} Hz", { hz: (clk / (v.prescaler + 1) / (v.period + 1) / (v.counterMode.startsWith("center") ? 2 : 1)).toFixed(3) })}
               </span>}
-              <Nvic irq={irq} cfg={cfg} update={update} label={t("{irq}_IRQn (업데이트)", { irq })} />
+              {name === "TIM1" && <Num label={t("데드타임(DTG)")} name={t("{p} 데드타임", { p })} value={v.deadTime ?? 0} max={255} onChange={(n) => update((c) => void (n ? (c.tim[name]!.deadTime = n) : delete c.tim[name]!.deadTime))} />}
+              {irqsOf(name).map((irq) => (
+                <Nvic key={irq} irq={irq} cfg={cfg} update={update} label={name === "TIM1" ? undefined : t("{irq}_IRQn (업데이트·채널)", { irq })} />
+              ))}
             </div>
             {hasSlave(p) && <TimSync name={name} cfg={cfg} setCfg={setCfg} update={update} />}
-            <h5>{t("PWM 출력 채널")}</h5>
+            <h5>{t("채널")}</h5>
             <table className="peri-ch">
               <tbody>
-                {Array.from({ length: timChannels(p) }, (_, i) => {
-                  const sig = `${p}_CH${i + 1}`;
-                  const pin = Object.entries(cfg.pins).find(([, pv]) => pv.signal === sig)?.[0] ?? "";
-                  const ch = v.channels[i];
-                  const info = pwmInfo(cfg, name, i, tree);
-                  return (
-                    <tr key={i} data-channel={i + 1}>
-                      <td>CH{i + 1}</td>
-                      <td>
-                        <select aria-label={t("{sig} 핀", { sig })} value={pin} onChange={(e) => {
-                          let c = cfg;
-                          if (pin) c = assignPin(c, pin, null);
-                          if (e.target.value) c = assignPin(c, e.target.value, sig, c.pins[e.target.value]?.label);
-                          setCfg(c);
-                        }}>
-                          <option value="">{t("끄기")}</option>
-                          {pinsFor(sig).map((q) => (
-                            <option key={q} value={q}>
-                              {q} {boardNames(q)[0] ?? ""}
-                              {cfg.pins[q] && cfg.pins[q].signal !== sig ? ` (${cfg.pins[q].signal})` : ""}
-                            </option>
-                          ))}
-                        </select>
-                      </td>
-                      {timInputs(p, v).includes(sig) && <td className="dim">{t("트리거 입력")}</td>}
-                      {ch && (
-                        <>
-                          <td>
-                            {t("펄스")} <input aria-label={t("{sig} 펄스", { sig })} type="number" min={0} value={ch.pulse} onChange={(e) => update((c) => void (c.tim[name]!.channels[i]!.pulse = Number(e.target.value)))} />
-                          </td>
-                          <td>
-                            <select aria-label={t("{sig} 모드", { sig })} value={ch.pwmMode} onChange={(e) => update((c) => void (c.tim[name]!.channels[i]!.pwmMode = Number(e.target.value) as 1))}>
-                              <option value={1}>PWM1</option>
-                              <option value={2}>PWM2</option>
-                            </select>
-                          </td>
-                          <td>
-                            <select aria-label={t("{sig} 극성", { sig })} value={ch.polarity} onChange={(e) => update((c) => void (c.tim[name]!.channels[i]!.polarity = e.target.value as "high"))}>
-                              <option value="high">High</option>
-                              <option value="low">Low</option>
-                            </select>
-                          </td>
-                          <td className="dim">{info ? `${info.hz.toFixed(info.hz < 10 ? 2 : 0)} Hz · ${(info.duty * 100).toFixed(1)}%` : ""}</td>
-                        </>
-                      )}
-                    </tr>
-                  );
-                })}
+                {Array.from({ length: timChannels(p) }, (_, i) => (
+                  <ChannelRow key={i} name={name} i={i} cfg={cfg} setCfg={setCfg} tree={tree} />
+                ))}
               </tbody>
             </table>
             <p className="dim">{t("PWM은 USER CODE에서 HAL_TIM_PWM_Start(&htim{n}, TIM_CHANNEL_x)로 시작합니다.", { n: p.slice(3) })}</p>
+            {v.channels.some((ch) => ch && ch.mode !== "pwm") && <p className="dim">{t("출력 비교는 HAL_TIM_OC_Start_IT(), 입력 캡처는 HAL_TIM_IC_Start_IT()로 시작합니다. 결과는 HAL_TIM_OC_DelayElapsedCallback()과 HAL_TIM_IC_CaptureCallback()에서 처리합니다.")}</p>}
           </>
         )}
       </>
@@ -1224,6 +1685,33 @@ function PeripheralForm({ p, cfg, setCfg, update }: { p: string; cfg: CubeConfig
               <label key={ch} title={boardNames(pin).join(" · ")}>
                 <input type="checkbox" aria-label={`ADC1 IN${ch}`} checked={used} onChange={(e) => setCfg(assignPin(cfg, pin, e.target.checked ? `ADC1_IN${ch}` : null))} /> IN{ch} ({pin}
                 {boardNames(pin)[0] && !boardNames(pin)[0].startsWith("CN") ? ` ${boardNames(pin)[0]}` : ""})
+              </label>
+            );
+          })}
+          {Object.entries(ADC_INTERNAL).map(([n, { name }]) => {
+            const ch = Number(n);
+            const used = [...(v?.ranks ?? []), ...(v?.injected?.ranks ?? [])].some((r) => r.channel === ch);
+            return (
+              <label key={n}>
+                <input
+                  type="checkbox"
+                  aria-label={`ADC1 ${name}`}
+                  checked={used}
+                  onChange={(e) => {
+                    const on = e.target.checked;
+                    const c = on ? enablePeripheralWithPins(cfg, "ADC1") : clone(cfg);
+                    const a = c.adc.ADC1!;
+                    if (on) a.ranks.push({ channel: ch, sampling: 480 });
+                    else {
+                      a.ranks = a.ranks.filter((r) => r.channel !== ch);
+                      if (a.injected) a.injected.ranks = a.injected.ranks.filter((r) => r.channel !== ch);
+                      if (!a.injected?.ranks.length) delete a.injected;
+                    }
+                    if (a.ranks.length > 1) a.scan = true;
+                    setCfg(a.ranks.length || a.injected ? c : disablePeripheralWithPins(c, "ADC1"));
+                  }}
+                />{" "}
+                {name} ({t("내부")})
               </label>
             );
           })}
@@ -1254,31 +1742,53 @@ function PeripheralForm({ p, cfg, setCfg, update }: { p: string; cfg: CubeConfig
                   <option value="seq">{t("순서 끝에")}</option>
                 </select>
               </label>
+              <AdcTriggerForm name="ADC1" value={v.trigger} sources={ADC_TRIGGERS} none={t("소프트웨어 (HAL_ADC_Start)")} set={(x) => update((c) => void (x ? (c.adc.ADC1!.trigger = x) : delete c.adc.ADC1!.trigger))} />
               <Nvic irq="ADC" cfg={cfg} update={update} />
             </div>
             <h5>{t("랭크")}</h5>
-            <ol className="adc-ranks">
-              {v.ranks.map((r, i) => (
-                <li key={r.channel}>
-                  IN{r.channel} ({adcPin(r.channel)}){" "}
-                  <select aria-label={t("IN{ch} 샘플링", { ch: r.channel })} value={r.sampling} onChange={(e) => update((c) => void (c.adc.ADC1!.ranks[i].sampling = Number(e.target.value)))}>
-                    {[3, 15, 28, 56, 84, 112, 144, 480].map((s) => (
-                      <option key={s} value={s}>
-                        {t("{n} 사이클", { n: s })}
-                      </option>
-                    ))}
-                  </select>{" "}
-                  <button disabled={i === 0} onClick={() => update((c) => void c.adc.ADC1!.ranks.splice(i - 1, 0, ...c.adc.ADC1!.ranks.splice(i, 1)))} aria-label={t("위로")}>
-                    ↑
-                  </button>
-                </li>
-              ))}
-            </ol>
+            <AdcRanks
+              ranks={v.ranks}
+              change={(ranks) => update((c) => void (c.adc.ADC1!.ranks = ranks))}
+              move={(i) =>
+                update((c) => {
+                  const a = c.adc.ADC1!;
+                  const [r] = a.ranks.splice(i, 1);
+                  (a.injected ??= { ranks: [] }).ranks.push(r);
+                  if (a.injected.ranks.length > 1) a.scan = true;
+                })
+              }
+            />
+            {v.injected && (
+              <>
+                <h5>{t("주입 변환 (일반 변환에 끼어드는 변환, 4개까지)")}</h5>
+                <div className="peri-grid">
+                  <AdcTriggerForm name={t("ADC1 주입")} value={v.injected.trigger} sources={ADC_INJECTED_TRIGGERS} none={t("소프트웨어 (HAL_ADCEx_InjectedStart)")} set={(x) => update((c) => void (x ? (c.adc.ADC1!.injected!.trigger = x) : delete c.adc.ADC1!.injected!.trigger))} />
+                  <label>
+                    <input type="checkbox" checked={!!v.injected.auto} onChange={(e) => update((c) => void (e.target.checked ? (c.adc.ADC1!.injected!.auto = true) : delete c.adc.ADC1!.injected!.auto))} /> {t("일반 변환 뒤에 자동(JAUTO)")}
+                  </label>
+                </div>
+                <AdcRanks
+                  injected
+                  ranks={v.injected.ranks}
+                  change={(ranks) => update((c) => void (c.adc.ADC1!.injected!.ranks = ranks))}
+                  move={(i) =>
+                    update((c) => {
+                      const a = c.adc.ADC1!;
+                      a.ranks.push(...a.injected!.ranks.splice(i, 1));
+                      if (!a.injected!.ranks.length) delete a.injected;
+                      if (a.ranks.length > 1) a.scan = true;
+                    })
+                  }
+                />
+              </>
+            )}
+            <DmaOf p="ADC1" cfg={cfg} setCfg={setCfg} />
           </>
         )}
       </>
     );
   }
+  if ((SYSTEM_PERIPHERALS as readonly string[]).includes(p)) return <SystemForm p={p} cfg={cfg} setCfg={setCfg} update={update} />;
   if (p === "GPIO") {
     const gpio = IO_PINS.filter((q) => /^(GPIO_|GPXTI)/.test(cfg.pins[q]?.signal ?? ""));
     return (
@@ -1297,14 +1807,25 @@ function PeripheralForm({ p, cfg, setCfg, update }: { p: string; cfg: CubeConfig
     const irqs = usedIrqs(cfg);
     return (
       <>
-        <h4>{t("NVIC (우선순위 그룹 4: 선점 0–15)")}</h4>
+        <h4>NVIC</h4>
+        <label>
+          {t("우선순위 그룹")}{" "}
+          <select aria-label={t("우선순위 그룹")} value={nvicGroup(cfg)} onChange={(e) => update((c) => setNvicGroup(c, Number(e.target.value) as NvicGroup))}>
+            {([4, 3, 2, 1, 0] as const).map((g) => (
+              <option key={g} value={g}>
+                {t("그룹 {group}: 선점 0–{pre}, 서브 0–{sub}", { group: g, pre: maxPreempt(g), sub: maxSub(g) })}
+              </option>
+            ))}
+          </select>
+        </label>
+        {maxPreempt(nvicGroup(cfg)) === 0 && <p className="dim">{t("선점 비트가 없어 인터럽트가 서로 끼어들지 못합니다. 인터럽트 안에서 HAL_Delay()를 호출하면 멈춥니다.")}</p>}
         {irqs.map((i) => (
           <Nvic key={i} irq={i} cfg={cfg} update={update} />
         ))}
         <div className="peri-nvic">
           {t("SysTick (HAL 시간)")}{" "}
-          <select aria-label={t("SysTick 우선순위")} value={cfg.nvic.SysTick?.preempt ?? 15} onChange={(e) => update((c) => void (Number(e.target.value) === 15 ? delete c.nvic.SysTick : (c.nvic.SysTick = { enabled: true, preempt: Number(e.target.value), sub: 0 })))}>
-            {Array.from({ length: 16 }, (_, i) => (
+          <select aria-label={t("SysTick 우선순위")} value={tickPriority(cfg)} onChange={(e) => update((c) => void (Number(e.target.value) === maxPreempt(nvicGroup(c)) ? delete c.nvic.SysTick : (c.nvic.SysTick = { enabled: true, preempt: Number(e.target.value), sub: 0 })))}>
+            {Array.from({ length: maxPreempt(nvicGroup(cfg)) + 1 }, (_, i) => (
               <option key={i} value={i}>
                 {i}
               </option>

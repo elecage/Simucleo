@@ -2,6 +2,7 @@
 // the simulation worker sends (pins, part visuals, console, probes). Pure:
 // unit tested with Node (`npm test`).
 import { t } from "../i18n/index.ts";
+import { warningText } from "../sim/warnings.ts";
 import type { BehaviourCheck, CheckResult, Lesson } from "./types.ts";
 import { isWiring } from "./types.ts";
 import { planGrade, settle, TIME, whenSaid, type GradePlan } from "./when.ts";
@@ -577,7 +578,7 @@ export function evaluateBehaviour(c: BehaviourCheck, rec: Recording, partsOfKind
       return display(c, rec, partsOfKind(c.kind), nameOf(c.kind));
     case "running":
       return rec.stopped
-        ? { pass: false, hint: t("펌웨어가 멈췄습니다: {reason}", { reason: rec.stopped }) }
+        ? { pass: false, hint: t("펌웨어가 멈췄습니다: {reason}", { reason: warningText(rec.stopped) }) }
         : { pass: true, detail: t("{s} s 동안 실행", { s: (rec.elapsed / 1000).toFixed(1) }) };
   }
 }

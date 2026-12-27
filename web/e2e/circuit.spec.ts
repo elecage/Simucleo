@@ -99,10 +99,10 @@ test("an LED without a resistor breaks the electrical rules", async ({ page }) =
   await expect(status(page)).toContainText("hal-blinky");
   await page.getByRole("button", { name: "▶ 실행" }).click();
   await expect(page.getByTestId("circuit-warning").filter({ hasText: "led1" })).toContainText(
-    "add a series resistor",
+    "저항을 직렬로 연결하세요",
     { timeout: 5000 },
   );
-  await expect(page.getByTestId("circuit-warning").filter({ hasText: "PA5: output high" })).toHaveCount(1);
+  await expect(page.getByTestId("circuit-warning").filter({ hasText: "PA5: High 출력" })).toHaveCount(1);
   await expect(page.locator("[data-id=led1] [data-overcurrent]")).toBeVisible();
 });
 

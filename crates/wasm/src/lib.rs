@@ -188,6 +188,8 @@ impl Simulator {
                 ResetCause::PowerOn => "power",
                 ResetCause::Pin => "pin",
                 ResetCause::Software => "software",
+                ResetCause::WindowWatchdog => "window",
+                ResetCause::Standby => "standby",
                 ResetCause::Watchdog => "watchdog",
             },
             "resetFlags": bus.rcc.csr >> 24,

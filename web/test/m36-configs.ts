@@ -1,7 +1,7 @@
 // Configurations of the M36 tests: one per peripheral (plus the board
 // defaults), for the code generation snapshots (m36.test.ts) and the builds
 // with gcc and the in-browser toolchain (m36-toolchain.test.ts).
-import { assignPin, enablePeripheralWithPins, nucleoDefaults, setTimSync, type CubeConfig } from "../src/cube/config.ts";
+import { assignPin, defaultChannel, defaultEncoder, enablePeripheralWithPins, nucleoDefaults, setDma, setTimChannel, setTimSync, type CubeConfig } from "../src/cube/config.ts";
 
 /** Configurations for the snapshots, one per peripheral (plus the board defaults). */
 export function snapshotConfigs(): Record<string, CubeConfig> {
@@ -78,6 +78,60 @@ export function snapshotConfigs(): Record<string, CubeConfig> {
   c.adc.ADC1 = { resolution: 10, scan: true, continuous: true, ranks: [{ channel: 10, sampling: 480 }, { channel: 0, sampling: 84 }, { channel: 1, sampling: 84 }], eocEachConversion: false };
   c.nvic.ADC = { enabled: true, preempt: 0, sub: 0 };
   out.adc = c;
+  // An encoder on TIM3, PWM input on TIM2 (TI1 restarts the counter, CH1 takes
+  // the period, CH2 the width), a toggling output and a bare interrupt on TIM4,
+  // TIM1 with complementary outputs, dead time and a break input.
+  c = nucleoDefaults("timmodes");
+  c = enablePeripheralWithPins(c, "TIM3");
+  c = setTimSync(c, "TIM3", { encoder: { ...defaultEncoder(), edge2: "falling", filter: 4 } });
+  c = enablePeripheralWithPins(c, "TIM2");
+  c.tim.TIM2!.prescaler = 83;
+  c = setTimSync(c, "TIM2", { slave: { mode: "reset", trigger: "ti1fp1", edge: "rising", filter: 3 } });
+  c = setTimChannel(c, "TIM2", 0, { ...defaultChannel(), mode: "ic", capture: { edge: "rising", divider: 1, filter: 3 } });
+  c = setTimChannel(c, "TIM2", 1, { ...defaultChannel(), mode: "ic", capture: { edge: "falling", divider: 1, indirect: true } });
+  c.nvic.TIM2 = { enabled: true, preempt: 1, sub: 0 };
+  c = enablePeripheralWithPins(c, "TIM4");
+  c.tim.TIM4 = { ...c.tim.TIM4!, prescaler: 8399, period: 99 };
+  c = setTimChannel(c, "TIM4", 0, { ...defaultChannel(), mode: "oc", ocMode: "toggle", pulse: 50 });
+  c = setTimChannel(c, "TIM4", 1, { ...defaultChannel(), mode: "oc", ocMode: "timing", pulse: 20 });
+  c = assignPin(c, "PA8", "TIM1_CH1");
+  c = assignPin(c, "PB13", "TIM1_CH1N");
+  c = assignPin(c, "PB14", "TIM1_CH2N");
+  c = assignPin(c, "PB12", "TIM1_BKIN");
+  c.tim.TIM1 = { ...c.tim.TIM1!, period: 4199, deadTime: 84 };
+  c.tim.TIM1.channels[0]!.pulse = 1000;
+  c.nvic.TIM1_CC = { enabled: true, preempt: 2, sub: 0 };
+  out.timmodes = c;
+  // TIM3's updates start each scan (PA0 and the die temperature) and DMA
+  // stores it; TIM4's start an injected conversion of PA1.
+  c = nucleoDefaults("adctrig");
+  c = assignPin(c, "PA0", "ADC1_IN0");
+  c = assignPin(c, "PA1", "ADC1_IN1");
+  c.adc.ADC1 = {
+    resolution: 12, scan: true, continuous: false, eocEachConversion: false,
+    ranks: [{ channel: 0, sampling: 84 }, { channel: 16, sampling: 480 }, { channel: 17, sampling: 480 }],
+    trigger: { source: "T3_TRGO", edge: "rising" },
+    injected: { ranks: [{ channel: 1, sampling: 15 }], trigger: { source: "T4_TRGO", edge: "rising" } },
+  };
+  for (const t of ["TIM3", "TIM4"] as const) {
+    c = enablePeripheralWithPins(c, t);
+    c.tim[t] = { ...c.tim[t]!, prescaler: 83, period: t === "TIM3" ? 999 : 249, trgo: "update" };
+  }
+  c = setDma(c, "ADC1", {});
+  c.nvic.ADC = { enabled: true, preempt: 0, sub: 0 };
+  out.adctrig = c;
+  c = nucleoDefaults("dma");
+  c = enablePeripheralWithPins(enablePeripheralWithPins(c, "I2C1"), "SPI2");
+  c.spi.SPI2!.dataSize = 16;
+  for (const r of ["USART2_RX", "USART2_TX", "I2C1_TX", "I2C1_RX", "SPI2_TX", "SPI2_RX"]) c = setDma(c, r, r === "USART2_RX" ? { priority: "high" } : {});
+  for (const irq of ["USART2", "I2C1_EV", "I2C1_ER"]) c.nvic[irq] = { enabled: true, preempt: 1, sub: 0 };
+  out.dma = c;
+  c = nucleoDefaults("system");
+  for (const p of ["CRC", "RTC", "IWDG", "WWDG"]) c = enablePeripheralWithPins(c, p);
+  c.rtc = { ...c.rtc!, time: [23, 59, 58], date: [26, 12, 31], alarm: { hours: null, minutes: null, seconds: 0 }, wakeup: 1 };
+  c.iwdg = { prescaler: 32, reload: 999 };
+  for (const irq of ["RTC_WKUP", "RTC_Alarm", "WWDG"]) c.nvic[irq] = { enabled: true, preempt: 0, sub: 0 };
+  out.system = c;
   c = nucleoDefaults("gpio");
   c = assignPin(c, "PB0", "GPIO_Output", "RELAY");
   c.pins.PB0.openDrain = true;

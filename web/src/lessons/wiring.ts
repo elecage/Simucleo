@@ -1,6 +1,7 @@
 // Wiring checks, evaluated live from the netlist the core computes
 // (`sim.setCircuit`). Pure: no React, no part drawings, so it can be unit
 // tested with Node (`npm test`).
+import { warningText } from "../sim/warnings.ts";
 import { t } from "../i18n/index.ts";
 import type { CheckResult, ConnectedCheck, PartCheck, SeriesCheck, WiringCheck } from "./types.ts";
 
@@ -260,7 +261,7 @@ export function evaluateWiring(c: WiringCheck, ctx: WiringContext): CheckResult 
       return checkSeries(c, ctx);
     case "noWarnings":
       return ctx.warnings.length
-        ? { pass: false, hint: t("전기 규칙 경고가 있습니다: {warnings}", { warnings: ctx.warnings.join(" / ") }) }
+        ? { pass: false, hint: t("전기 규칙 경고가 있습니다: {warnings}", { warnings: ctx.warnings.map(warningText).join(" / ") }) }
         : { pass: true };
   }
 }

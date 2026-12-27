@@ -53,6 +53,7 @@ import type { Reply } from "../share/reply";
 import { stateOf, type Task, type TaskGoal, type TaskWork } from "../share/task";
 import { ShareDialog } from "../share/ShareDialog";
 import { unlockAudio, useBuzzerAudio } from "../sim/audio";
+import { warningText } from "../sim/warnings";
 import { partAction, partVisuals } from "../sim/partState";
 import { formatRatio } from "../sim/perf";
 import { usePerf, usePerfLite } from "../sim/perfStore";
@@ -1323,7 +1324,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
   const loaded = runner.firmware !== null;
   /** What went wrong with a file asked for in the menu. */
   const [failed, setFailed] = useState<string | null>(null);
-  const alerts = [error, failed, f?.stopped && `${t("펌웨어가 멈췄습니다.")} ${f.stopped}`, ...opened.notes, ...(f?.circuitWarnings ?? [])].filter(Boolean) as string[];
+  const alerts = [error, failed, f?.stopped && `${t("펌웨어가 멈췄습니다.")} ${warningText(f.stopped)}`, ...opened.notes, ...(f?.circuitWarnings ?? []).map(warningText)].filter(Boolean) as string[];
   // The keyboard has come up: keep what is typed in sight.
   useEffect(() => {
     const show = () => {

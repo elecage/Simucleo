@@ -19,6 +19,7 @@ import { SFR } from "./sfr.ts";
 import { TFT } from "./tft.ts";
 import { TIER10 } from "./tier10.ts";
 import { THERMOCOUPLE } from "./thermocouple.ts";
+import { WARNINGS } from "./warnings.ts";
 
-export const GROUPS: Record<string, Record<string, string>> = { APP, CAN, CLASSES, CODE, CUBE, DATA, FLASH, HELP, LESSONS, PARTS, PHONE, PHONECHECK, REAL, RFID, RUN, SFR, TFT, THERMOCOUPLE, TIER10 };
+export const GROUPS: Record<string, Record<string, string>> = { APP, CAN, CLASSES, CODE, CUBE, DATA, FLASH, HELP, LESSONS, PARTS, PHONE, PHONECHECK, REAL, RFID, RUN, SFR, TFT, THERMOCOUPLE, TIER10, WARNINGS };
 export const EN: Record<string, string> = Object.assign({}, ...Object.values(GROUPS));

@@ -6,8 +6,9 @@
 //! after the address byte, TXE/BTF while transmitting, RXNE/BTF while
 //! receiving with clock stretching when DR is full, ACK/POS deciding which
 //! received byte is NACKed, STOP after the current byte. Each byte takes
-//! nine SCL periods derived from CCR and PCLK1. Not modelled: slave mode,
-//! 10-bit addressing, SMBus/PEC, DMA requests, arbitration loss.
+//! nine SCL periods derived from CCR and PCLK1. DMA requests follow TXE and
+//! RXNE (DMAEN), and LAST NACKs the byte after the last but one transfer.
+//! Not modelled: slave mode, 10-bit addressing, SMBus/PEC, arbitration loss.
 
 use simucleo_core::sched::Scheduler;
 use simucleo_core::Cycles;
@@ -25,6 +26,8 @@ const SWRST: u32 = 1 << 15;
 const ITERREN: u32 = 1 << 8;
 const ITEVTEN: u32 = 1 << 9;
 const ITBUFEN: u32 = 1 << 10;
+const DMAEN: u32 = 1 << 11;
+const LAST: u32 = 1 << 12;
 // SR1
 pub const SB: u32 = 1 << 0;
 pub const ADDR: u32 = 1 << 1;
@@ -134,6 +137,8 @@ pub struct I2c {
     pos_ack: bool,
     /// Address byte of the pending (repeated) START.
     restart: bool,
+    /// The DMA has one more byte to fetch and LAST is set: NACK it.
+    dma_last: bool,
     pub gen: u32,
 }
 
@@ -159,6 +164,7 @@ impl I2c {
             rx_count: 0,
             pos_ack: true,
             restart: false,
+            dma_last: false,
             gen: 0,
         }
     }
@@ -186,11 +192,29 @@ impl I2c {
             .max(1)
     }
 
+    /// DMA requests: DR empty while transmitting, full while receiving.
+    pub fn dma_tx(&self) -> bool {
+        self.cr2 & DMAEN != 0
+            && self.sr1 & TXE != 0
+            && matches!(self.phase, Phase::Tx | Phase::TxIdle)
+    }
+
+    pub fn dma_rx(&self) -> bool {
+        self.cr2 & DMAEN != 0 && self.sr1 & RXNE != 0
+    }
+
+    /// The DMA stream has one transfer left.
+    pub fn dma_next_is_last(&mut self) {
+        self.dma_last = self.cr2 & LAST != 0;
+    }
+
     /// Event and error interrupt request lines.
     pub fn irq_lines(&self) -> (bool, bool) {
         let ev = self.cr2 & ITEVTEN != 0
             && (self.sr1 & (SB | ADDR | BTF) != 0
-                || (self.cr2 & ITBUFEN != 0 && self.sr1 & (TXE | RXNE) != 0));
+                || (self.cr2 & ITBUFEN != 0
+                    && self.cr2 & DMAEN == 0
+                    && self.sr1 & (TXE | RXNE) != 0));
         let er = self.cr2 & ITERREN != 0 && self.sr1 & ERRORS != 0;
         (ev, er)
     }
@@ -464,7 +488,7 @@ impl I2c {
                     self.pos_ack = self.cr1 & ACK != 0;
                     a
                 } else {
-                    self.cr1 & ACK != 0
+                    self.cr1 & ACK != 0 && !std::mem::take(&mut self.dma_last)
                 };
                 let b = match bus.transfer(I2cOp::Read { ack }) {
                     I2cReply::Byte(b) => b,

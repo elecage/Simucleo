@@ -222,7 +222,7 @@ export interface FlashFrame {
     resets: number;
   };
   /** Why the chip last (re)started. */
-  resetCause: "power" | "pin" | "software" | "watchdog";
+  resetCause: "power" | "pin" | "software" | "watchdog" | "window" | "standby";
   /** RCC_CSR[31:24]: LPWR, WWDG, IWDG, SFT, POR, PIN, BOR (accumulated until RMVF). */
   resetFlags: number;
 }

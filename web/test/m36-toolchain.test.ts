@@ -190,6 +190,12 @@ int _write(int file, char *ptr, int len)
   const main = readFileSync(join(FW, "hal-uart-printf", "main.c"), "utf8").replace(/\nint main\(void\)/, `${own}\nint main(void)`);
   assert.match(main, /_write/);
   assert.match((await run((await wasmBuild([{ path: "Core/Src/main.c", text: main }], "hal")).elf!, 700)).console, /\[own\]/);
+  // There too, __io_putchar() takes printf's characters (to SWO, a second UART, ...).
+  const put = `\nint __io_putchar(int ch)\n{\n  uint8_t c = ch == 'o' ? '0' : (uint8_t)ch;\n  HAL_UART_Transmit(&huart2, &c, 1, HAL_MAX_DELAY);\n  return ch;\n}\n`;
+  const redirected = readFileSync(join(FW, "hal-uart-printf", "main.c"), "utf8").replace(/\nint main\(void\)/, `${put}\nint main(void)`);
+  const out = (await run((await wasmBuild([{ path: "Core/Src/main.c", text: redirected }], "hal")).elf!, 700)).console;
+  assert.match(out, /0/);
+  assert.doesNotMatch(out, /o/);
 });
 
 test("TIM2 PWM on PA5 (1 kHz, 25 %) after HAL_TIM_PWM_Start in USER CODE 2: the pin shows that PWM", { skip, timeout: 300_000 }, async () => {
@@ -219,6 +225,39 @@ test("a timer set up in external clock mode 1 counts the updates of another (TIM
   }
 });
 
+test("an ADC scan started by TIM3's updates lands in memory by DMA, and TIM4 starts injected conversions", { skip, timeout: 300_000 }, async () => {
+  const p = withUserCode(newCubeProject(snapshotConfigs().adctrig), {
+    PV: "\nstatic uint16_t samples[3];\nstatic volatile uint32_t scans, injected;\n",
+    "4": "\nvoid HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc) { (void)hadc; scans++; }\nvoid HAL_ADCEx_InjectedConvCpltCallback(ADC_HandleTypeDef *hadc) { (void)hadc; injected++; }\n",
+    "2": '\n  HAL_ADC_Start_DMA(&hadc1, (uint32_t *)samples, 3);\n  HAL_ADCEx_InjectedStart_IT(&hadc1);\n  HAL_TIM_Base_Start(&htim3);\n  HAL_TIM_Base_Start(&htim4);\n  HAL_Delay(100);\n  printf("scans %lu injected %lu vref %u\\r\\n", (unsigned long)scans, (unsigned long)injected, samples[2]);\n  ',
+  });
+  for (const [name, elf] of [["gcc", gccBuild(p).elf], ["wasm", (await wasmBuild(p.files)).elf!]] as const) {
+    const r = await run(elf, 150);
+    const m = /scans (\d+) injected (\d+) vref (\d+)/.exec(r.console);
+    assert.ok(m, `${name}: ${r.console}`);
+    // 1 kHz and 4 kHz for 100 to 101 ms; VREFINT 1.21 V of 3.3 V.
+    assert.ok(Math.abs(Number(m[1]) - 100) <= 2 && Math.abs(Number(m[2]) - 402) <= 6, `${name}: ${r.console}`);
+    assert.ok(Math.abs(Number(m[3]) - 1501) < 15, `${name}: ${r.console}`);
+  }
+});
+
+test("the RTC runs from its initial time, wakes the program every second and the watchdogs are kept fed", { skip, timeout: 300_000 }, async () => {
+  const p = withUserCode(newCubeProject(snapshotConfigs().system), {
+    PV: "\nstatic volatile uint32_t wakes, alarms;\n",
+    "4": "\nvoid HAL_RTCEx_WakeUpTimerEventCallback(RTC_HandleTypeDef *h) { (void)h; wakes++; }\nvoid HAL_RTC_AlarmAEventCallback(RTC_HandleTypeDef *h) { (void)h; alarms++; }\n",
+    "2": '\n  uint32_t word = 0x12345678;\n  printf("crc %08lx\\r\\n", (unsigned long)HAL_CRC_Calculate(&hcrc, &word, 1));\n  uint32_t seen = 0;\n  ',
+    "3": '\n    HAL_IWDG_Refresh(&hiwdg);\n    HAL_WWDG_Refresh(&hwwdg);\n    if (wakes != seen)\n    {\n      RTC_TimeTypeDef time;\n      RTC_DateTypeDef date;\n      seen = wakes;\n      HAL_RTC_GetTime(&hrtc, &time, RTC_FORMAT_BIN);\n      HAL_RTC_GetDate(&hrtc, &date, RTC_FORMAT_BIN);\n      printf("%02u-%02u-%02u %02u:%02u:%02u alarms %lu\\r\\n", date.Year, date.Month, date.Date, time.Hours, time.Minutes, time.Seconds, (unsigned long)alarms);\n    }\n  }\n  ',
+  });
+  for (const [name, elf] of [["gcc", gccBuild(p).elf], ["wasm", (await wasmBuild(p.files)).elf!]] as const) {
+    const r = await run(elf, 4600, ["A", 5], 50);
+    assert.equal(r.stopped, false, name);
+    // One start: neither watchdog has reset it.
+    assert.equal(r.console.match(/crc/g)?.length, 1, `${name}: ${r.console}`);
+    assert.match(r.console, /crc df8a8a2b/, name);
+    assert.match(r.console, /27-01-01 00:00:0[01] alarms 1/, `${name}: ${r.console}`);
+  }
+});
+
 test("a SysTick priority other than 15 is the one the running firmware has, in the in-browser build too", { skip, timeout: 300_000 }, async () => {
   // The in-browser build links a HAL compiled with TICK_INT_PRIORITY 15:
   // HAL_Init() alone would leave SysTick at 15 whatever was configured.
@@ -239,7 +278,9 @@ test("every snapshot configuration builds with gcc (no warnings in Core/) and th
   const failed: string[] = [];
   const configs: Record<string, CubeConfig> = snapshotConfigs();
   for (const [name, c] of Object.entries(configs)) {
-    const p = newCubeProject(c);
+    const fresh = newCubeProject(c);
+    // The window watchdog has to be refreshed.
+    const p = c.wwdg ? withUserCode(fresh, { "3": "\n    HAL_WWDG_Refresh(&hwwdg);\n  }\n  " }) : fresh;
     const gcc = gccBuild(p);
     if (gcc.warnings) failed.push(`${name}: gcc warnings\n${gcc.warnings}`);
     const wasm = await wasmBuild(p.files);

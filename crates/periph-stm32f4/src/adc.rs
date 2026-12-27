@@ -7,7 +7,7 @@
 //! and interrupts, EOCS, the analog watchdog on the regular group, and the
 //! internal channels (temperature sensor, VREFINT, VBAT/4). The voltage of
 //! channels 0–15 comes from the pins (the external circuit). The bus
-//! serves the DMA request (EOC with CR2.DMA); with CR2.DDS = 0 there are
+//! serves the DMA request (after every conversion with CR2.DMA); with CR2.DDS = 0 there are
 //! none after the last transfer ([`Adc::dma_last`]). The injected group
 //! (JSQR, JDR1–4 with the offsets JOFR1–4, software and external triggers,
 //! JAUTO) interrupts a regular conversion, which starts over afterwards.
@@ -116,6 +116,9 @@ pub struct Adc {
     /// DDS = 0 and the DMA made its last transfer: no more requests until
     /// CR2.DMA is set again.
     dma_over: bool,
+    /// DR holds a regular result nobody has read. Not EOC, which with
+    /// EOCS = 0 only comes at the end of the sequence.
+    unread: bool,
     /// Channel being converted, if any.
     pub converting: Option<u8>,
     /// Bumped to invalidate scheduled conversions.
@@ -147,6 +150,7 @@ impl Default for Adc {
             injecting: false,
             interrupted: false,
             dma_over: false,
+            unread: false,
             converting: None,
             gen: 0,
             die_temp: 25.0,
@@ -279,7 +283,7 @@ impl Adc {
 
     /// The DMA request line.
     pub fn dma_request(&self) -> bool {
-        self.cr2 & DMA != 0 && self.sr & EOC != 0 && !self.dma_over
+        self.cr2 & DMA != 0 && self.unread && !self.dma_over
     }
 
     /// The DMA stream made the last transfer of its block.
@@ -395,6 +399,7 @@ impl Adc {
             0x4C => {
                 // Reading DR clears EOC.
                 self.sr &= !EOC;
+                self.unread = false;
                 self.dr
             }
             // Common registers.
@@ -415,7 +420,10 @@ impl Adc {
         let merge = |old: u32| (old & !lanes) | (value & lanes);
         match offset {
             // rc_w0 flags
-            0x00 => self.sr &= (value | !lanes) | !0x3F,
+            0x00 => {
+                self.sr &= (value | !lanes) | !0x3F;
+                self.unread &= (value | !lanes) & EOC != 0;
+            }
             0x04 => self.cr1 = merge(self.cr1),
             0x08 => {
                 let was_on = self.cr2 & ADON != 0;
@@ -484,12 +492,13 @@ impl Adc {
         let code = self.code(volts);
         // Overrun: a result that nobody read is lost (detected when DMA
         // or EOCS is used, RM0368 §11.8.2).
-        if self.sr & EOC != 0 && self.cr2 & (DMA | EOCS) != 0 {
+        if self.unread && self.cr2 & (DMA | EOCS) != 0 {
             self.sr |= OVR;
             self.sr &= !STRT;
             return false;
         }
         self.dr = code;
+        self.unread = true;
         self.watchdog(AWDEN, ch, volts);
         let last = self.seq_pos + 1 >= self.length();
         if self.cr2 & EOCS != 0 || last {
@@ -693,12 +702,32 @@ mod tests {
     }
 
     #[test]
+    fn dma_takes_every_conversion_of_a_scan_even_with_eoc_at_its_end() {
+        let mut a = Adc::default();
+        let mut sched = Scheduler::new();
+        a.write(0x04, SCAN, u32::MAX);
+        a.write(0x2C, 1 << 20, u32::MAX); // two conversions
+        a.write(0x34, 3 | 4 << 5, u32::MAX);
+        a.write(0x08, ADON, u32::MAX);
+        a.write(0x08, ADON | DMA | SWSTART, u32::MAX);
+        a.begin(0, &clocks(), &mut sched);
+        assert!(a.complete(1.0));
+        assert_eq!(a.sr & EOC, 0);
+        assert!(a.dma_request());
+        a.read(0x4C);
+        assert!(!a.dma_request());
+        a.begin(0, &clocks(), &mut sched);
+        a.complete(1.0);
+        assert!(a.dma_request() && a.sr & EOC != 0);
+    }
+
+    #[test]
     fn without_dds_the_dma_requests_end_with_the_block() {
         let mut a = Adc::default();
         for (dds, again) in [(0, false), (DDS, true)] {
             a.write(0x08, ADON, u32::MAX);
             a.write(0x08, ADON | DMA | dds, u32::MAX);
-            a.sr |= EOC;
+            a.unread = true;
             assert!(a.dma_request());
             a.dma_last();
             assert_eq!(a.dma_request(), again);

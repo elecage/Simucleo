@@ -4441,12 +4441,11 @@ fn bootloader_updates_over_xmodem_and_rolls_back() {
     assert!(board.bus.warnings.is_empty(), "{:?}", board.bus.warnings);
 }
 
+/// A part and its pin.
+type Pin<'a> = (&'a str, &'a str);
+
 /// A board with an example's firmware and the circuit it is given.
-fn board_with(
-    name: &str,
-    parts: serde_json::Value,
-    wires: &[((&str, &str), (&str, &str))],
-) -> Nucleo {
+fn board_with(name: &str, parts: serde_json::Value, wires: &[(Pin, Pin)]) -> Nucleo {
     let mut all = vec![serde_json::json!({"id": "nucleo", "kind": "nucleo-f401re"})];
     all.extend(parts.as_array().unwrap().iter().cloned());
     let circuit = serde_json::from_value(serde_json::json!({
@@ -4635,7 +4634,7 @@ fn the_dma_sends_display_frames_and_reads_the_clock() {
     board.run_for_ns(1500e6);
     let text = console_text(&mut board);
     assert!(
-        text.contains("DMA     08:59:59  41 frames/s, CPU free 97 %"),
+        text.contains("DMA     08:59:58  41 frames/s, CPU free 97 %"),
         "{text}"
     );
     assert!(text.contains("polling 09:00:01"), "{text}");

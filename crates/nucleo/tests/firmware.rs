@@ -4733,3 +4733,47 @@ fn i2c3_is_a_register_device_for_i2c1() {
     let text = console_text(&mut board);
     assert!(text.contains("no device at 0x42"), "{text}");
 }
+
+#[test]
+#[ignore = "needs arm-none-eabi-gcc build of firmware/hal-i2c-interrupts"]
+fn sensor_interrupt_pins_wake_the_mcu() {
+    let n = "nucleo";
+    let parts = serde_json::json!([
+        {"id": "rtc", "kind": "rtc-ds3231", "props": {}},
+        {"id": "imu", "kind": "mpu6050", "props": {"address": "0x69", "roll": "30"}},
+    ]);
+    let mut wires = vec![(("rtc", "SQW"), (n, "D3")), (("imu", "INT"), (n, "D2"))];
+    for p in ["rtc", "imu"] {
+        wires.push(((p, "VCC"), (n, "3V3")));
+        wires.push(((p, "GND"), (n, "GND")));
+        wires.push(((p, "SCL"), (n, "D15")));
+        wires.push(((p, "SDA"), (n, "D14")));
+    }
+    let run = |wires: &[WireEnds]| {
+        let mut board = Nucleo::new();
+        board
+            .load_elf(&hal_firmware("hal-i2c-interrupts", "hal-i2c-interrupts"))
+            .unwrap();
+        board.set_circuit(
+            &m19_circuit(parts.clone(), wires),
+            &simucleo_nucleo::BusCatalog::default(),
+            &m19_signals(),
+        );
+        board.run_for_ns(11.5e9);
+        assert!(board.bus.warnings.is_empty(), "{:?}", board.bus.warnings);
+        console_text(&mut board)
+    };
+    let text = run(&wires);
+    // The clock starts at 00:00:00: alarms at 5 and 10 s.
+    assert_eq!(text.matches("alarm at").count(), 2, "{text}");
+    assert!(text.contains("alarm at 00:00:05"), "{text}");
+    assert!(text.contains("alarm at 00:00:10"), "{text}");
+    let samples = text
+        .matches("25 samples: x     0 y   500 z   866 mg")
+        .count();
+    assert!((22..=23).contains(&samples), "{samples}\n{text}");
+    // Without the wire from SQW no alarm arrives; the samples go on.
+    let text = run(&wires[1..]);
+    assert!(!text.contains("alarm at"), "{text}");
+    assert!(text.contains("25 samples"), "{text}");
+}

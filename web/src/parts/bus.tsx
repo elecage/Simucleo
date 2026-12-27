@@ -148,6 +148,7 @@ export const oledSpi: PartDef = {
 // -------------------------------------------------------------------- RTC
 
 const RTC_PINS = [
+  { x: 0, name: "SQW" },
   { x: 1, name: "SCL" },
   { x: 2, name: "SDA" },
   { x: 3, name: "VCC" },
@@ -159,7 +160,7 @@ export const rtc: PartDef = {
   name: t("RTC 시계 (DS3231)"),
   category: "module",
   description:
-    t("I2C 주소 0x68. 레지스터 0x00–0x06에 초·분·시·요일·일·월·연도가 BCD로 들어 있습니다. 시뮬레이션을 시작한 시각에서 출발하고, 백업 배터리가 있어 보드를 리셋해도 계속 갑니다."),
+    t("I2C 주소 0x68. 레지스터 0x00–0x06에 초·분·시·요일·일·월·연도가 BCD로 들어 있습니다. 시뮬레이션을 시작한 시각에서 출발하고, 백업 배터리가 있어 보드를 리셋해도 계속 갑니다. SQW 핀은 알람 1·2의 인터럽트(제어 레지스터 0x0E의 INTCN = 1, A1IE·A2IE) 또는 1 Hz–8 kHz 구형파(INTCN = 0)를 출력합니다. 오픈 드레인이고 Low가 활성이며, 모듈에 풀업이 있습니다."),
   w: 6,
   h: 5,
   pins: RTC_PINS.map((p) => ({ id: p.name, x: p.x, y: 5, label: p.name })),

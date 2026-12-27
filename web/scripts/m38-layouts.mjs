@@ -146,6 +146,12 @@ L["examples/hal-adc-timer"] = (c) => {
   c.seat("pot", "1", "bb1:f12");
   c.rails({ "bb1:bp": "3V3", "bb1:bn": "GND_P1" });
 };
+L["examples/hal-i2c-interrupts"] = (c) => {
+  c.bb("bb1", 42, 4);
+  c.seat("rtc", "SCL", "bb1:f6");
+  c.seat("imu", "VCC", "bb1:f17");
+  c.rails({ "bb1:bp": "3V3", "bb1:bn": "GND_P1" });
+};
 L["examples/hal-spi-slave"] = () => {};
 L["examples/hal-i2c-slave"] = (c) => {
   c.bb("bb1", 42, 4);

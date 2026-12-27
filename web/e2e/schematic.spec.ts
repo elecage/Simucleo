@@ -156,7 +156,7 @@ test("module boxes: supply on the left, signals on the right, chained matrices i
       });
     }, part);
   expect(await side("mx")).toEqual(["VCC:L", "GND:L", "DIN:R", "CLK:R", "CS:R", "DOUT:R"]);
-  expect(await side("imu")).toEqual(["VCC:L", "GND:L", "SCL:R", "SDA:R"]);
+  expect(await side("imu")).toEqual(["VCC:L", "GND:L", "SCL:R", "SDA:R", "INT:R"]);
   await expect(sch.locator("[data-part=mx] .sym-sub")).toHaveText(" LED 매트릭스 ×1 (MAX7219)");
   await expect(sch.locator("[data-part=imu] .sym-sub")).toContainText("IMU (MPU-6050)");
   // mx's DOUT feeds bar's DIN: one net, and the first of the chain is drawn first.

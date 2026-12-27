@@ -33,6 +33,7 @@ export const DATA: Record<string, string> = {
   "PWM 한가운데서 ADC 측정 (주입 변환)": "Measure in the middle of a PWM pulse (injected ADC)",
   "SPI 마스터와 슬레이브 (보드 한 장)": "SPI master and slave (one board)",
   "I2C 슬레이브 만들기 (보드 한 장)": "Make an I2C slave (one board)",
+  "센서의 인터럽트 핀 쓰기 (DS3231 알람, MPU-6050 FIFO)": "Interrupt pins of sensors (DS3231 alarm, MPU-6050 FIFO)",
   "I2C DMA로 OLED 화면 보내기 (RTC 시계)": "Send OLED frames by I2C DMA (RTC clock)",
   "내장 RTC 시계와 알람": "The built-in RTC: clock and alarm",
   "Stop·Standby 모드로 전류 줄이기": "Stop and Standby modes",

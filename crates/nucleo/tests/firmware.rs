@@ -896,6 +896,83 @@ fn spi_sd_logger_formats_the_card_and_appends_csv_lines() {
     assert!(!text.contains("logging to LOG.CSV (0 bytes)"), "{text}");
 }
 
+// ------------------------------------- timer slave modes, TRGO, ETR
+
+#[test]
+#[ignore = "needs arm-none-eabi-gcc build of firmware/hal-timer-sync"]
+fn timers_measure_a_frequency_and_give_one_pulses_by_themselves() {
+    use simucleo_nucleo::{BusCatalog, Circuit};
+    let n = "nucleo";
+    let circuit: Circuit = serde_json::from_value(serde_json::json!({
+        "parts": [
+            {"id": "nucleo", "kind": "nucleo-f401re"},
+            {"id": "sw1", "kind": "tact-switch"},
+            {"id": "r1", "kind": "resistor", "props": {"ohms": "330"}},
+            {"id": "led1", "kind": "led-5mm", "props": {"color": "red"}}
+        ],
+        "wires": [
+            wire_json((n, "D12"), (n, "A0")),
+            wire_json((n, "D8"), ("sw1", "1a")),
+            wire_json(("sw1", "2a"), (n, "GND")),
+            wire_json((n, "D7"), ("r1", "1")),
+            wire_json(("r1", "2"), ("led1", "A")),
+            wire_json(("led1", "K"), (n, "GND"))
+        ]
+    }))
+    .unwrap();
+    let signals = [
+        ("D12", "PA6"),
+        ("A0", "PA0"),
+        ("D8", "PA9"),
+        ("D7", "PA8"),
+        ("GND", "GND"),
+    ]
+    .into_iter()
+    .map(|(a, b)| (a.to_string(), b.to_string()))
+    .collect();
+    let mut board = Nucleo::new();
+    board
+        .load_elf(&hal_firmware("hal-timer-sync", "hal-timer-sync"))
+        .unwrap();
+    board.set_circuit(&circuit, &BusCatalog::default(), &signals);
+    board.run_for_ns(200e6);
+    let text = console_text(&mut board);
+    assert!(
+        text.contains("signal  1000 Hz, measured  1000 Hz"),
+        "{text}"
+    );
+    for hz in ["2500", "10000"] {
+        board.set_user_button(true);
+        board.run_for_ns(50e6);
+        board.set_user_button(false);
+        board.run_for_ns(1100e6);
+        let text = console_text(&mut board);
+        let line = format!("signal {hz:>5} Hz, measured {hz:>5} Hz");
+        assert!(text.contains(&line), "{text}");
+    }
+    // The LED's pulse: 100 µs after the press, 500 ms long, whether or not
+    // the button is still down.
+    for held in [50e6, 700e6] {
+        board.take_pin_events();
+        let start = board.now();
+        board.press("sw1", true);
+        board.run_for_ns(held);
+        board.press("sw1", false);
+        board.run_for_ns(1000e6 - held);
+        let e = edges(&mut board, 0, 8);
+        assert_eq!(e.len(), 2, "{e:?}");
+        assert_eq!((e[0].1, e[1].1), (Some(true), Some(false)));
+        assert_eq!(e[1].0 - e[0].0, 42_000_000, "500 ms");
+        assert!(e[0].0 - start < 8_400 + 100, "{} {start}", e[0].0);
+    }
+    assert!(board.bus.warnings.is_empty(), "{:?}", board.bus.warnings);
+    assert!(
+        board.bus.regs.accesses.is_empty(),
+        "unmodelled: {:?}",
+        board.bus.regs.accesses
+    );
+}
+
 // ------------------------------------------- DMA, input capture (M7)
 
 fn wire_json(a: (&str, &str), b: (&str, &str)) -> serde_json::Value {

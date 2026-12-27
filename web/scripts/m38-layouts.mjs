@@ -106,6 +106,7 @@ const buttonLed = (c) => {
   c.rails({ "bb1:bn": "GND_P1" });
 };
 L["examples/hal-button-exti"] = buttonLed;
+L["examples/hal-timer-sync"] = buttonLed;
 L["examples/lesson-button-poll"] = buttonLed;
 
 L["examples/lesson-knight-rider"] = (c) => {

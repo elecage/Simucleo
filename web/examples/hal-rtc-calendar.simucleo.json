@@ -1,0 +1,19 @@
+{
+  "format": "simucleo-project",
+  "version": 1,
+  "name": "내장 RTC 시계와 알람",
+  "parts": [
+    {
+      "id": "nucleo",
+      "kind": "nucleo-f401re",
+      "x": 4,
+      "y": 2,
+      "props": {}
+    }
+  ],
+  "wires": [],
+  "firmware": {
+    "name": "hal-rtc-calendar",
+    "example": "hal-rtc-calendar.elf"
+  }
+}

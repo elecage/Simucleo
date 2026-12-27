@@ -141,6 +141,18 @@ L["examples/lesson-debug-average"] = (c) => {
   c.rails({ "bb1:bp": "3V3", "bb1:bn": "GND_P1" });
 };
 
+L["examples/hal-adc-timer"] = (c) => {
+  c.bb("bb1", 42, 4);
+  c.seat("pot", "1", "bb1:f12");
+  c.rails({ "bb1:bp": "3V3", "bb1:bn": "GND_P1" });
+};
+L["examples/hal-adc-injected"] = (c) => {
+  c.bb("bb1", 42, 4);
+  c.seat("r1", "1", "bb1:g5");
+  c.seat("pot", "1", "bb1:f18");
+  c.rails({ "bb1:bp": "3V3", "bb1:bn": "GND_P1" });
+};
+
 L["examples/lesson-parking"] = (c) => {
   c.bb("bb1", 42, 4);
   let col = 1;
@@ -240,6 +252,13 @@ L["examples/hal-i2c-oled"] = (c) => {
   c.bb("bb1", 42, 4);
   c.seat("rtc", "SCL", "bb1:f6");
   c.seat("aht", "VCC", "bb1:f16");
+  c.place("oled", 80, 6);
+  c.rails({ "bb1:bp": "3V3", "bb1:bn": "GND_P1" });
+};
+
+L["examples/hal-i2c-oled-dma"] = (c) => {
+  c.bb("bb1", 42, 4);
+  c.seat("rtc", "SCL", "bb1:f6");
   c.place("oled", 80, 6);
   c.rails({ "bb1:bp": "3V3", "bb1:bn": "GND_P1" });
 };
@@ -366,6 +385,8 @@ L["examples/hal-bldc-pwm"] = (c) => {
   c.place("bat", 66, 22);
   c.rails({ "bb1:bp": "3V3", "bb1:bn": "GND_P1" });
 };
+
+L["examples/hal-bldc-hall-timer"] = L["examples/hal-bldc-pwm"];
 
 L["examples/hal-esc-bldc"] = (c) => {
   c.bb("bb1", 42, 4);

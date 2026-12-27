@@ -7,8 +7,8 @@
  *     DS3231 RTC           0x68   DMA1 stream 0 (I2C1_RX, channel 1)
  *   B1 (PC13)  switches between DMA and polling
  *
- * "CPU free" compares how far a counter gets while frames go out with how
- * far it gets without any. Polling leaves nothing: the HAL function only
+ * "CPU free" is the part of the time the CPU can sleep (or do other work)
+ * while the DMA is busy. Polling leaves nothing: the HAL function only
  * returns when the last byte is gone.
  */
 #include <stdio.h>
@@ -163,32 +163,28 @@ static void text(int x, int y, const char *s, int scale)
   }
 }
 
-/* ------------------------------------------------------------- main */
-
-/* The CPU's other work: count until the transfer is done (or to `limit`). */
-static uint32_t work_while_busy(uint32_t limit)
+/* Microseconds from the HAL's millisecond tick and the SysTick counter. */
+static uint32_t micros(void)
 {
-  uint32_t n = 0;
-  while (busy)
+  uint32_t ms, count;
+  do
   {
-    if (++n == limit)
-    {
-      busy = 0;
-    }
-  }
-  return n;
+    ms = HAL_GetTick();
+    count = SysTick->LOAD - SysTick->VAL;
+  } while (ms != HAL_GetTick());
+  return ms * 1000 + count / (SystemCoreClock / 1000000);
 }
 
-/* How far it counts in a millisecond. */
-static uint32_t per_ms;
-
-static void calibrate(void)
+/* Sleeps until the transfer is done (any interrupt wakes the CPU, SysTick
+ * at the latest) and returns the microseconds that were free. */
+static uint32_t sleep_while_busy(void)
 {
-  DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
-  uint32_t start = DWT->CYCCNT;
-  busy = 1;
-  work_while_busy(20000);
-  per_ms = 20000 * (SystemCoreClock / 1000) / (DWT->CYCCNT - start);
+  uint32_t start = micros();
+  while (busy)
+  {
+    __WFI();
+  }
+  return micros() - start;
 }
 
 int main(void)
@@ -199,14 +195,12 @@ int main(void)
   MX_DMA_Init();
   MX_USART2_UART_Init();
   MX_I2C1_Init();
-  CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
-  calibrate();
   oled_init();
   printf("OLED over I2C at 400 kHz: B1 switches between DMA and polling\r\n");
 
   int dma = 1, was_pressed = 0;
   int x = 10, dx = 3;
-  uint32_t frames = 0, counted = 0, last = HAL_GetTick();
+  uint32_t frames = 0, free_us = 0, last = HAL_GetTick();
   static uint8_t clock[3]; /* seconds, minutes, hours in BCD */
   while (1)
   {
@@ -222,7 +216,7 @@ int main(void)
     dx = x <= 2 || x >= 117 ? -dx : dx;
 
     oled_flush(dma);
-    counted += work_while_busy(0xFFFFFFFF);
+    free_us += sleep_while_busy();
     busy = dma;
     if (dma)
     {
@@ -232,7 +226,7 @@ int main(void)
     {
       check(HAL_I2C_Mem_Read(&hi2c1, RTC_ADDR, 0x00, I2C_MEMADD_SIZE_8BIT, clock, sizeof clock, 100));
     }
-    counted += work_while_busy(0xFFFFFFFF);
+    free_us += sleep_while_busy();
     frames++;
 
     int pressed = HAL_GPIO_ReadPin(B1_GPIO_Port, B1_Pin) == GPIO_PIN_RESET;
@@ -242,12 +236,11 @@ int main(void)
       uint32_t ms = now - last;
       if (ms >= 1000)
       {
-        printf("%-7s %02X:%02X:%02X  %lu frames/s, CPU free %lu %%\r\n", dma ? "DMA" : "polling", clock[2] & 0x3F,
-               clock[1], clock[0], (unsigned long)(frames * 1000 / ms),
-               (unsigned long)(counted / per_ms * 100 / ms));
+        printf("%-7s %s  %lu frames/s, CPU free %lu %%\r\n", dma ? "DMA" : "polling", line,
+               (unsigned long)(frames * 1000 / ms), (unsigned long)(free_us / 10 / ms));
       }
       dma ^= pressed && !was_pressed;
-      frames = counted = 0;
+      frames = free_us = 0;
       last = HAL_GetTick();
     }
     was_pressed = pressed;

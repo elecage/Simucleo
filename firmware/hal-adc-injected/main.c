@@ -6,8 +6,9 @@
  *   A1 (PA1, ADC1_IN1)   the PWM signal
  *   A0 (PA0, ADC1_IN0)   pot: the duty cycle, 10 to 90 %
  *
- * The main loop converts A1 as a regular channel whenever it gets to it and
- * so meets the high or the low part by chance. TIM3's channel 4 compares at
+ * The main loop converts A1 as a regular channel whenever it comes round
+ * (every 730 us, paced by TIM5, as if it had other work) and so meets the
+ * high or the low part by chance. TIM3's channel 4 compares at
  * half the high time; its output has no pin but triggers the injected group
  * (JEXTSEL = TIM3_CC4), which interrupts the regular conversion, measures
  * A1 and then A0 and leaves the results in JDR1 and JDR2. That A1 value is
@@ -19,13 +20,16 @@
 UART_HandleTypeDef huart2;
 ADC_HandleTypeDef hadc1;
 TIM_HandleTypeDef htim3;
+TIM_HandleTypeDef htim5;
 
 /* What the injected group measured since the last report. */
 static volatile uint32_t inj_min = 4095, inj_max, inj_count, pot;
+static volatile int turn; /* the main loop's next round */
 
 static void MX_GPIO_Init(void);
 static void MX_ADC1_Init(void);
 static void MX_TIM3_Init(void);
+static void MX_TIM5_Init(void);
 static void MX_USART2_UART_Init(void);
 
 static void check(HAL_StatusTypeDef status)
@@ -39,6 +43,19 @@ static void check(HAL_StatusTypeDef status)
 void ADC_IRQHandler(void)
 {
   HAL_ADC_IRQHandler(&hadc1);
+}
+
+void TIM5_IRQHandler(void)
+{
+  HAL_TIM_IRQHandler(&htim5);
+}
+
+void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
+{
+  if (htim->Instance == TIM5)
+  {
+    turn = 1;
+  }
 }
 
 void HAL_ADCEx_InjectedConvCpltCallback(ADC_HandleTypeDef *hadc)
@@ -58,16 +75,24 @@ int main(void)
   MX_USART2_UART_Init();
   MX_ADC1_Init();
   MX_TIM3_Init();
+  MX_TIM5_Init();
 
   printf("Injected ADC: TIM3_CC4 samples A1 in the middle of the PWM's high time\r\n");
   check(HAL_ADCEx_InjectedStart_IT(&hadc1));
   check(HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_1));
   check(HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_4));
 
+  check(HAL_TIM_Base_Start_IT(&htim5));
+
   uint32_t last = HAL_GetTick();
   uint32_t sum = 0, n = 0, min = 4095, max = 0;
   while (1)
   {
+    while (!turn)
+    {
+      __WFI();
+    }
+    turn = 0;
     check(HAL_ADC_Start(&hadc1));
     check(HAL_ADC_PollForConversion(&hadc1, 10));
     uint32_t v = HAL_ADC_GetValue(&hadc1);
@@ -94,6 +119,20 @@ int main(void)
       __enable_irq();
     }
   }
+}
+
+static void MX_TIM5_Init(void)
+{
+  __HAL_RCC_TIM5_CLK_ENABLE();
+  htim5.Instance = TIM5;
+  htim5.Init.Prescaler = 84 - 1; /* 1 MHz */
+  htim5.Init.CounterMode = TIM_COUNTERMODE_UP;
+  htim5.Init.Period = 730 - 1;
+  htim5.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
+  htim5.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
+  check(HAL_TIM_Base_Init(&htim5));
+  HAL_NVIC_SetPriority(TIM5_IRQn, 5, 0);
+  HAL_NVIC_EnableIRQ(TIM5_IRQn);
 }
 
 static void MX_ADC1_Init(void)

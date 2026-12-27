@@ -1,0 +1,19 @@
+{
+  "format": "simucleo-project",
+  "version": 1,
+  "name": "Stop·Standby 모드로 전류 줄이기",
+  "parts": [
+    {
+      "id": "nucleo",
+      "kind": "nucleo-f401re",
+      "x": 4,
+      "y": 2,
+      "props": {}
+    }
+  ],
+  "wires": [],
+  "firmware": {
+    "name": "hal-low-power",
+    "example": "hal-low-power.elf"
+  }
+}

@@ -27,6 +27,7 @@ export const DATA: Record<string, string> = {
   "NeoPixel 무지개 (TIM PWM + DMA)": "NeoPixel rainbow (TIM PWM + DMA)",
   "DS18B20 세 개, 1-Wire 한 선 (SEARCH ROM)": "Three DS18B20s on one 1-Wire line (SEARCH ROM)",
   "PIR 센서로 LED 켜기 (HC-SR501)": "Turn on an LED with a PIR sensor (HC-SR501)",
+  "타이머끼리 연결하기": "Link timers together",
   "PWM 밝기와 RGB LED": "PWM brightness and RGB LED",
   "버튼으로 릴레이 켜기 (5V LED 스위칭)": "Switch a relay with a button (5V LED switching)",
   "서보 세 개 (TIM3 CH1·CH2, TIM1 CH1)": "Three servos (TIM3 CH1 and CH2, TIM1 CH1)",

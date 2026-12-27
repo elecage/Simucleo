@@ -4,7 +4,7 @@
 // this says where they disagree — a part on a pin that is not configured,
 // an LED on an input, a button on an output, a potentiometer on a pin that
 // is not analog. Pure; unit tested.
-import type { CubeConfig } from "./config.ts";
+import { timInputs, type CubeConfig, type TimName } from "./config.ts";
 import { adcChannel, isIoPin } from "./mcu.ts";
 import { t } from "../i18n/index.ts";
 
@@ -72,7 +72,10 @@ export function wiringCheck(c: CubeConfig, wired: WiredPins): WiringIssue[] {
       const role = ROLE[p.kind];
       if (!role) continue;
       const output = s === "GPIO_Output" || /^TIM\d+_CH\d$/.test(s);
-      const input = s === "GPIO_Input" || /^GPXTI\d+$/.test(s);
+      // A timer channel or ETR can read a button as its trigger or clock.
+      const tim = /^(TIM\d+)_/.exec(s)?.[1] as TimName | undefined;
+      const trigger = !!tim && !!c.tim[tim] && timInputs(tim, c.tim[tim]).includes(s);
+      const input = s === "GPIO_Input" || /^GPXTI\d+$/.test(s) || trigger;
       const analog = /^ADC1_IN\d+$/.test(s) || s === "GPIO_Analog";
       if (role === "output" && !output) out.push({ pin, message: t("{pin}의 {part|을/를} 켜려면 GPIO_Output(또는 TIM PWM)이어야 하는데 {signal}입니다.", { pin, part: what([p]), signal: s }) });
       else if (role === "pwm" && !/^TIM\d+_CH\d$/.test(s) && s !== "GPIO_Output") out.push({ pin, message: t("{pin}의 {part}에는 PWM 펄스가 필요한데 {signal}입니다(TIMx_CHy로 바꾸세요).", { pin, part: what([p]), signal: s }) });

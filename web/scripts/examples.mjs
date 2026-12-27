@@ -35,6 +35,7 @@ const EXAMPLES = [
   ["hal-spi-sd-logger", "hal-spi-sd-logger.elf", "HAL: SD card (SPI, FatFs) logs time-stamped temperature/humidity to LOG.CSV; SPI OLED; B1 prints the file"],
   ["hal-neopixel-dma", "hal-neopixel-dma.elf", "HAL: a rainbow on a 12-LED NeoPixel ring — TIM3 PWM at 800 kHz with DMA feeding the duty values; B1 changes brightness"],
   ["hal-dht-capture", "hal-dht-capture.elf", "HAL: DHT22 read with TIM2 input capture on both edges; B1 prints the pulse widths"],
+  ["hal-timer-sync", "hal-timer-sync.elf", "HAL: timers linked together — TIM2 counts a signal on ETR while TIM4 gates it (frequency counter); a button starts a 500 ms one-pulse on TIM1; B1 changes the signal"],
   ["hal-7seg-keypad", "hal-7seg-keypad.elf", "HAL: 4-digit 7-segment display multiplexed by a timer interrupt; digits typed on a 4×4 keypad"],
   ["hal-encoder-stepper-lcd", "hal-encoder-stepper-lcd.elf", "HAL: rotary encoder (TIM3 encoder mode) turns a stepper; 16×2 I2C LCD shows the angle and a thermistor's temperature"],
   ["hal-sonar-onewire", "hal-sonar-onewire.elf", "HAL: HC-SR04 distance by input capture and a DS18B20 over bit-banged 1-Wire with DWT delays"],

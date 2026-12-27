@@ -21,7 +21,15 @@ import {
   usedIrqs,
   type CubeConfig,
   type PinConfig,
+  hasTrgo,
+  internalClock,
+  timInputs,
+  type EtrDivider,
+  type SlaveMode,
+  type TimConfig,
   type TimName,
+  type Trgo,
+  type TriggerSource,
 } from "./config.ts";
 import { adcChannel, iocPinName, MCU, pinFromIoc, PACKAGE_PINS } from "./mcu.ts";
 import { DEFAULT_PACK, PACKS } from "./packs.ts";
@@ -105,9 +113,21 @@ export function parseIoc(text: string): IocResult {
   // Pins.
   const pinNames = [...p.entries()].filter(([k]) => /^Mcu\.Pin\d+$/.test(k)).map(([, v]) => v);
   const ipSeen = new Set<string>();
+  // Slave modes and trigger sources, from the virtual and the shared pins.
+  const syncs = new Map<string, { mode?: SlaveMode; trigger?: TriggerSource; etr2?: boolean; onePulse?: boolean }>();
+  const syncOf = (tim: string) => syncs.get(tim) ?? syncs.set(tim, {}).get(tim)!;
   for (const name of pinNames) {
     if (/^VP_/.test(name)) {
       const sig = get(`${name}.Signal`) ?? "";
+      const sync = /^(TIM\d+)_VS_(ControllerMode\w+|ClockSourceITR|OPM)$/.exec(sig);
+      if (sync && (TIMS as readonly string[]).includes(sync[1])) {
+        const y = syncOf(sync[1]);
+        const mode = get(`${name}.Mode`) ?? "";
+        if (sync[2] === "OPM") y.onePulse = true;
+        else if (sync[2] === "ClockSourceITR") y.trigger = triggerOf(mode);
+        else y.mode = SLAVE_MODES.find(([, vp]) => sync[2] === `ControllerMode${vp}`)?.[0];
+        continue;
+      }
       const vt = /^(TIM\d+)_VS_ClockSourceINT$/.exec(sig);
       if (vt && (TIMS as readonly string[]).includes(vt[1])) c.tim[vt[1] as TimName] ??= defaultTim(vt[1]);
       else if (sig !== "SYS_VS_Systick") warnings.push(t("가상 핀 {name}({signal})은(는) 지원하지 않아 건너뜁니다.", { name, signal: sig || "?" }));
@@ -122,17 +142,20 @@ export function parseIoc(text: string): IocResult {
     const label = get(`${name}.GPIO_Label`);
     if (!signal) continue;
     // S_TIM2_CH1_ETR / S_TIM3_CH1: a timer channel; its mode is in SH.
-    const st = /^S_(TIM\d+)_(CH[1-4])(?:_ETR)?$/.exec(signal);
+    const st = /^S_(TIM\d+)_(CH[1-4]|ETR)(?:_ETR)?$/.exec(signal);
     if (st) {
-      signal = `${st[1]}_${st[2]}`;
       const mode = shared.get(get(`${name}.Signal`)!) ?? "";
+      signal = /^TIM\d+_ETR,/.test(mode) ? `${st[1]}_ETR` : `${st[1]}_${st[2]}`;
       const timName = st[1] as TimName;
       if (!(TIMS as readonly string[]).includes(timName)) {
         warnings.push(t("{pin}: {tim|은/는} 지원하지 않는 타이머입니다.", { pin, tim: st[1] }));
         continue;
       }
-      if (!/PWM Generation/.test(mode)) {
-        warnings.push(t("{pin}: {signal}의 모드 '{mode}'은(는) 아직 지원하지 않습니다(PWM 출력만). 그래서 이 핀 설정도 가져오지 않습니다.", { pin, signal, mode: mode.split(",")[1] ?? "?" }));
+      const trigger = triggerOf(mode);
+      if (/ClockSourceETR_Mode2/.test(mode)) syncOf(timName).etr2 = true;
+      else if (trigger) syncOf(timName).trigger = trigger;
+      else if (!/PWM Generation/.test(mode)) {
+        warnings.push(t("{pin}: {signal}의 모드 '{mode}'은(는) 아직 지원하지 않습니다(PWM 출력과 트리거·클럭 입력만). 그래서 이 핀 설정도 가져오지 않습니다.", { pin, signal, mode: mode.split(",")[1] ?? "?" }));
         continue;
       }
     }
@@ -167,7 +190,7 @@ export function parseIoc(text: string): IocResult {
     }
     // Pins whose peripheral the tool does not have (OTG, RTC, I2S, …).
     const peri = /^([A-Z]+\d*)_/.exec(signal)?.[1];
-    const known = /^(GPIO_|GPXTI|ADC1_IN|USART[126]_|I2C[123]_|SPI[123]_|TIM(1|2|3|4|5|9|10|11)_CH|SYS_|RCC_OSC)/.test(signal);
+    const known = /^(GPIO_|GPXTI|ADC1_IN|USART[126]_|I2C[123]_|SPI[123]_|TIM(1|2|3|4|5|9|10|11)_CH|TIM[123]_ETR|SYS_|RCC_OSC)/.test(signal);
     if (!known) {
       warnings.push(t("{pin}: 신호 {signal|은/는} 지원하지 않아 건너뜁니다.", { pin, signal }));
       if (peri) ipSeen.add(peri);
@@ -227,10 +250,21 @@ export function parseIoc(text: string): IocResult {
       t.counterMode = /CENTERALIGNED1/.test(cm) ? "center1" : /CENTERALIGNED2/.test(cm) ? "center2" : /CENTERALIGNED3/.test(cm) ? "center3" : /DOWN/.test(cm) ? "down" : "up";
       t.autoReloadPreload = /ENABLE/.test(get(`${ip}.AutoReloadPreload`) ?? "");
       if (ip === "TIM1") t.repetition = num(`${ip}.RepetitionCounter`, 0);
+      const y = syncs.get(ip);
+      const edge = (s: string) => (/BOTH/.test(s) ? "both" : /FALLING|_INVERTED/.test(s) ? "falling" : "rising");
+      const divider = (s: string) => Number(/DIV(\d)$/.exec(s)?.[1] ?? 1) as EtrDivider;
+      if (y?.onePulse) t.onePulse = true;
+      if (y?.etr2) t.etrClock = { edge: edge(get(`${ip}.ClockPolarity`) ?? "") === "falling" ? "falling" : "rising", divider: divider(get(`${ip}.ClockPrescaler`) ?? "") };
+      if (y?.mode && y.trigger) {
+        t.slave = { mode: y.mode, trigger: y.trigger, edge: edge(get(`${ip}.TriggerPolarity`) ?? "") };
+        if (y.trigger === "etrf") t.slave.divider = divider(get(`${ip}.TriggerPrescaler`) ?? "");
+      }
+      const trgo = /^TIM_TRGO_(\w+)$/.exec(get(`${ip}.TIM_MasterOutputTrigger`) ?? "")?.[1].toLowerCase();
+      if (trgo && trgo !== "reset" && hasTrgo(ip)) t.trgo = trgo as Trgo;
       for (let ch = 1; ch <= t.channels.length; ch++) {
         const key = `PWM Generation${ch} CH${ch}`;
         const pinned = Object.values(c.pins).some((v) => v.signal === `${ip}_CH${ch}`);
-        if (!pinned) continue;
+        if (!pinned || timInputs(ip, t).includes(`${ip}_CH${ch}`)) continue;
         const x = defaultChannel();
         x.pulse = num(`${ip}.Pulse-${key}`, 0);
         x.pwmMode = /PWM2/.test(get(`${ip}.OCMode_PWM-${key}`) ?? "") ? 2 : 1;
@@ -284,7 +318,7 @@ export function parseIoc(text: string): IocResult {
     else if ((TIMS as readonly string[]).includes(ip)) {
       const t = (c.tim[ip as TimName] ??= defaultTim(ip));
       const ch = Number(/_CH(\d)$/.exec(v.signal)?.[1] ?? 0);
-      if (ch && !t.channels[ch - 1]) t.channels[ch - 1] = defaultChannel();
+      if (ch && !t.channels[ch - 1] && !timInputs(ip, t).includes(v.signal)) t.channels[ch - 1] = defaultChannel();
     } else if (ip === "ADC1" && !c.adc.ADC1) {
       const a = defaultAdc();
       for (const q of Object.values(c.pins)) {
@@ -357,6 +391,25 @@ export function parseIoc(text: string): IocResult {
 const hz = (n: number) => String(Math.round(n));
 
 /** The .ioc of a configuration (CubeMX 6 layout, keys sorted). */
+/** Names CubeMX gives the trigger sources and slave modes. */
+const IOC_TRIGGER: Record<TriggerSource, string> = { itr0: "ITR0", itr1: "ITR1", itr2: "ITR2", itr3: "ITR3", ti1f_ed: "TI1_ED", ti1fp1: "TI1FP1", ti2fp2: "TI2FP2", etrf: "ETR" };
+const triggerOf = (mode: string) => (Object.keys(IOC_TRIGGER) as TriggerSource[]).find((k) => mode.endsWith(`TriggerSource_${IOC_TRIGGER[k]}`));
+const SLAVE_MODES: [SlaveMode, string][] = [["external1", "Clock"], ["reset", "Reset"], ["gated", "Gated"], ["trigger", "Trigger"]];
+
+/** A timer's virtual pins (its clock source, slave mode, one pulse), with their modes. */
+function timVirtual(name: TimName, v?: TimConfig): [string, string][] {
+  if (!v) return [];
+  const out: [string, string][] = [];
+  if (internalClock(v)) out.push([`VP_${name}_VS_ClockSourceINT`, "Internal"]);
+  if (v.slave) {
+    const vp = SLAVE_MODES.find(([m]) => m === v.slave!.mode)![1];
+    if (/^itr/.test(v.slave.trigger)) out.push([`VP_${name}_VS_ClockSourceITR`, `TriggerSource_${IOC_TRIGGER[v.slave.trigger]}`]);
+    out.push([`VP_${name}_VS_ControllerMode${vp}`, `${vp} Mode`]);
+  }
+  if (v.onePulse) out.push([`VP_${name}_VS_OPM`, "OPM_bit"]);
+  return out;
+}
+
 export function exportIoc(c: CubeConfig, opts: { cubeMxVersion?: string } = {}): string {
   const m = new Map<string, string>();
   const set = (k: string, v: string | number | boolean) => m.set(k, String(v));
@@ -370,7 +423,7 @@ export function exportIoc(c: CubeConfig, opts: { cubeMxVersion?: string } = {}):
   const pins: string[] = [];
   for (const pp of PACKAGE_PINS) if (c.pins[pp.name]) pins.push(pp.name);
   const virtual: string[] = [];
-  for (const t of TIMS) if (c.tim[t]) virtual.push(`VP_${t}_VS_ClockSourceINT`);
+  for (const t of TIMS) for (const [vp] of timVirtual(t, c.tim[t])) virtual.push(vp);
   virtual.push("VP_SYS_VS_Systick");
   [...pins.map(iocPinName), ...virtual].forEach((n, i) => set(`Mcu.Pin${i}`, n));
   set("Mcu.PinsNb", pins.length + virtual.length);
@@ -380,11 +433,13 @@ export function exportIoc(c: CubeConfig, opts: { cubeMxVersion?: string } = {}):
     const n = iocPinName(pin);
     const params: string[] = [];
     let signal = v.signal;
-    const tch = /^(TIM\d+)_(CH[1-4])$/.exec(signal);
+    const tch = /^(TIM\d+)_(CH[1-4]|ETR)$/.exec(signal);
     if (tch) {
-      signal = `S_${signal}${tch[2] === "CH1" && (tch[1] === "TIM2") ? "_ETR" : ""}`;
+      signal = tch[1] === "TIM2" && /^(CH1|ETR)$/.test(tch[2]) ? "S_TIM2_CH1_ETR" : `S_${signal}`;
       const ch = tch[2].slice(2);
-      set(`SH.${signal}.0`, `${v.signal},PWM Generation${ch} CH${ch}`);
+      const tv = c.tim[tch[1] as TimName];
+      const input = tch[2] === "ETR" ? (tv?.slave?.trigger === "etrf" ? "TriggerSource_ETR" : "ClockSourceETR_Mode2") : tv && timInputs(tch[1], tv).includes(v.signal) ? `TriggerSource_${IOC_TRIGGER[tv.slave!.trigger]}` : null;
+      set(`SH.${signal}.0`, `${v.signal},${input ?? `PWM Generation${ch} CH${ch}`}`);
       set(`SH.${signal}.ConfNb`, 1);
     }
     const adc = /^ADC1_IN(\d+)$/.exec(signal);
@@ -453,9 +508,10 @@ export function exportIoc(c: CubeConfig, opts: { cubeMxVersion?: string } = {}):
     if (mode) set(`${n}.Mode`, mode);
   }
   for (const t of TIMS) {
-    if (!c.tim[t]) continue;
-    set(`VP_${t}_VS_ClockSourceINT.Mode`, "Internal");
-    set(`VP_${t}_VS_ClockSourceINT.Signal`, `${t}_VS_ClockSourceINT`);
+    for (const [vp, mode] of timVirtual(t, c.tim[t])) {
+      set(`${vp}.Mode`, mode);
+      set(`${vp}.Signal`, vp.slice(3));
+    }
   }
   set("VP_SYS_VS_Systick.Mode", "SysTick");
   set("VP_SYS_VS_Systick.Signal", "SYS_VS_Systick");
@@ -509,6 +565,20 @@ export function exportIoc(c: CubeConfig, opts: { cubeMxVersion?: string } = {}):
       set(`${t}.RepetitionCounter`, v.repetition ?? 0);
       params.push("RepetitionCounter");
     }
+    const put = (k: string, x: string) => {
+      set(`${t}.${k}`, x);
+      params.push(k);
+    };
+    const etr = (e: string) => (e === "falling" ? "INVERTED" : "NONINVERTED");
+    if (v.slave && !/^itr|_ed$/.test(v.slave.trigger)) {
+      put("TriggerPolarity", `TIM_TRIGGERPOLARITY_${v.slave.trigger === "etrf" ? etr(v.slave.edge) : { rising: "RISING", falling: "FALLING", both: "BOTHEDGE" }[v.slave.edge]}`);
+      if (v.slave.trigger === "etrf") put("TriggerPrescaler", `TIM_TRIGGERPRESCALER_DIV${v.slave.divider ?? 1}`);
+    }
+    if (v.etrClock) {
+      put("ClockPolarity", `TIM_CLOCKPOLARITY_${etr(v.etrClock.edge)}`);
+      put("ClockPrescaler", `TIM_CLOCKPRESCALER_DIV${v.etrClock.divider}`);
+    }
+    if (v.trgo && v.trgo !== "reset") put("TIM_MasterOutputTrigger", `TIM_TRGO_${v.trgo.toUpperCase()}`);
     v.channels.forEach((ch, i) => {
       if (!ch) return;
       const key = `PWM Generation${i + 1} CH${i + 1}`;

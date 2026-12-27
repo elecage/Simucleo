@@ -60,6 +60,17 @@
 
 ## 현재 상태
 
+### 타이머 슬레이브 모드와 외부 클럭 ✅
+- [x] **슬레이브 모드**(SMCR): 게이트(101), 트리거(110), 외부 클럭 모드 1(111). 리셋(100)과 엔코더(001–011)는 전부터 있었다. 트리거 소스는
+  TI1F_ED, TI1FP1, TI2FP2, ETRF, ITR0–3이고 TIF와 트리거 인터럽트(TIE)도 동작한다
+- [x] **외부 클럭 모드 2**(ECE)와 ETR 핀: TIM1 PA12, TIM2 PA0·PA5·PA15, TIM3 PD2. 극성(ETP)과 1·2·4·8 분주(ETPS)
+- [x] **타이머 연결**: 마스터의 TRGO(CR2.MMS: 리셋, 켜짐, 업데이트, 비교 펄스, OCxREF)가 RM0368 표대로 다른 타이머의 ITRx로 간다. TIM9의
+  ITR2·ITR3은 TIM10·TIM11의 출력이다
+- [x] 설정 도구: 클럭 소스, 슬레이브 모드, 트리거 소스·에지, TRGO, 원 펄스([config-tool.md](config-tool.md#타이머-클럭과-트리거))
+- [x] 예제(배선 포함): `hal-timer-sync`(ETR로 세고 TIM4가 100 ms 동안 문을 여는 주파수 측정기, 버튼 하강 에지로 시작하는 500 ms 원 펄스)
+- 남은 항목: 입력 필터(ICxF, ETF. 모든 에지를 그대로 통과시킨다), TRC 캡처, TI1S(TI1–TI3 XOR), 트리거 DMA 요청(TDE), TRGI로 일어나는
+  COM 이벤트(CCUS), TRGO로 시작하는 ADC 변환
+
 ### M36 완료 (CubeMX식 설정 도구)
 
 ![설정 도구의 코드 생성 탭. USART2 보레이트를 9600으로 바꾸자 main.c에 "+1 −1 USER CODE 4곳 유지", 차이 보기에 huart2.Init.BaudRate = 115200(−)과 9600(+)](images/m36-generate.png)

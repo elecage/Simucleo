@@ -1,7 +1,7 @@
 // Configurations of the M36 tests: one per peripheral (plus the board
 // defaults), for the code generation snapshots (m36.test.ts) and the builds
 // with gcc and the in-browser toolchain (m36-toolchain.test.ts).
-import { assignPin, nucleoDefaults, type CubeConfig } from "../src/cube/config.ts";
+import { assignPin, enablePeripheralWithPins, nucleoDefaults, setTimSync, type CubeConfig } from "../src/cube/config.ts";
 
 /** Configurations for the snapshots, one per peripheral (plus the board defaults). */
 export function snapshotConfigs(): Record<string, CubeConfig> {
@@ -56,6 +56,21 @@ export function snapshotConfigs(): Record<string, CubeConfig> {
   c.nvic.TIM5 = { enabled: true, preempt: 3, sub: 0 };
   c.nvic.TIM1_UP_TIM10 = { enabled: true, preempt: 2, sub: 0 };
   out.tim = c;
+  // PA6 (TIM3, 1 kHz) counted by TIM2 on ETR (PA0) while TIM4 has its 100 ms
+  // gate open; TIM1 counts TIM3's updates; a falling edge on TIM5_CH2 starts TIM5.
+  c = nucleoDefaults("timsync");
+  c = assignPin(c, "PA6", "TIM3_CH1");
+  c.tim.TIM3 = { ...c.tim.TIM3!, prescaler: 83, period: 999, trgo: "update" };
+  c.tim.TIM3.channels[0]!.pulse = 500;
+  c = enablePeripheralWithPins(c, "TIM2");
+  c = setTimSync(c, "TIM2", { etrClock: { edge: "rising", divider: 1 }, slave: { mode: "gated", trigger: "itr3", edge: "rising" } });
+  c = enablePeripheralWithPins(c, "TIM4");
+  c.tim.TIM4 = { ...c.tim.TIM4!, prescaler: 8399, period: 999, onePulse: true, trgo: "enable" };
+  c = enablePeripheralWithPins(c, "TIM1");
+  c = setTimSync(c, "TIM1", { slave: { mode: "external1", trigger: "itr2", edge: "rising" } });
+  c = enablePeripheralWithPins(c, "TIM5");
+  c = setTimSync(c, "TIM5", { slave: { mode: "trigger", trigger: "ti2fp2", edge: "falling" } });
+  out.timsync = c;
   c = nucleoDefaults("adc");
   c = assignPin(c, "PA0", "ADC1_IN0");
   c = assignPin(c, "PA1", "ADC1_IN1", "POT");

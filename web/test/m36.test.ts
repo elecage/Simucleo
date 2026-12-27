@@ -11,7 +11,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { adcChannel, afMacro, afNumber, boardNames, IO_PINS, PACKAGE_PINS, pinFromIoc, pinsFor, signalChoices } from "../src/cube/mcu.ts";
 import { computeClock, defaultClock, latencyFor } from "../src/cube/clock.ts";
-import { assignPin, clone, disablePeripheralWithPins, emptyConfig, enablePeripheralWithPins, hasErrors, labelMacro, nucleoDefaults, pwmInfo, validate, type CubeConfig } from "../src/cube/config.ts";
+import { assignPin, clone, disablePeripheralWithPins, emptyConfig, enablePeripheralWithPins, hasErrors, labelMacro, nucleoDefaults, pwmInfo, setTimSync, validate, type CubeConfig } from "../src/cube/config.ts";
 import { diffLines, diffStats, foldDiff } from "../src/cube/diff.ts";
 import { wiringCheck } from "../src/cube/wiring.ts";
 import { generate, halModules, mainC, mspC, itC } from "../src/cube/codegen.ts";
@@ -610,4 +610,54 @@ test("배선 대조: parts on pins that are not configured, or configured the wr
   // An LED on an input pin is never lit.
   const m3 = wiringCheck(assignPin(c, "PB4", "GPIO_Input"), { PB4: [led] }).map((i) => `${i.pin}:${i.message}`);
   assert.ok(m3.some((m) => m.startsWith("PB4:") && m.includes("GPIO_Output(또는 TIM PWM)") && m.includes("GPIO_Input")), m3.join("\n"));
+});
+
+// ------------------------------------------------------------------ timer slave modes
+
+test("timer triggers: pins follow the choice, the checks catch what the timers cannot do, and generated code selects them", () => {
+  const c = snapshotConfigs().timsync;
+  assert.deepEqual(validate(c), []);
+  assert.equal(c.pins.PA0.signal, "TIM2_ETR");
+  assert.equal(c.pins.PA1.signal, "TIM5_CH2");
+  assert.equal(c.tim.TIM5!.channels[1], null, "an input, not PWM");
+  const m = mainC(c);
+  for (const n of [
+    "sClockSourceConfig.ClockSource = TIM_CLOCKSOURCE_ETRMODE2;\n  sClockSourceConfig.ClockPolarity = TIM_CLOCKPOLARITY_NONINVERTED;",
+    "sSlaveConfig.SlaveMode = TIM_SLAVEMODE_GATED;\n  sSlaveConfig.InputTrigger = TIM_TS_ITR3;\n  if (HAL_TIM_SlaveConfigSynchro(&htim2, &sSlaveConfig)",
+    "sSlaveConfig.SlaveMode = TIM_SLAVEMODE_EXTERNAL1;\n  sSlaveConfig.InputTrigger = TIM_TS_ITR2;",
+    "sSlaveConfig.SlaveMode = TIM_SLAVEMODE_TRIGGER;\n  sSlaveConfig.InputTrigger = TIM_TS_TI2FP2;\n  sSlaveConfig.TriggerPolarity = TIM_TRIGGERPOLARITY_FALLING;",
+    "HAL_TIM_OnePulse_Init(&htim4, TIM_OPMODE_SINGLE)",
+    "MasterOutputTrigger = TIM_TRGO_UPDATE;",
+    "MasterOutputTrigger = TIM_TRGO_ENABLE;",
+  ])
+    assert.ok(m.includes(n), `missing: ${n}`);
+  assert.ok(!m.includes("HAL_TIM_ConfigClockSource(&htim1,"), "external clock mode 1 replaces the internal clock");
+  // Inputs are set up with the timer, outputs after PWM init.
+  const msp = mspC(c);
+  const base = msp.slice(msp.indexOf("HAL_TIM_Base_MspInit"), msp.indexOf("HAL_TIM_MspPostInit(TIM_HandleTypeDef* htim)"));
+  assert.ok(base.includes("TIM2_ETR") && base.includes("TIM5_CH2") && !base.includes("TIM3_CH1"));
+
+  const messages = (x: CubeConfig) => validate(x).map((i) => i.message).join("\n");
+  let x = clone(c);
+  delete x.pins.PA0;
+  assert.match(messages(x), /TIM2_ETR의 핀이 정해지지/);
+  x = clone(c);
+  x.tim.TIM4!.trgo = undefined;
+  assert.match(messages(x), /TIM4의 TRGO가 '리셋'/);
+  x = clone(c);
+  x.tim.TIM5!.slave!.trigger = "etrf";
+  assert.match(messages(x), /ETR 핀이 없습니다/);
+  // Off again: the input's pin is free.
+  assert.equal(setTimSync(c, "TIM5", { slave: undefined }).pins.PA1, undefined);
+});
+
+test("timer triggers survive the .ioc", () => {
+  let c = snapshotConfigs().timsync;
+  c = setTimSync(enablePeripheralWithPins(c, "TIM9"), "TIM9", { slave: { mode: "external1", trigger: "itr1", edge: "rising" } });
+  c = setTimSync(c, "TIM4", { slave: { mode: "reset", trigger: "ti1f_ed", edge: "rising" } });
+  c = setTimSync(c, "TIM3", { slave: { mode: "trigger", trigger: "etrf", edge: "falling", divider: 4 } });
+  const back = parseIoc(exportIoc(c));
+  assert.deepEqual(back.warnings, []);
+  assert.deepEqual(back.config.tim, c.tim);
+  assert.deepEqual(back.config.pins, c.pins);
 });

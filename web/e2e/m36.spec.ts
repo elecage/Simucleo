@@ -227,17 +227,90 @@ test("a timer's external clock and slave mode: the pins follow, and the pin menu
   await panel(page).getByLabel("TIM2 슬레이브 모드").selectOption("gated");
   await panel(page).getByLabel("TIM2 트리거 소스").selectOption("itr2");
   await expect(panel(page).getByLabel("TIM2 트리거 소스").locator("option:checked")).toHaveText("ITR2 (TIM3)");
-  if (process.env.SHOT) await panel(page).screenshot({ path: process.env.SHOT });
+  if (process.env.SHOT) await panel(page).screenshot({ path: `${process.env.SHOT}-sync.png` });
   await expect(page.getByTestId("config-status")).toHaveText("오류 없음");
+  await context.close();
+});
+
+test("capture, encoder, complementary outputs, ADC triggers with DMA, the RTC and the watchdogs from the forms", async ({ browser }) => {
+  const context = await browser.newContext({ locale: "ko-KR", viewport: { width: 1400, height: 820 } });
+  const page = await context.newPage();
+  await page.goto("/");
+  await openCodeTab(page);
+  await page.getByTestId("new-cube").click();
+  const p = panel(page);
+  const shot = async (n: string) => {
+    if (process.env.SHOT) await p.screenshot({ path: `${process.env.SHOT}-${n}.png` });
+  };
+  await p.getByRole("tab", { name: "주변장치" }).click();
+  const open = async (name: string) => {
+    await p.locator(`button[data-peripheral="${name}"]`).click();
+    await p.getByLabel(`${name} 사용`).check();
+  };
+  await open("TIM3");
+  await p.getByLabel("TIM3 클럭 소스").selectOption("enc");
+  await expect(p.getByLabel("TIM3_CH1 핀")).toHaveValue("PA6");
+  await expect(p.getByLabel("TIM3_CH2 핀")).toHaveValue("PA7");
+  await p.getByLabel("TIM3 엔코더 입력 필터").fill("5");
+  await expect(p.locator("[data-channel='2']")).toContainText("엔코더 입력");
+  await shot("enc");
+  await open("TIM2");
+  await p.getByLabel("TIM2_CH2 모드").selectOption("ic");
+  await p.getByLabel("TIM2_CH2 캡처 에지").selectOption("both");
+  await p.getByLabel("TIM2_CH1 모드").selectOption("ic:indirect");
+  await expect(p.getByLabel("TIM2_CH1 핀")).toHaveValue("");
+  await p.getByLabel("TIM2_CH3 모드").selectOption("oc:toggle");
+  await p.getByLabel("TIM2_CH3 펄스").fill("500");
+  // Another pin for the capture keeps its settings.
+  await p.getByLabel("TIM2_CH2 핀").selectOption("PB3");
+  await expect(p.getByLabel("TIM2_CH2 캡처 에지")).toHaveValue("both");
+  await expect(p.getByLabel("TIM2_CH1 모드")).toHaveValue("ic:indirect");
+  await shot("ic");
+  await open("TIM1");
+  await p.getByLabel("TIM1_CH1 핀").selectOption("PA8");
+  await p.getByLabel("TIM1_CH1N 핀").selectOption("PB13");
+  await p.getByLabel("TIM1 데드타임").fill("42");
+  await open("TIM4");
+  await p.getByLabel("TIM4 TRGO").selectOption("update");
+  await p.locator('button[data-peripheral="ADC1"]').click();
+  await p.getByLabel("ADC1 TEMPSENSOR").check();
+  await p.getByLabel("ADC1 VREFINT").check();
+  await p.locator("[data-group=regular] li").last().getByRole("button", { name: "주입 변환으로" }).click();
+  await expect(p.locator("[data-group=injected]")).toContainText("VREFINT");
+  await p.getByLabel("ADC1 주입 트리거", { exact: true }).selectOption("T4_TRGO");
+  await p.getByLabel("ADC1 DMA", { exact: true }).check();
+  await p.getByLabel("ADC1 DMA 우선순위").selectOption("high");
+  await shot("adc");
+  await open("RTC");
+  await p.getByLabel("RTC 시작 시각").fill("12:34:56");
+  await p.getByLabel("깨우기 타이머").check();
+  await p.getByLabel("알람 A").check();
+  await p.getByLabel("알람 초").fill("10");
+  await shot("rtc");
+  await p.getByLabel("RTC 클럭").selectOption("LSI");
+  await open("IWDG");
+  await open("WWDG");
+  await shot("wwdg");
+  await open("CRC");
+  await expect(page.getByTestId("config-status")).toHaveText("오류 없음");
+  await p.getByRole("tab", { name: "코드 생성" }).click();
+  await page.getByTestId("generate").click();
+  await expect(page.getByTestId("generated")).toBeVisible();
+  await closePanel(page);
+  for (const text of ["sConfig.IC1Filter = 5;", "sBreakDeadTimeConfig.DeadTime = 42;", "ADC_EXTERNALTRIGINJECCONV_T4_TRGO", "sTime.Hours = 12;", "HAL_WWDG_Init(&hwwdg)"]) await reveal(page, text);
   await context.close();
 });
 
 test("import an .ioc fixture: pins, timers and ADC come in, unsupported parts are warnings", async ({ browser }) => {
   const page = await warmPage(browser);
   await page.getByTestId("open-config").click();
-  await page.getByTestId("ioc-input").setInputFiles("test/data/m36/pwm-adc.ioc");
+  await page.getByTestId("ioc-input").setInputFiles({
+    name: "pwm-adc.ioc",
+    mimeType: "text/plain",
+    buffer: Buffer.from(readFileSync("test/data/m36/pwm-adc.ioc", "utf8").replace("Mcu.IPNb=8", "Mcu.IP8=USB_OTG_FS\nMcu.IPNb=9")),
+  });
   await expect(page.getByTestId("config-problems")).toContainText("pwm-adc.ioc을 불러왔습니다");
-  await expect(page.getByTestId("config-problems")).toContainText("DMA: 이 주변장치는 아직 지원하지 않아");
+  await expect(page.getByTestId("config-problems")).toContainText("USB_OTG_FS: 이 주변장치는 아직 지원하지 않아");
   await expect(page.getByLabel("CubeIDE 프로젝트 이름")).toHaveValue("pwm_adc");
   await expect(panel(page).locator('[data-pin="PA5"]')).toHaveClass(/set/);
   await expect(panel(page).locator('[data-pin="PA0"]')).toHaveClass(/set/);
@@ -246,6 +319,8 @@ test("import an .ioc fixture: pins, timers and ADC come in, unsupported parts ar
   await expect(page.getByLabel("TIM2_CH1 핀")).toHaveValue("PA5");
   await expect(page.getByLabel("TIM2_CH1 펄스")).toHaveValue("250");
   await expect(page.locator('[data-channel="1"]')).toContainText("1000 Hz · 25.0%");
+  await panel(page).locator('button[data-peripheral="ADC1"]').click();
+  await expect(page.getByLabel("ADC1 DMA 스트림")).toHaveValue("DMA2_Stream0");
   await panel(page).getByRole("tab", { name: "클럭" }).click();
   await expect(page.getByLabel("PLL 소스")).toHaveValue("HSE");
   await expect(panel(page).locator('[data-node="vcoIn"]')).toContainText("2 MHz");

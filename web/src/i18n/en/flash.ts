@@ -6,6 +6,8 @@ export const FLASH: Record<string, string> = {
   "리셋 버튼 (NRST)": "reset button (NRST)",
   "소프트웨어 리셋 (SYSRESETREQ)": "software reset (SYSRESETREQ)",
   "워치독 (IWDG)": "watchdog (IWDG)",
+  "윈도 워치독 (WWDG)": "window watchdog (WWDG)",
+  "대기 모드(Standby)에서 깨어남": "woke from Standby mode",
   "유휴": "Idle",
   "전체 지우는 중": "mass erase",
   "섹터 {n} 지우는 중": "erasing sector {n}",

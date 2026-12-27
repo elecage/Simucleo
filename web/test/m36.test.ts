@@ -11,7 +11,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { adcChannel, afMacro, afNumber, boardNames, IO_PINS, PACKAGE_PINS, pinFromIoc, pinsFor, signalChoices } from "../src/cube/mcu.ts";
 import { computeClock, defaultClock, latencyFor } from "../src/cube/clock.ts";
-import { assignPin, clone, disablePeripheralWithPins, emptyConfig, enablePeripheralWithPins, hasErrors, labelMacro, nucleoDefaults, pwmInfo, setTimSync, validate, type CubeConfig } from "../src/cube/config.ts";
+import { iwdgMs, setDma, setRtcClock, assignPin, clone, disablePeripheralWithPins, emptyConfig, enablePeripheralWithPins, hasErrors, labelMacro, nucleoDefaults, pwmInfo, setTimSync, validate, type CubeConfig } from "../src/cube/config.ts";
 import { diffLines, diffStats, foldDiff } from "../src/cube/diff.ts";
 import { wiringCheck } from "../src/cube/wiring.ts";
 import { generate, halModules, mainC, mspC, itC } from "../src/cube/codegen.ts";
@@ -69,7 +69,8 @@ test("alternate functions: the AF number of a signal on a pin, the pins a signal
   // The pin menu: GPIO modes, EXTI of its line, ADC input, AFs (unsupported marked).
   const pa7 = signalChoices("PA7").map((s) => s.signal);
   assert.deepEqual(pa7, ["GPIO_Input", "GPIO_Output", "GPIO_Analog", "GPXTI7", "ADC1_IN7", "TIM1_CH1N", "TIM3_CH2", "SPI1_MOSI"]);
-  assert.equal(signalChoices("PA7").find((s) => s.signal === "TIM1_CH1N")?.unsupported, true);
+  assert.equal(signalChoices("PA0").find((s) => s.signal === "USART2_CTS")?.unsupported, true);
+  assert.equal(signalChoices("PA7").find((s) => s.signal === "TIM1_CH1N")?.unsupported, undefined);
   assert.equal(signalChoices("PA7").find((s) => s.signal === "TIM3_CH2")?.unsupported, undefined);
 });
 
@@ -133,7 +134,7 @@ test("conflicts: a signal on two pins, an AF the pin lacks, a shared EXTI line, 
   c = nucleoDefaults();
   c.pins.PB2 = { signal: "ADC1_IN3" };
   assert.ok(msgs(c).some((m) => m.includes("아날로그 입력이 없는 핀")), msgs(c).join("\n"));
-  c = assignPin(nucleoDefaults(), "PA7", "TIM1_CH1N");
+  c = assignPin(nucleoDefaults(), "PA0", "USART2_CTS");
   assert.ok(msgs(c).some((m) => m.startsWith("warning:") && m.includes("아직 만들지 않습니다")), msgs(c).join("\n"));
   // A UART baud rate the bus clock cannot make closely.
   c = nucleoDefaults();
@@ -366,8 +367,9 @@ test(".ioc fixtures parse into the model with Korean warnings for what is left o
   assert.equal(pwm.config.clock.pllSource, "HSE");
   assert.equal(computeClock(pwm.config.clock).vcoIn, 2_000_000);
   assert.equal(pwm.config.usart.USART2?.baud, 9600);
-  assert.ok(pwm.warnings.some((w) => w.startsWith("DMA:")), pwm.warnings.join("\n"));
-  assert.ok(pwm.warnings.some((w) => w.includes("DMA2_Stream0")), pwm.warnings.join("\n"));
+  assert.deepEqual(pwm.config.dma, { ADC1: { stream: "DMA2_Stream0", circular: true, priority: "low" } });
+  assert.deepEqual(pwm.config.nvic.DMA2_Stream0, { enabled: true, preempt: 0, sub: 0 });
+  assert.deepEqual(pwm.warnings, []);
   assert.deepEqual(validate(pwm.config).filter((i) => i.severity === "error"), []);
 
   const bus = parseIoc(fixture("sensors-bus.ioc"));
@@ -607,6 +609,11 @@ test("배선 대조: parts on pins that are not configured, or configured the wr
   assert.ok(m2.some((m) => m.startsWith("PB2:") && m.includes("ADC 입력이 없습니다")), m2.join("\n"));
   assert.ok(m2.some((m) => m.startsWith("PA5:") && m.includes("버튼")), m2.join("\n"));
   assert.deepEqual(wiringCheck(assignPin(c, "PB3", "GPIO_Output"), { PB3: [led] }), []);
+  // A captured or encoder pin is an input, a complementary output an output.
+  const modes = snapshotConfigs().timmodes;
+  const pinOf = (sig: string) => Object.entries(modes.pins).find(([, p]) => p.signal === sig)![0];
+  assert.deepEqual(wiringCheck(modes, { [pinOf("TIM3_CH1")]: [btn], [pinOf("TIM2_CH1")]: [btn], PB13: [led] }), []);
+  assert.equal(wiringCheck(modes, { [pinOf("TIM2_CH1")]: [led] }).length, 1);
   // An LED on an input pin is never lit.
   const m3 = wiringCheck(assignPin(c, "PB4", "GPIO_Input"), { PB4: [led] }).map((i) => `${i.pin}:${i.message}`);
   assert.ok(m3.some((m) => m.startsWith("PB4:") && m.includes("GPIO_Output(또는 TIM PWM)") && m.includes("GPIO_Input")), m3.join("\n"));
@@ -660,4 +667,117 @@ test("timer triggers survive the .ioc", () => {
   assert.deepEqual(back.warnings, []);
   assert.deepEqual(back.config.tim, c.tim);
   assert.deepEqual(back.config.pins, c.pins);
+});
+
+test("timer modes: encoder, input capture, output compare, complementary outputs in the generated code", () => {
+  const c = snapshotConfigs().timmodes;
+  assert.deepEqual(validate(c), []);
+  assert.equal(c.pins.PA6.signal, "TIM3_CH1");
+  assert.equal(c.pins.PA7.signal, "TIM3_CH2");
+  assert.equal(Object.values(c.pins).filter((p) => /^TIM2_CH/.test(p.signal)).length, 1, "both captures read CH1's pin");
+  assert.equal(c.tim.TIM4!.channels[1]!.ocMode, "timing");
+  assert.ok(!Object.values(c.pins).some((p) => p.signal === "TIM4_CH2"), "a bare interrupt needs no pin");
+  const m = mainC(c);
+  for (const n of [
+    "sConfig.EncoderMode = TIM_ENCODERMODE_TI12;\n  sConfig.IC1Polarity = TIM_ICPOLARITY_RISING;",
+    "sConfig.IC2Polarity = TIM_ICPOLARITY_FALLING;",
+    "if (HAL_TIM_Encoder_Init(&htim3, &sConfig) != HAL_OK)",
+    "sSlaveConfig.TriggerFilter = 3;",
+    "sConfigIC.ICSelection = TIM_ICSELECTION_INDIRECTTI;",
+    "HAL_TIM_IC_ConfigChannel(&htim2, &sConfigIC, TIM_CHANNEL_2)",
+    "sConfigOC.OCMode = TIM_OCMODE_TOGGLE;\n  sConfigOC.Pulse = 50;",
+    "HAL_TIM_OC_ConfigChannel(&htim4, &sConfigOC, TIM_CHANNEL_2)",
+    "sBreakDeadTimeConfig.DeadTime = 84;\n  sBreakDeadTimeConfig.BreakState = TIM_BREAK_ENABLE;",
+  ])
+    assert.ok(m.includes(n), `missing: ${n}`);
+  assert.ok(!m.includes("HAL_TIM_Base_Init(&htim3)"), "the encoder's init replaces the time base's");
+  assert.match(mspC(c), /void HAL_TIM_Encoder_MspInit\(TIM_HandleTypeDef\* htim_encoder\)/);
+
+  const messages = (x: CubeConfig) => validate(x).map((i) => i.message).join("\n");
+  let x = clone(c);
+  delete x.pins[Object.entries(x.pins).find(([, p]) => p.signal === "TIM2_CH1")![0]];
+  assert.match(messages(x), /TIM2 CH2: 캡처할 입력 TIM2_CH1의 핀/);
+  x = clone(c);
+  x.tim.TIM2!.channels[0]!.capture!.filter = 16;
+  assert.match(messages(x), /입력 필터 16/);
+  // Freeing the captured pin takes both captures away; the encoder off frees its pins.
+  x = assignPin(c, Object.entries(c.pins).find(([, p]) => p.signal === "TIM2_CH1")![0], null);
+  assert.deepEqual(x.tim.TIM2!.channels, [null, null, null, null]);
+  x = setTimSync(c, "TIM3", { encoder: undefined });
+  assert.ok(!Object.values(x.pins).some((p) => /^TIM3_/.test(p.signal)));
+  // CH1 keeps its channel while CH1N is freed.
+  assert.ok(assignPin(c, "PB13", null).tim.TIM1!.channels[0]);
+  assert.equal(assignPin(c, "PB14", null).tim.TIM1!.channels[1], null);
+});
+
+test("ADC triggers, injected conversions and DMA: the checks and the generated code", () => {
+  const c = snapshotConfigs().adctrig;
+  assert.deepEqual(validate(c), []);
+  assert.deepEqual(c.dma, { ADC1: { stream: "DMA2_Stream0", circular: true, priority: "low" } });
+  const m = mainC(c);
+  for (const n of [
+    "ExternalTrigConvEdge = ADC_EXTERNALTRIGCONVEDGE_RISING;\n  hadc1.Init.ExternalTrigConv = ADC_EXTERNALTRIGCONV_T3_TRGO;",
+    "DMAContinuousRequests = ENABLE;",
+    "sConfig.Channel = ADC_CHANNEL_TEMPSENSOR;",
+    "sConfigInjected.ExternalTrigInjecConv = ADC_EXTERNALTRIGINJECCONV_T4_TRGO;",
+    "  MX_GPIO_Init();\n  MX_DMA_Init();\n",
+    "HAL_NVIC_EnableIRQ(DMA2_Stream0_IRQn);",
+  ])
+    assert.ok(m.includes(n), `missing: ${n}`);
+  assert.match(mspC(c), /__HAL_LINKDMA\(hadc, DMA_Handle, hdma_adc1\);/);
+
+  const messages = (x: CubeConfig) => validate(x).map((i) => i.message).join("\n");
+  let x = clone(c);
+  x.tim.TIM3!.trgo = undefined;
+  assert.match(messages(x), /ADC1: TIM3의 TRGO가 '리셋'/);
+  delete x.tim.TIM3;
+  assert.match(messages(x), /ADC1: 트리거를 보낼 TIM3/);
+  x = clone(c);
+  x.adc.ADC1!.trigger!.source = "T2_CC2";
+  x.tim.TIM2 = clone(c.tim.TIM3!);
+  assert.match(messages(x), /TIM2의 CH2에 PWM이나 출력 비교/);
+  x = clone(c);
+  x.adc.ADC1!.ranks[1].sampling = 84;
+  assert.match(messages(x), /TEMPSENSOR: 샘플링 시간이 4.0 µs/);
+  // Two requests on one stream; a second one takes a free stream by itself.
+  x = setDma(enablePeripheralWithPins(c, "SPI1"), "SPI1_RX", {});
+  assert.equal(x.dma!.SPI1_RX.stream, "DMA2_Stream2");
+  x = setDma(x, "SPI1_RX", { stream: "DMA2_Stream0" });
+  assert.match(messages(x), /DMA2_Stream0을 ADC1과 SPI1_RX가 함께 쓸 수 없습니다/);
+  // Off with its peripheral, and its interrupt with it.
+  x = disablePeripheralWithPins(c, "ADC1");
+  assert.equal(x.dma, undefined);
+  assert.equal(x.nvic.DMA2_Stream0, undefined);
+});
+
+test("RTC, watchdogs and CRC: their clocks, checks and generated code", () => {
+  const c = snapshotConfigs().system;
+  assert.deepEqual(validate(c), []);
+  assert.equal(c.pins.PC14.signal, "RCC_OSC32_IN");
+  const m = mainC(c);
+  for (const n of [
+    "OscillatorType = RCC_OSCILLATORTYPE_HSI|RCC_OSCILLATORTYPE_LSI|RCC_OSCILLATORTYPE_LSE;",
+    "sTime.Hours = 23;",
+    "sDate.WeekDay = RTC_WEEKDAY_THURSDAY;\n  sDate.Month = RTC_MONTH_DECEMBER;",
+    "sAlarm.AlarmMask = RTC_ALARMMASK_DATEWEEKDAY|RTC_ALARMMASK_HOURS|RTC_ALARMMASK_MINUTES;",
+    "HAL_RTCEx_SetWakeUpTimer_IT(&hrtc, 0, RTC_WAKEUPCLOCK_CK_SPRE_16BITS)",
+    "hwwdg.Init.EWIMode = WWDG_EWI_ENABLE;",
+    "HAL_CRC_Init(&hcrc)",
+  ])
+    assert.ok(m.includes(n), `missing: ${n}`);
+  assert.ok(m.indexOf("  MX_WWDG_Init();") > m.indexOf("  MX_RTC_Init();"), "the watchdogs start last");
+  assert.equal(iwdgMs(c.iwdg!), 1000);
+  const messages = (x: CubeConfig) => validate(x).map((i) => i.message).join("\n");
+  const lsi = setRtcClock(c, "LSI");
+  assert.equal(lsi.pins.PC14, undefined);
+  assert.deepEqual(validate(lsi), [], "the LSI's prescalers make 1 Hz");
+  assert.equal(setRtcClock(lsi, "LSE").pins.PC15.signal, "RCC_OSC32_OUT");
+  const x = clone(c);
+  x.rtc!.syncPrediv = 100;
+  x.nvic.RTC_Alarm.enabled = false;
+  x.wwdg!.counter = 20;
+  assert.match(messages(x), /초 클럭이 2.535 Hz/);
+  assert.match(messages(x), /RTC_Alarm_IRQn을 켜세요/);
+  assert.match(messages(x), /WWDG: 카운터와 윈도/);
+  assert.equal(disablePeripheralWithPins(c, "RTC").pins.PC14, undefined);
 });

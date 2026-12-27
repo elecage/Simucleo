@@ -22,6 +22,10 @@ export function resetCauseText(c: FlashFrame["resetCause"]): string {
       return t("소프트웨어 리셋 (SYSRESETREQ)");
     case "watchdog":
       return t("워치독 (IWDG)");
+    case "window":
+      return t("윈도 워치독 (WWDG)");
+    case "standby":
+      return t("대기 모드(Standby)에서 깨어남");
   }
 }
 

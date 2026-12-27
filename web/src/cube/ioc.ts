@@ -6,7 +6,17 @@
 // that CubeMX/CubeIDE opens it. Pure; round trips are unit tested.
 import { computeClock, type ClockConfig } from "./clock.ts";
 import {
+  ADC_INJECTED_TRIGGERS,
+  ADC_INTERNAL,
+  ADC_TRIGGERS,
+  captureInputs,
+  captureSignal,
   defaultAdc,
+  defaultCapture,
+  defaultEncoder,
+  defaultIwdg,
+  defaultRtc,
+  defaultWwdg,
   defaultChannel,
   defaultI2c,
   defaultSpi,
@@ -19,18 +29,26 @@ import {
   TIMS,
   USARTS,
   usedIrqs,
+  type AdcRank,
+  type AdcTrigger,
   type CubeConfig,
+  type DmaConfig,
+  type OcMode,
   type PinConfig,
   hasTrgo,
+  isOutput,
+  type TimChannel,
   internalClock,
   timInputs,
   type EtrDivider,
   type SlaveMode,
+  type TriggerEdge,
   type TimConfig,
   type TimName,
   type Trgo,
   type TriggerSource,
 } from "./config.ts";
+import { DMA_REQUESTS, dmaPeripheral } from "./dma.ts";
 import { adcChannel, iocPinName, MCU, pinFromIoc, PACKAGE_PINS } from "./mcu.ts";
 import { DEFAULT_PACK, PACKS } from "./packs.ts";
 import { t } from "../i18n/index.ts";
@@ -75,7 +93,7 @@ export interface IocResult {
 }
 
 /** Keys the tool reads or rewrites itself (not reported as unsupported). */
-const META = /^(File|KeepUserPlacement|Mcu|MxCube|MxDb|ProjectManager|board|boardIOC|isbadioc|SH|VP_SYS_VS_Systick|NVIC|RCC|PWR|SYS|GPIO|CAD|PinOutPanel)\b/;
+const META = /^(File|KeepUserPlacement|Mcu|MxCube|MxDb|ProjectManager|board|boardIOC|isbadioc|SH|Dma|VP_SYS_VS_Systick|NVIC|RCC|PWR|SYS|GPIO|CAD|PinOutPanel)\b/;
 
 const enumTail = (v: string | undefined, prefix: RegExp) => v?.replace(prefix, "");
 
@@ -105,9 +123,16 @@ export function parseIoc(text: string): IocResult {
 
   // Shared signals (SH.S_TIM2_CH1_ETR.0=TIM2_CH1,PWM Generation1 CH1).
   const shared = new Map<string, string>();
+  // Timer channel modes of the shared and the virtual pins: `TIM3` → `Input_Capture1_from_TI1`, …
+  const timModes = new Map<string, string[]>();
+  const modeOf = (tim: string) => timModes.get(tim) ?? timModes.set(tim, []).get(tim)!;
   for (const [k, v] of p) {
-    const m = /^SH\.([^.]+)\.0$/.exec(k);
-    if (m) shared.set(m[1], v);
+    const m = /^SH\.([^.]+)\.(\d+)$/.exec(k);
+    if (!m) continue;
+    const tim = /^(TIM\d+)_\w+,(.*)$/.exec(v);
+    if (tim) modeOf(tim[1]).push(tim[2]);
+    // A pin can feed a trigger and captures at once: the trigger decides here.
+    if (m[2] === "0" || /TriggerSource|ClockSource/.test(v)) shared.set(m[1], v);
   }
 
   // Pins.
@@ -116,6 +141,7 @@ export function parseIoc(text: string): IocResult {
   // Slave modes and trigger sources, from the virtual and the shared pins.
   const syncs = new Map<string, { mode?: SlaveMode; trigger?: TriggerSource; etr2?: boolean; onePulse?: boolean }>();
   const syncOf = (tim: string) => syncs.get(tim) ?? syncs.set(tim, {}).get(tim)!;
+  const rtcModes = new Set<string>();
   for (const name of pinNames) {
     if (/^VP_/.test(name)) {
       const sig = get(`${name}.Signal`) ?? "";
@@ -126,6 +152,18 @@ export function parseIoc(text: string): IocResult {
         if (sync[2] === "OPM") y.onePulse = true;
         else if (sync[2] === "ClockSourceITR") y.trigger = triggerOf(mode);
         else y.mode = SLAVE_MODES.find(([, vp]) => sync[2] === `ControllerMode${vp}`)?.[0];
+        continue;
+      }
+      // Output compare without a pin, internal ADC channels, the RTC, the watchdogs, the CRC unit.
+      const noOut = /^(TIM\d+)_VS_no_output(\d)$/.exec(sig);
+      if (noOut) {
+        modeOf(noOut[1]).push(`Output Compare${noOut[2]} No Output`);
+        continue;
+      }
+      if (/^(ADC1_(TempSens|Vref|Vbat)_Input|(RTC|IWDG|WWDG|CRC)_VS_\w+)$/.test(sig)) {
+        const rtc = /^RTC_VS_RTC_(\w+)$/.exec(sig)?.[1] ?? "";
+        if (rtc && !/^(Activate|Calendar|WakeUp_intern|Alarm_A_Intern)$/.test(rtc)) warnings.push(t("가상 핀 {name}({signal})은(는) 지원하지 않아 건너뜁니다.", { name, signal: sig }));
+        else if (rtc) rtcModes.add(rtc);
         continue;
       }
       const vt = /^(TIM\d+)_VS_ClockSourceINT$/.exec(sig);
@@ -154,8 +192,8 @@ export function parseIoc(text: string): IocResult {
       const trigger = triggerOf(mode);
       if (/ClockSourceETR_Mode2/.test(mode)) syncOf(timName).etr2 = true;
       else if (trigger) syncOf(timName).trigger = trigger;
-      else if (!/PWM Generation/.test(mode)) {
-        warnings.push(t("{pin}: {signal}의 모드 '{mode}'은(는) 아직 지원하지 않습니다(PWM 출력과 트리거·클럭 입력만). 그래서 이 핀 설정도 가져오지 않습니다.", { pin, signal, mode: mode.split(",")[1] ?? "?" }));
+      else if (!/PWM Generation|Output Compare|Input_Capture|Encoder_Interface/.test(mode)) {
+        warnings.push(t("{pin}: {signal}의 모드 '{mode}'은(는) 아직 지원하지 않습니다(PWM·출력 비교·입력 캡처·엔코더와 트리거·클럭 입력만). 그래서 이 핀 설정도 가져오지 않습니다.", { pin, signal, mode: mode.split(",")[1] ?? "?" }));
         continue;
       }
     }
@@ -190,7 +228,7 @@ export function parseIoc(text: string): IocResult {
     }
     // Pins whose peripheral the tool does not have (OTG, RTC, I2S, …).
     const peri = /^([A-Z]+\d*)_/.exec(signal)?.[1];
-    const known = /^(GPIO_|GPXTI|ADC1_IN|USART[126]_|I2C[123]_|SPI[123]_|TIM(1|2|3|4|5|9|10|11)_CH|TIM[123]_ETR|SYS_|RCC_OSC)/.test(signal);
+    const known = /^(GPIO_|GPXTI|ADC1_IN|USART[126]_|I2C[123]_|SPI[123]_|TIM(1|2|3|4|5|9|10|11)_CH|TIM[123]_ETR|TIM1_BKIN|SYS_|RCC_OSC)/.test(signal);
     if (!known) {
       warnings.push(t("{pin}: 신호 {signal|은/는} 지원하지 않아 건너뜁니다.", { pin, signal }));
       if (peri) ipSeen.add(peri);
@@ -243,65 +281,153 @@ export function parseIoc(text: string): IocResult {
       s.firstBit = /LSB/.test(get(`${ip}.FirstBit`) ?? "") ? "lsb" : "msb";
       c.spi[ip as (typeof SPIS)[number]] = s;
     } else if ((TIMS as readonly string[]).includes(ip)) {
-      const t = c.tim[ip as TimName] ?? defaultTim(ip);
-      t.prescaler = num(`${ip}.Prescaler`, 0);
-      t.period = num(`${ip}.Period`, t.period);
+      const tim = c.tim[ip as TimName] ?? defaultTim(ip);
+      tim.prescaler = num(`${ip}.Prescaler`, 0);
+      tim.period = num(`${ip}.Period`, tim.period);
       const cm = get(`${ip}.CounterMode`) ?? "";
-      t.counterMode = /CENTERALIGNED1/.test(cm) ? "center1" : /CENTERALIGNED2/.test(cm) ? "center2" : /CENTERALIGNED3/.test(cm) ? "center3" : /DOWN/.test(cm) ? "down" : "up";
-      t.autoReloadPreload = /ENABLE/.test(get(`${ip}.AutoReloadPreload`) ?? "");
-      if (ip === "TIM1") t.repetition = num(`${ip}.RepetitionCounter`, 0);
+      tim.counterMode = /CENTERALIGNED1/.test(cm) ? "center1" : /CENTERALIGNED2/.test(cm) ? "center2" : /CENTERALIGNED3/.test(cm) ? "center3" : /DOWN/.test(cm) ? "down" : "up";
+      tim.autoReloadPreload = /ENABLE/.test(get(`${ip}.AutoReloadPreload`) ?? "");
+      if (ip === "TIM1") tim.repetition = num(`${ip}.RepetitionCounter`, 0);
+      if (ip === "TIM1" && num("TIM1.DeadTime", 0)) tim.deadTime = num("TIM1.DeadTime", 0);
       const y = syncs.get(ip);
+      const filter = (key: string) => (num(`${ip}.${key}`, 0) ? { filter: num(`${ip}.${key}`, 0) } : {});
       const edge = (s: string) => (/BOTH/.test(s) ? "both" : /FALLING|_INVERTED/.test(s) ? "falling" : "rising");
       const divider = (s: string) => Number(/DIV(\d)$/.exec(s)?.[1] ?? 1) as EtrDivider;
-      if (y?.onePulse) t.onePulse = true;
-      if (y?.etr2) t.etrClock = { edge: edge(get(`${ip}.ClockPolarity`) ?? "") === "falling" ? "falling" : "rising", divider: divider(get(`${ip}.ClockPrescaler`) ?? "") };
+      if (y?.onePulse) tim.onePulse = true;
+      if (y?.etr2) tim.etrClock = { edge: edge(get(`${ip}.ClockPolarity`) ?? "") === "falling" ? "falling" : "rising", divider: divider(get(`${ip}.ClockPrescaler`) ?? ""), ...filter("ClockFilter") };
       if (y?.mode && y.trigger) {
-        t.slave = { mode: y.mode, trigger: y.trigger, edge: edge(get(`${ip}.TriggerPolarity`) ?? "") };
-        if (y.trigger === "etrf") t.slave.divider = divider(get(`${ip}.TriggerPrescaler`) ?? "");
+        tim.slave = { mode: y.mode, trigger: y.trigger, edge: edge(get(`${ip}.TriggerPolarity`) ?? ""), ...filter("TriggerFilter") };
+        if (y.trigger === "etrf") tim.slave.divider = divider(get(`${ip}.TriggerPrescaler`) ?? "");
       }
       const trgo = /^TIM_TRGO_(\w+)$/.exec(get(`${ip}.TIM_MasterOutputTrigger`) ?? "")?.[1].toLowerCase();
-      if (trgo && trgo !== "reset" && hasTrgo(ip)) t.trgo = trgo as Trgo;
-      for (let ch = 1; ch <= t.channels.length; ch++) {
-        const key = `PWM Generation${ch} CH${ch}`;
-        const pinned = Object.values(c.pins).some((v) => v.signal === `${ip}_CH${ch}`);
-        if (!pinned || timInputs(ip, t).includes(`${ip}_CH${ch}`)) continue;
+      if (trgo && trgo !== "reset" && hasTrgo(ip)) tim.trgo = trgo as Trgo;
+      const modes = modeOf(ip);
+      if (modes.includes("Encoder_Interface")) {
+        const e = defaultEncoder();
+        e.count = /TI12$/.test(get(`${ip}.EncoderMode`) ?? "") ? "ti12" : /TI2$/.test(get(`${ip}.EncoderMode`) ?? "") ? "ti2" : "ti1";
+        if (/FALLING/.test(get(`${ip}.IC1Polarity`) ?? "")) e.edge1 = "falling";
+        if (/FALLING/.test(get(`${ip}.IC2Polarity`) ?? "")) e.edge2 = "falling";
+        tim.encoder = { ...e, ...filter("IC1Filter") };
+      }
+      for (const mode of modes) {
+        const ic = /^Input_Capture(\d)_from_TI(\d)$/.exec(mode);
+        if (ic) {
+          const n = Number(ic[1]);
+          const x = { ...defaultCapture(), edge: edge(get(`${ip}.ICPolarity_CH${n}`) ?? "") as TriggerEdge, divider: divider(get(`${ip}.ICPrescaler_CH${n}`) ?? ""), ...filter(`ICFilter_CH${n}`) };
+          tim.channels[n - 1] = { ...defaultChannel(), mode: "ic", capture: ic[2] === ic[1] ? x : { ...x, indirect: true } };
+        }
+        const oc = /^Output Compare(\d) (No Output|CH\dN?(?: CH\dN)?)$/.exec(mode);
+        if (oc) {
+          const n = Number(oc[1]);
+          const m = (/^TIM_OCMODE_(\w+)$/.exec(get(`${ip}.OCMode_${n}`) ?? "")?.[1] ?? "TIMING").toLowerCase();
+          const ocMode = (["timing", "active", "inactive", "toggle"].includes(m) ? m : "timing") as OcMode;
+          if (m !== ocMode) warnings.push(t("{periph} CH{ch}: 출력 비교 모드 {mode|은/는} 지원하지 않아 '인터럽트만'으로 읽습니다.", { periph: ip, ch: n, mode: m }));
+          const pulse = [...p].find(([k]) => k.startsWith(`${ip}.Pulse-Output Compare${n}`))?.[1];
+          tim.channels[n - 1] = { ...defaultChannel(), mode: "oc", ocMode, pulse: Number(pulse) || 0, polarity: /LOW/.test(get(`${ip}.OCPolarity_${n}`) ?? "") ? "low" : "high" };
+        }
+      }
+      for (let ch = 1; ch <= tim.channels.length; ch++) {
+        if (tim.channels[ch - 1] || !modes.some((x) => x.startsWith(`PWM Generation${ch} `))) continue;
+        const pwmKey = modes.find((x) => x.startsWith(`PWM Generation${ch} `))!;
+        const key = get(`${ip}.Pulse-${pwmKey}`) !== undefined || get(`${ip}.OCMode_PWM-${pwmKey}`) !== undefined ? pwmKey : `PWM Generation${ch} CH${ch}`;
+        const pinned = Object.values(c.pins).some((v) => v.signal === `${ip}_CH${ch}` || v.signal === `${ip}_CH${ch}N`);
+        if (!pinned || timInputs(ip, tim).includes(`${ip}_CH${ch}`)) continue;
         const x = defaultChannel();
         x.pulse = num(`${ip}.Pulse-${key}`, 0);
         x.pwmMode = /PWM2/.test(get(`${ip}.OCMode_PWM-${key}`) ?? "") ? 2 : 1;
         x.polarity = /LOW/.test(get(`${ip}.OCPolarity_${ch}`) ?? get(`${ip}.OCPolarity-${key}`) ?? "") ? "low" : "high";
-        t.channels[ch - 1] = x;
+        tim.channels[ch - 1] = x;
       }
-      c.tim[ip as TimName] = t;
+      c.tim[ip as TimName] = tim;
     } else if (ip === "ADC1") {
       const a = defaultAdc();
       a.resolution = Number(/_(\d+)B$/.exec(get("ADC1.Resolution") ?? "")?.[1] ?? 12) as 12;
       a.scan = get("ADC1.ScanConvMode") === "ENABLE";
       a.continuous = get("ADC1.ContinuousConvMode") === "ENABLE";
       a.eocEachConversion = get("ADC1.EOCSelection") !== "ADC_EOC_SEQ_CONV";
-      const ranks: { rank: number; channel: number; sampling: number }[] = [];
-      for (const [k, v] of p) {
-        const m = /^ADC1\.Channel-(\d+)#ChannelRegularConversion$/.exec(k);
-        if (!m) continue;
-        const ch = /ADC_CHANNEL_(\d+)$/.exec(v);
-        if (!ch) {
-          warnings.push(t("ADC1: 채널 {ch}(내부 온도·VREFINT 등)은 아직 지원하지 않아 건너뜁니다.", { ch: v }));
-          continue;
+      const group = (kind: "Regular" | "Injected"): AdcRank[] => {
+        const inj = kind === "Injected" ? "Injected" : "";
+        const ranks: (AdcRank & { rank: number })[] = [];
+        for (const [k, v] of p) {
+          const m = new RegExp(`^ADC1\\.Channel-(\\d+)#Channel${kind}Conversion$`).exec(k);
+          if (!m) continue;
+          const id = `${m[1]}#Channel${kind}Conversion`;
+          const internal = Object.keys(ADC_INTERNAL).find((n) => ADC_INTERNAL[Number(n)].macro === v);
+          const ch = internal ?? /ADC_CHANNEL_(\d+)$/.exec(v)?.[1];
+          if (ch === undefined) {
+            warnings.push(t("ADC1: 채널 {ch}은(는) 지원하지 않아 건너뜁니다.", { ch: v }));
+            continue;
+          }
+          ranks.push({
+            rank: num(`ADC1.${inj}Rank-${id}`, Number(m[1]) + 1),
+            channel: Number(ch),
+            sampling: Number(/_(\d+)CYCLES$/.exec(get(`ADC1.${inj}SamplingTime-${id}`) ?? "")?.[1] ?? 3),
+          });
         }
-        ranks.push({
-          rank: num(`ADC1.Rank-${m[1]}#ChannelRegularConversion`, Number(m[1]) + 1),
-          channel: Number(ch[1]),
-          sampling: Number(/_(\d+)CYCLES$/.exec(get(`ADC1.SamplingTime-${m[1]}#ChannelRegularConversion`) ?? "")?.[1] ?? 3),
-        });
+        return ranks.sort((x, y) => x.rank - y.rank).map(({ channel, sampling }) => ({ channel, sampling }));
+      };
+      const trigger = (key: string, prefix: string, known: string[]): AdcTrigger | undefined => {
+        const source = get(`ADC1.${key}`)?.replace(prefix, "");
+        const e = get(`ADC1.${key}Edge`) ?? "";
+        if (!source || /SOFTWARE/.test(source)) return undefined;
+        if (!known.includes(source)) {
+          warnings.push(t("ADC1: 트리거 {source|은/는} 이 MCU에 없어 소프트웨어 시작으로 읽습니다.", { source }));
+          return undefined;
+        }
+        return { source, edge: /RISINGFALLING/.test(e) ? "both" : /FALLING/.test(e) ? "falling" : "rising" };
+      };
+      a.ranks = group("Regular");
+      const tr1 = trigger("ExternalTrigConv", "ADC_EXTERNALTRIGCONV_", ADC_TRIGGERS);
+      if (tr1) a.trigger = tr1;
+      const injected = group("Injected");
+      if (injected.length) {
+        a.injected = { ranks: injected };
+        const tr2 = trigger("ExternalTrigInjecConv", "ADC_EXTERNALTRIGINJECCONV_", ADC_INJECTED_TRIGGERS);
+        if (tr2) a.injected.trigger = tr2;
+        if (get("ADC1.AutoInjectedConv") === "ENABLE") a.injected.auto = true;
       }
-      ranks.sort((x, y) => x.rank - y.rank);
-      a.ranks = ranks.map(({ channel, sampling }) => ({ channel, sampling }));
       // Inputs with a pin but no rank listed: CubeMX ranks them in pin order.
       for (const [, v] of Object.entries(c.pins)) {
         const m = /^ADC1_IN(\d+)$/.exec(v.signal);
-        if (m && !a.ranks.some((r) => r.channel === Number(m[1]))) a.ranks.push({ channel: Number(m[1]), sampling: 3 });
+        if (m && ![...a.ranks, ...injected].some((r) => r.channel === Number(m[1]))) a.ranks.push({ channel: Number(m[1]), sampling: 3 });
       }
       c.adc.ADC1 = a;
-    } else if (!/^(NVIC|RCC|SYS|GPIO)$/.test(ip)) {
+    } else if (ip === "CRC") c.crc = true;
+    else if (ip === "IWDG") {
+      const d = defaultIwdg();
+      c.iwdg = { prescaler: Number(/_(\d+)$/.exec(get("IWDG.Prescaler") ?? "")?.[1] ?? 4), reload: num("IWDG.Reload", 4095) };
+      if (![4, 8, 16, 32, 64, 128, 256].includes(c.iwdg.prescaler)) c.iwdg.prescaler = d.prescaler;
+    } else if (ip === "WWDG") {
+      const div = Number(/_(\d)$/.exec(get("WWDG.Prescaler") ?? "")?.[1] ?? 1);
+      c.wwdg = { ...defaultWwdg(), prescaler: ([1, 2, 4, 8].includes(div) ? div : 1) as 1, window: num("WWDG.Window", 64), counter: num("WWDG.Counter", 64) };
+    } else if (ip === "RTC") {
+      const source = get("RCC.RTCClockSelection") ?? "";
+      if (/HSE/.test(source)) warnings.push(t("RTC: 클럭 {source|은/는} 지원하지 않아 LSI로 읽습니다.", { source }));
+      const r = defaultRtc(/LSE/.test(source) ? "LSE" : "LSI");
+      r.asyncPrediv = num("RTC.AsynchPrediv", 127);
+      r.syncPrediv = num("RTC.SynchPrediv", 255);
+      if (/_12$/.test(get("RTC.HourFormat") ?? "")) warnings.push(t("RTC: 12시간제는 지원하지 않아 24시간제로 읽습니다."));
+      // BCD values are written as 0x23, binary ones as 23.
+      const bcd = !/BIN/.test(get("RTC.Format") ?? "");
+      const val = (key: string, d: number) => {
+        const v = get(`RTC.${key}`);
+        const n = v === undefined ? NaN : bcd ? parseInt(v.replace(/^0x/i, ""), 10) : Number(v);
+        return Number.isFinite(n) ? n : d;
+      };
+      const months = ["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"];
+      r.time = [val("Hours", 0), val("Minutes", 0), val("Seconds", 0)];
+      r.date = [val("Year", 0), months.indexOf((get("RTC.Month") ?? "").replace("RTC_MONTH_", "")) + 1 || 1, val("Date", 1)];
+      if (rtcModes.has("Alarm_A_Intern")) {
+        const mask = get("RTC.AlarmMask") ?? "";
+        const any = (f: string) => new RegExp(`${f}|MASK_ALL`).test(mask) || get(`RTC.AlarmMask_${f}`) === "ENABLE";
+        r.alarm = { hours: any("HOURS") ? null : val("AlarmHours", 0), minutes: any("MINUTES") ? null : val("AlarmMinutes", 0), seconds: val("AlarmSeconds", 0) };
+      }
+      if (rtcModes.has("WakeUp_intern")) {
+        if (get("RTC.WakeUpClock") && !/CK_SPRE/.test(get("RTC.WakeUpClock")!)) warnings.push(t("RTC: 깨우기 클럭 {source|은/는} 1초 클럭으로 읽습니다.", { source: get("RTC.WakeUpClock")! }));
+        r.wakeup = num("RTC.WakeUpCounter", 0) + 1;
+      }
+      c.rtc = r;
+    } else if (!/^(NVIC|RCC|SYS|GPIO|DMA)$/.test(ip)) {
       ipSeen.add(ip);
     }
   }
@@ -317,8 +443,8 @@ export function parseIoc(text: string): IocResult {
     else if ((SPIS as readonly string[]).includes(ip)) c.spi[ip as (typeof SPIS)[number]] ??= defaultSpi();
     else if ((TIMS as readonly string[]).includes(ip)) {
       const t = (c.tim[ip as TimName] ??= defaultTim(ip));
-      const ch = Number(/_CH(\d)$/.exec(v.signal)?.[1] ?? 0);
-      if (ch && !t.channels[ch - 1] && !timInputs(ip, t).includes(v.signal)) t.channels[ch - 1] = defaultChannel();
+      const ch = Number(/_CH(\d)N?$/.exec(v.signal)?.[1] ?? 0);
+      if (ch && !t.channels[ch - 1] && !timInputs(ip, t).includes(v.signal) && !captureInputs(ip, t).includes(v.signal)) t.channels[ch - 1] = defaultChannel();
     } else if (ip === "ADC1" && !c.adc.ADC1) {
       const a = defaultAdc();
       for (const q of Object.values(c.pins)) {
@@ -329,6 +455,22 @@ export function parseIoc(text: string): IocResult {
       c.adc.ADC1 = a;
     }
   }
+
+  // DMA streams.
+  const dma: Record<string, DmaConfig> = {};
+  for (const [k, request] of p) {
+    const m = /^Dma\.Request(\d+)$/.exec(k);
+    if (!m) continue;
+    const at = (f: string) => get(`Dma.${request}.${m[1]}.${f}`) ?? "";
+    const stream = at("Instance");
+    if (!DMA_REQUESTS[request]?.some(([s]) => s === stream) || !peripherals(c).includes(dmaPeripheral(request))) {
+      warnings.push(t("DMA: {req} 요청({stream})은 지원하지 않아 건너뜁니다.", { req: request, stream: stream || "?" }));
+      continue;
+    }
+    dma[request] = { stream, circular: /CIRCULAR/.test(at("Mode")), priority: (/PRIORITY_(\w+)$/.exec(at("Priority"))?.[1].toLowerCase() ?? "low") as DmaConfig["priority"] };
+  }
+  const requests = Object.keys(DMA_REQUESTS).filter((r) => dma[r]);
+  if (requests.length) c.dma = Object.fromEntries(requests.map((r) => [r, dma[r]]));
 
   // SYS.
   c.sys.debug = c.pins.PA13?.signal === "SYS_JTMS-SWDIO" ? "serial_wire" : "none";
@@ -373,12 +515,12 @@ export function parseIoc(text: string): IocResult {
   if (get("NVIC.PriorityGroup") && get("NVIC.PriorityGroup") !== "NVIC_PRIORITYGROUP_4") warnings.push(t("NVIC 우선순위 그룹 {group|은/는} 그룹 4로 읽습니다.", { group: String(get("NVIC.PriorityGroup")) }));
   if (c.nvic.SysTick && c.nvic.SysTick.preempt === 15 && c.nvic.SysTick.sub === 0) delete c.nvic.SysTick;
 
-  // Keys of peripherals the tool does not know (DMA, RTC, FREERTOS, …).
+  // Keys of peripherals the tool does not know (FREERTOS, USB, …).
   const unknown = new Map<string, number>();
   for (const key of p.keys()) {
     if (META.test(key)) continue;
     const prefix = key.split(".")[0];
-    if (/^(USART[126]|I2C[123]|SPI[123]|TIM(1|2|3|4|5|9|10|11)|ADC1)$/.test(prefix)) continue;
+    if (/^(USART[126]|I2C[123]|SPI[123]|TIM(1|2|3|4|5|9|10|11)|ADC1|RTC|IWDG|WWDG|CRC)$/.test(prefix)) continue;
     if (pinFromIoc(prefix) || /^VP_/.test(prefix) || /^P[A-H]\d+/.test(prefix)) continue;
     unknown.set(prefix, (unknown.get(prefix) ?? 0) + 1);
   }
@@ -407,7 +549,36 @@ function timVirtual(name: TimName, v?: TimConfig): [string, string][] {
     out.push([`VP_${name}_VS_ControllerMode${vp}`, `${vp} Mode`]);
   }
   if (v.onePulse) out.push([`VP_${name}_VS_OPM`, "OPM_bit"]);
+  v.channels.forEach((ch, i) => {
+    if (ch?.mode === "oc" && ch.ocMode === "timing") out.push([`VP_${name}_VS_no_output${i + 1}`, `Output Compare${i + 1} No Output`]);
+  });
   return out;
+}
+
+/** The virtual pins of the ADC's internal channels, the RTC, the watchdogs and the CRC unit. */
+function systemVirtual(c: CubeConfig): [string, string][] {
+  const out: [string, string][] = [];
+  const a = c.adc.ADC1;
+  const used = new Set([...(a?.ranks ?? []), ...(a?.injected?.ranks ?? [])].map((r) => r.channel));
+  if (used.has(16)) out.push(["VP_ADC1_TempSens_Input", "IN-TempSens"]);
+  if (used.has(17)) out.push(["VP_ADC1_Vref_Input", "IN-Vrefint"]);
+  if (used.has(18)) out.push(["VP_ADC1_Vbat_Input", "IN-Vbat"]);
+  if (c.crc) out.push(["VP_CRC_VS_CRC", "CRC_Activate"]);
+  if (c.iwdg) out.push(["VP_IWDG_VS_IWDG", "IWDG_Activate"]);
+  if (c.rtc) {
+    out.push(["VP_RTC_VS_RTC_Activate", "RTC_Enabled"], ["VP_RTC_VS_RTC_Calendar", "RTC_Calendar"]);
+    if (c.rtc.alarm) out.push(["VP_RTC_VS_RTC_Alarm_A_Intern", "Alarm A"]);
+    if (c.rtc.wakeup) out.push(["VP_RTC_VS_RTC_WakeUp_intern", "WakeUp"]);
+  }
+  if (c.wwdg) out.push(["VP_WWDG_VS_WWDG", "WWDG_Activate"]);
+  return out;
+}
+
+/** What CubeMX calls an output channel: `PWM Generation1 CH1`, `Output Compare2 CH2 CH2N`. */
+function outputKey(c: CubeConfig, t: string, ch: TimChannel, i: number): string {
+  if (ch.mode === "oc" && ch.ocMode === "timing") return `Output Compare${i + 1} No Output`;
+  const pins = [`CH${i + 1}`, `CH${i + 1}N`].filter((x) => Object.values(c.pins).some((v) => v.signal === `${t}_${x}`));
+  return `${ch.mode === "pwm" ? "PWM Generation" : "Output Compare"}${i + 1} ${pins.join(" ") || `CH${i + 1}`}`;
 }
 
 export function exportIoc(c: CubeConfig, opts: { cubeMxVersion?: string } = {}): string {
@@ -415,7 +586,7 @@ export function exportIoc(c: CubeConfig, opts: { cubeMxVersion?: string } = {}):
   const set = (k: string, v: string | number | boolean) => m.set(k, String(v));
   const pack = PACKS.find((x) => x.id === c.drivers) ?? DEFAULT_PACK;
   const ps = peripherals(c);
-  const ips = [...ps, "NVIC", "RCC", "SYS"].sort();
+  const ips = [...ps, ...(c.dma ? ["DMA"] : []), "NVIC", "RCC", "SYS"].sort();
   ips.forEach((ip, i) => set(`Mcu.IP${i}`, ip));
   set("Mcu.IPNb", ips.length);
 
@@ -424,6 +595,7 @@ export function exportIoc(c: CubeConfig, opts: { cubeMxVersion?: string } = {}):
   for (const pp of PACKAGE_PINS) if (c.pins[pp.name]) pins.push(pp.name);
   const virtual: string[] = [];
   for (const t of TIMS) for (const [vp] of timVirtual(t, c.tim[t])) virtual.push(vp);
+  for (const [vp] of systemVirtual(c)) virtual.push(vp);
   virtual.push("VP_SYS_VS_Systick");
   [...pins.map(iocPinName), ...virtual].forEach((n, i) => set(`Mcu.Pin${i}`, n));
   set("Mcu.PinsNb", pins.length + virtual.length);
@@ -433,14 +605,24 @@ export function exportIoc(c: CubeConfig, opts: { cubeMxVersion?: string } = {}):
     const n = iocPinName(pin);
     const params: string[] = [];
     let signal = v.signal;
-    const tch = /^(TIM\d+)_(CH[1-4]|ETR)$/.exec(signal);
-    if (tch) {
+    const tch = /^(TIM\d+)_(CH[1-4]N?|ETR)$/.exec(signal);
+    if (tch && tch[2].endsWith("N")) {
+      // CubeMX writes the complementary output as a mode of the pin.
+      const n = Number(tch[2][2]);
+      const ch = c.tim[tch[1] as TimName]?.channels[n - 1];
+      if (ch) set(`${iocPinName(pin)}.Mode`, outputKey(c, tch[1], ch, n - 1));
+    } else if (tch) {
       signal = tch[1] === "TIM2" && /^(CH1|ETR)$/.test(tch[2]) ? "S_TIM2_CH1_ETR" : `S_${signal}`;
       const ch = tch[2].slice(2);
       const tv = c.tim[tch[1] as TimName];
-      const input = tch[2] === "ETR" ? (tv?.slave?.trigger === "etrf" ? "TriggerSource_ETR" : "ClockSourceETR_Mode2") : tv && timInputs(tch[1], tv).includes(v.signal) ? `TriggerSource_${IOC_TRIGGER[tv.slave!.trigger]}` : null;
-      set(`SH.${signal}.0`, `${v.signal},${input ?? `PWM Generation${ch} CH${ch}`}`);
-      set(`SH.${signal}.ConfNb`, 1);
+      // A pin can feed the trigger and one or two captures.
+      const captures = (tv?.channels ?? []).flatMap((x, i) => (x?.mode === "ic" && x.capture && captureSignal(tch[1], i, x.capture) === v.signal ? [`Input_Capture${i + 1}_from_TI${ch}`] : []));
+      const input = tch[2] === "ETR" ? (tv?.slave?.trigger === "etrf" ? "TriggerSource_ETR" : "ClockSourceETR_Mode2") : tv?.encoder && Number(ch) <= 2 ? "Encoder_Interface" : tv && timInputs(tch[1], tv).includes(v.signal) ? `TriggerSource_${IOC_TRIGGER[tv.slave!.trigger]}` : null;
+      const out = tv?.channels[Number(ch) - 1];
+      const modes = [...(input ? [input] : []), ...captures];
+      if (!modes.length) modes.push(out && isOutput(tv, Number(ch)) ? outputKey(c, tch[1], out, Number(ch) - 1) : `PWM Generation${ch} CH${ch}`);
+      modes.forEach((x, i) => set(`SH.${signal}.${i}`, `${v.signal},${x}`));
+      set(`SH.${signal}.ConfNb`, modes.length);
     }
     const adc = /^ADC1_IN(\d+)$/.exec(signal);
     if (adc) {
@@ -496,6 +678,8 @@ export function exportIoc(c: CubeConfig, opts: { cubeMxVersion?: string } = {}):
             : `Full_Duplex_${c.spi[v.signal.slice(0, 4) as (typeof SPIS)[number]]?.mode === "slave" ? "Slave" : "Master"}`
           : /^SYS_JT/.test(v.signal)
             ? "Serial_Wire"
+            : v.signal === "TIM1_BKIN"
+              ? "Activate-Break-Input"
             : v.signal === "RCC_OSC_IN" || v.signal === "RCC_OSC_OUT"
               ? c.clock.hse === "crystal"
                 ? "HSE-External-Oscillator"
@@ -512,6 +696,10 @@ export function exportIoc(c: CubeConfig, opts: { cubeMxVersion?: string } = {}):
       set(`${vp}.Mode`, mode);
       set(`${vp}.Signal`, vp.slice(3));
     }
+  }
+  for (const [vp, mode] of systemVirtual(c)) {
+    set(`${vp}.Mode`, mode);
+    set(`${vp}.Signal`, vp.slice(3));
   }
   set("VP_SYS_VS_Systick.Mode", "SysTick");
   set("VP_SYS_VS_Systick.Signal", "SYS_VS_Systick");
@@ -574,16 +762,39 @@ export function exportIoc(c: CubeConfig, opts: { cubeMxVersion?: string } = {}):
       put("TriggerPolarity", `TIM_TRIGGERPOLARITY_${v.slave.trigger === "etrf" ? etr(v.slave.edge) : { rising: "RISING", falling: "FALLING", both: "BOTHEDGE" }[v.slave.edge]}`);
       if (v.slave.trigger === "etrf") put("TriggerPrescaler", `TIM_TRIGGERPRESCALER_DIV${v.slave.divider ?? 1}`);
     }
+    if (v.slave?.filter) put("TriggerFilter", String(v.slave.filter));
+    if (v.deadTime) put("DeadTime", String(v.deadTime));
+    if (v.encoder) {
+      put("EncoderMode", `TIM_ENCODERMODE_${v.encoder.count.toUpperCase()}`);
+      put("IC1Polarity", `TIM_ICPOLARITY_${v.encoder.edge1.toUpperCase()}`);
+      put("IC2Polarity", `TIM_ICPOLARITY_${v.encoder.edge2.toUpperCase()}`);
+      if (v.encoder.filter) for (const n of [1, 2]) put(`IC${n}Filter`, String(v.encoder.filter));
+    }
     if (v.etrClock) {
       put("ClockPolarity", `TIM_CLOCKPOLARITY_${etr(v.etrClock.edge)}`);
       put("ClockPrescaler", `TIM_CLOCKPRESCALER_DIV${v.etrClock.divider}`);
+      if (v.etrClock.filter) put("ClockFilter", String(v.etrClock.filter));
     }
     if (v.trgo && v.trgo !== "reset") put("TIM_MasterOutputTrigger", `TIM_TRGO_${v.trgo.toUpperCase()}`);
     v.channels.forEach((ch, i) => {
       if (!ch) return;
-      const key = `PWM Generation${i + 1} CH${i + 1}`;
+      if (ch.mode === "ic") {
+        const x = ch.capture ?? defaultCapture();
+        put(`Channel-Input_Capture${i + 1}_from_TI${captureSignal(t, i, x).at(-1)}`, `TIM_CHANNEL_${i + 1}`);
+        put(`ICPolarity_CH${i + 1}`, `TIM_INPUTCHANNELPOLARITY_${{ rising: "RISING", falling: "FALLING", both: "BOTHEDGE" }[x.edge]}`);
+        put(`ICPrescaler_CH${i + 1}`, `TIM_ICPSC_DIV${x.divider}`);
+        if (x.filter) put(`ICFilter_CH${i + 1}`, String(x.filter));
+        return;
+      }
+      const key = outputKey(c, t, ch, i);
       set(`${t}.Channel-${key}`, `TIM_CHANNEL_${i + 1}`);
       set(`${t}.Pulse-${key}`, ch.pulse);
+      if (ch.mode === "oc") {
+        params.push(`Channel-${key}`, `Pulse-${key}`);
+        put(`OCMode_${i + 1}`, `TIM_OCMODE_${(ch.ocMode ?? "timing").toUpperCase()}`);
+        put(`OCPolarity_${i + 1}`, `TIM_OCPOLARITY_${ch.polarity.toUpperCase()}`);
+        return;
+      }
       set(`${t}.OCMode_PWM-${key}`, `TIM_OCMODE_PWM${ch.pwmMode}`);
       set(`${t}.OCPolarity_${i + 1}`, `TIM_OCPOLARITY_${ch.polarity.toUpperCase()}`);
       params.push(`Channel-${key}`, `Pulse-${key}`, `OCMode_PWM-${key}`, `OCPolarity_${i + 1}`);
@@ -600,14 +811,90 @@ export function exportIoc(c: CubeConfig, opts: { cubeMxVersion?: string } = {}):
     set("ADC1.NbrOfConversion", Math.max(1, a.ranks.length));
     set("ADC1.NbrOfConversionFlag", 1);
     set("ADC1.master", 1);
+    const put = (k: string, x: string | number) => {
+      set(`ADC1.${k}`, x);
+      params.push(k);
+    };
+    const edges = { rising: "RISING", falling: "FALLING", both: "RISINGFALLING" };
+    const channel = (n: number) => ADC_INTERNAL[n]?.macro ?? `ADC_CHANNEL_${n}`;
+    if (a.trigger) {
+      put("ExternalTrigConv", `ADC_EXTERNALTRIGCONV_${a.trigger.source}`);
+      put("ExternalTrigConvEdge", `ADC_EXTERNALTRIGCONVEDGE_${edges[a.trigger.edge]}`);
+    }
+    if (c.dma?.ADC1) put("DMAContinuousRequests", c.dma.ADC1.circular ? "ENABLE" : "DISABLE");
+    if (a.injected) {
+      put("InjNumberOfConversion", a.injected.ranks.length);
+      if (a.injected.trigger) {
+        put("ExternalTrigInjecConv", `ADC_EXTERNALTRIGINJECCONV_${a.injected.trigger.source}`);
+        put("ExternalTrigInjecConvEdge", `ADC_EXTERNALTRIGINJECCONVEDGE_${edges[a.injected.trigger.edge]}`);
+      }
+      if (a.injected.auto) put("AutoInjectedConv", "ENABLE");
+      // CubeMX numbers the conversions of both groups together.
+      a.injected.ranks.forEach((r, i) => {
+        const id = `${a.ranks.length + i}#ChannelInjectedConversion`;
+        put(`InjectedRank-${id}`, i + 1);
+        put(`Channel-${id}`, channel(r.channel));
+        put(`InjectedSamplingTime-${id}`, `ADC_SAMPLETIME_${r.sampling}CYCLES`);
+        put(`InjectedOffset-${id}`, 0);
+      });
+    }
     a.ranks.forEach((r, i) => {
-      set(`ADC1.Channel-${i}#ChannelRegularConversion`, `ADC_CHANNEL_${r.channel}`);
+      set(`ADC1.Channel-${i}#ChannelRegularConversion`, channel(r.channel));
       set(`ADC1.Rank-${i}#ChannelRegularConversion`, i + 1);
       set(`ADC1.SamplingTime-${i}#ChannelRegularConversion`, `ADC_SAMPLETIME_${r.sampling}CYCLES`);
       params.push(`Rank-${i}#ChannelRegularConversion`, `Channel-${i}#ChannelRegularConversion`, `SamplingTime-${i}#ChannelRegularConversion`);
     });
     set("ADC1.IPParameters", params.join(","));
   }
+  const system = (ip: string, values: Record<string, string | number>) => {
+    for (const [key, x] of Object.entries(values)) set(`${ip}.${key}`, x);
+    set(`${ip}.IPParameters`, Object.keys(values).join(","));
+  };
+  if (c.iwdg) system("IWDG", { Prescaler: `IWDG_PRESCALER_${c.iwdg.prescaler}`, Reload: c.iwdg.reload });
+  if (c.wwdg) system("WWDG", { Prescaler: `WWDG_PRESCALER_${c.wwdg.prescaler}`, Window: c.wwdg.window, Counter: c.wwdg.counter });
+  if (c.rtc) {
+    const r = c.rtc;
+    const months = ["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"];
+    system("RTC", {
+      Format: "RTC_FORMAT_BIN",
+      AsynchPrediv: r.asyncPrediv,
+      SynchPrediv: r.syncPrediv,
+      Hours: r.time[0],
+      Minutes: r.time[1],
+      Seconds: r.time[2],
+      Year: r.date[0],
+      Month: `RTC_MONTH_${months[r.date[1] - 1] ?? "JANUARY"}`,
+      Date: r.date[2],
+      ...(r.alarm
+        ? {
+            AlarmHours: r.alarm.hours ?? 0,
+            AlarmMinutes: r.alarm.minutes ?? 0,
+            AlarmSeconds: r.alarm.seconds,
+            AlarmMask: ["RTC_ALARMMASK_DATEWEEKDAY", ...(r.alarm.hours === null ? ["RTC_ALARMMASK_HOURS"] : []), ...(r.alarm.minutes === null ? ["RTC_ALARMMASK_MINUTES"] : [])].join("|"),
+          }
+        : {}),
+      ...(r.wakeup ? { WakeUpClock: "RTC_WAKEUPCLOCK_CK_SPRE_16BITS", WakeUpCounter: r.wakeup - 1 } : {}),
+    });
+    set("RCC.RTCClockSelection", `RCC_RTCCLKSOURCE_${r.clock}`);
+  }
+  Object.entries(c.dma ?? {}).forEach(([request, d], i) => {
+    const wide = request === "ADC1" || c.spi[dmaPeripheral(request) as (typeof SPIS)[number]]?.dataSize === 16;
+    const values: Record<string, string> = {
+      Instance: d.stream,
+      Direction: request.endsWith("_TX") ? "DMA_MEMORY_TO_PERIPH" : "DMA_PERIPH_TO_MEMORY",
+      PeriphInc: "DMA_PINC_DISABLE",
+      MemInc: "DMA_MINC_ENABLE",
+      PeriphDataAlignment: `DMA_PDATAALIGN_${wide ? "HALFWORD" : "BYTE"}`,
+      MemDataAlignment: `DMA_MDATAALIGN_${wide ? "HALFWORD" : "BYTE"}`,
+      Mode: d.circular ? "DMA_CIRCULAR" : "DMA_NORMAL",
+      Priority: `DMA_PRIORITY_${d.priority.toUpperCase()}`,
+      FIFOMode: "DMA_FIFOMODE_DISABLE",
+    };
+    set(`Dma.Request${i}`, request);
+    for (const [key, x] of Object.entries(values)) set(`Dma.${request}.${i}.${key}`, x);
+    set(`Dma.${request}.${i}.RequestParameters`, Object.keys(values).join(","));
+    set("Dma.RequestsNb", i + 1);
+  });
 
   // NVIC (system handlers as CubeMX lists them).
   set("NVIC.PriorityGroup", "NVIC_PRIORITYGROUP_4");
@@ -701,7 +988,7 @@ export function exportIoc(c: CubeConfig, opts: { cubeMxVersion?: string } = {}):
   set("ProjectManager.UAScriptAfterPath", "");
   set("ProjectManager.UAScriptBeforePath", "");
   set("ProjectManager.UnderRoot", true);
-  const fl = [`1-SystemClock_Config-RCC-false-HAL-false`, `2-MX_GPIO_Init-GPIO-false-HAL-true`, ...ps.map((p, i) => `${i + 3}-${/^USART/.test(p) ? `MX_${p}_UART_Init` : `MX_${p}_Init`}-${p}-false-HAL-true`)];
+  const fl = [`1-SystemClock_Config-RCC-false-HAL-false`, `2-MX_GPIO_Init-GPIO-false-HAL-true`, ...(c.dma ? [`3-MX_DMA_Init-DMA-false-HAL-true`] : []), ...ps.map((p, i) => `${i + (c.dma ? 4 : 3)}-${/^USART/.test(p) ? `MX_${p}_UART_Init` : `MX_${p}_Init`}-${p}-false-HAL-true`)];
   set("ProjectManager.functionlistsort", fl.join(","));
   set("board", MCU.board);
   set("boardIOC", true);

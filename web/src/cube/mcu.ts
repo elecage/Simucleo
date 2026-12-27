@@ -80,12 +80,12 @@ export interface AltFunction {
  * (debug) and RCC (MCO) on AF0. OTG, SDIO, I2S and EVENTOUT are left out.
  */
 const AF: Record<string, [number, string][]> = {
-  PA0: [[1, "TIM2_CH1"], [2, "TIM5_CH1"], [7, "USART2_CTS"]],
+  PA0: [[1, "TIM2_CH1"], [1, "TIM2_ETR"], [2, "TIM5_CH1"], [7, "USART2_CTS"]],
   PA1: [[1, "TIM2_CH2"], [2, "TIM5_CH2"], [7, "USART2_RTS"]],
   PA2: [[1, "TIM2_CH3"], [2, "TIM5_CH3"], [3, "TIM9_CH1"], [7, "USART2_TX"]],
   PA3: [[1, "TIM2_CH4"], [2, "TIM5_CH4"], [3, "TIM9_CH2"], [7, "USART2_RX"]],
   PA4: [[5, "SPI1_NSS"], [6, "SPI3_NSS"], [7, "USART2_CK"]],
-  PA5: [[1, "TIM2_CH1"], [5, "SPI1_SCK"]],
+  PA5: [[1, "TIM2_CH1"], [1, "TIM2_ETR"], [5, "SPI1_SCK"]],
   PA6: [[1, "TIM1_BKIN"], [2, "TIM3_CH1"], [5, "SPI1_MISO"]],
   PA7: [[1, "TIM1_CH1N"], [2, "TIM3_CH2"], [5, "SPI1_MOSI"]],
   PA8: [[0, "RCC_MCO_1"], [1, "TIM1_CH1"], [4, "I2C3_SCL"], [7, "USART1_CK"]],
@@ -95,7 +95,7 @@ const AF: Record<string, [number, string][]> = {
   PA12: [[1, "TIM1_ETR"], [7, "USART1_RTS"], [8, "USART6_RX"]],
   PA13: [[0, "SYS_JTMS-SWDIO"]],
   PA14: [[0, "SYS_JTCK-SWCLK"]],
-  PA15: [[0, "SYS_JTDI"], [1, "TIM2_CH1"], [5, "SPI1_NSS"], [6, "SPI3_NSS"]],
+  PA15: [[0, "SYS_JTDI"], [1, "TIM2_CH1"], [1, "TIM2_ETR"], [5, "SPI1_NSS"], [6, "SPI3_NSS"]],
   PB0: [[1, "TIM1_CH2N"], [2, "TIM3_CH3"]],
   PB1: [[1, "TIM1_CH3N"], [2, "TIM3_CH4"]],
   PB2: [],
@@ -191,6 +191,7 @@ export function signalSupported(signal: string): boolean {
     /^I2C[123]_(SCL|SDA)$/.test(signal) ||
     /^SPI[123]_(SCK|MISO|MOSI)$/.test(signal) ||
     /^TIM(1|2|3|4|5|9|10|11)_CH[1-4]$/.test(signal) ||
+    /^TIM[123]_ETR$/.test(signal) ||
     /^SYS_JT(MS-SWDIO|CK-SWCLK)$/.test(signal) ||
     /^RCC_OSC(32)?_(IN|OUT)$/.test(signal)
   );

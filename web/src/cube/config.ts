@@ -66,6 +66,24 @@ export interface TimChannel {
   polarity: "high" | "low";
 }
 
+/** What the slave controller does with its trigger (SMCR.SMS). */
+export type SlaveMode = "external1" | "reset" | "gated" | "trigger";
+/** Where the trigger comes from (SMCR.TS). */
+export type TriggerSource = "itr0" | "itr1" | "itr2" | "itr3" | "ti1f_ed" | "ti1fp1" | "ti2fp2" | "etrf";
+export type TriggerEdge = "rising" | "falling" | "both";
+export type EtrDivider = 1 | 2 | 4 | 8;
+/** What a timer sends on TRGO (CR2.MMS). */
+export type Trgo = "reset" | "enable" | "update" | "oc1" | "oc1ref" | "oc2ref" | "oc3ref" | "oc4ref";
+
+export interface TimSlave {
+  mode: SlaveMode;
+  trigger: TriggerSource;
+  /** TI1, TI2 and ETR only ("both": TI1 and TI2). In gated mode falling means "while low". */
+  edge: TriggerEdge;
+  /** ETR only. */
+  divider?: EtrDivider;
+}
+
 export interface TimConfig {
   prescaler: number;
   period: number;
@@ -73,6 +91,14 @@ export interface TimConfig {
   autoReloadPreload: boolean;
   /** TIM1 only: repetition counter. */
   repetition?: number;
+  /** The counter stops at the next update (OPM). */
+  onePulse?: boolean;
+  /** Slave mode controller; missing: off. */
+  slave?: TimSlave;
+  /** External clock mode 2 instead of the internal clock: ETR clocks the counter. */
+  etrClock?: { edge: "rising" | "falling"; divider: EtrDivider };
+  /** TRGO, for other timers to use as their ITRx; missing: reset. */
+  trgo?: Trgo;
   /** Channel 1–4 (index 0–3). */
   channels: (TimChannel | null)[];
 }
@@ -128,6 +154,36 @@ export type TimName = (typeof TIMS)[number];
 export const timChannels = (t: string) => (t === "TIM9" ? 2 : t === "TIM10" || t === "TIM11" ? 1 : 4);
 /** 32-bit counters. */
 export const tim32 = (t: string) => t === "TIM2" || t === "TIM5";
+
+/** Timers with a slave controller, with TRGO, and with an ETR pin on this package. */
+export const hasSlave = (t: string) => t !== "TIM10" && t !== "TIM11";
+export const hasTrgo = (t: string) => /^TIM[1-5]$/.test(t);
+export const hasEtr = (t: string) => /^TIM[123]$/.test(t);
+
+const ITR: Record<string, (TimName | null)[]> = {
+  TIM1: ["TIM5", "TIM2", "TIM3", "TIM4"],
+  TIM2: ["TIM1", null, "TIM3", "TIM4"],
+  TIM3: ["TIM1", "TIM2", "TIM5", "TIM4"],
+  TIM4: ["TIM1", "TIM2", "TIM3", null],
+  TIM5: ["TIM2", "TIM3", "TIM4", null],
+  TIM9: ["TIM2", "TIM3", "TIM10", "TIM11"],
+};
+/** The timer behind `itr0`–`itr3` of a timer (RM0368 tables 50, 56, 61). TIM10 and TIM11 give TIM9 their OC1 output. */
+export const itrSource = (t: string, trigger: TriggerSource): TimName | null => (/^itr/.test(trigger) ? (ITR[t]?.[Number(trigger[3])] ?? null) : null);
+
+/** The pin signals a timer's trigger and external clock come from: `TIM3_CH2`, `TIM3_ETR`. */
+export function timInputs(t: string, v: TimConfig): string[] {
+  const out = new Set<string>();
+  if (v.etrClock) out.add(`${t}_ETR`);
+  const src = v.slave?.trigger;
+  if (src === "ti1f_ed" || src === "ti1fp1") out.add(`${t}_CH1`);
+  if (src === "ti2fp2") out.add(`${t}_CH2`);
+  if (src === "etrf") out.add(`${t}_ETR`);
+  return [...out];
+}
+
+/** Whether the internal clock drives the counter. */
+export const internalClock = (v: TimConfig) => !v.etrClock && v.slave?.mode !== "external1";
 
 export const defaultUart = (): UartConfig => ({ baud: 115200, wordLength: 8, parity: "none", stopBits: 1, direction: "tx_rx" });
 export const defaultI2c = (): I2cConfig => ({ speed: 100000, duty: "2", ownAddress: 0 });
@@ -213,7 +269,7 @@ export function assignPin(c0: CubeConfig, pin: string, signal: string | null, la
     if (ch) {
       const t = c.tim[p as TimName]!;
       const i = Number(ch[1]) - 1;
-      if (i < t.channels.length) t.channels[i] ??= defaultChannel();
+      if (i < t.channels.length && !timInputs(p, t).includes(signal)) t.channels[i] ??= defaultChannel();
     }
     const adc = /^ADC1_IN(\d+)$/.exec(signal);
     if (adc) {
@@ -221,6 +277,29 @@ export function assignPin(c0: CubeConfig, pin: string, signal: string | null, la
       if (!a.ranks.some((r) => r.channel === Number(adc[1]))) a.ranks.push({ channel: Number(adc[1]), sampling: 3 });
       if (a.ranks.length > 1) a.scan = true;
     }
+  }
+  return c;
+}
+
+/**
+ * Set a timer's trigger or external clock: an input it needs gets a pin (the
+ * one its channel has, else the first free one) and its channel's PWM goes.
+ */
+export function setTimSync(c0: CubeConfig, name: TimName, change: Partial<Pick<TimConfig, "slave" | "etrClock">>): CubeConfig {
+  let c = clone(c0);
+  const v = c.tim[name]!;
+  const before = timInputs(name, v);
+  Object.assign(v, change);
+  if (!v.slave) delete v.slave;
+  if (!v.etrClock) delete v.etrClock;
+  const inputs = timInputs(name, v);
+  for (const s of before) if (!inputs.includes(s)) for (const [pin, x] of Object.entries(c.pins)) if (x.signal === s) delete c.pins[pin];
+  for (const s of inputs) {
+    const ch = /_CH([12])$/.exec(s);
+    if (ch) v.channels[Number(ch[1]) - 1] = null;
+    if (Object.values(c.pins).some((x) => x.signal === s)) continue;
+    const pin = pinsFor(s).find((q) => !c.pins[q]);
+    if (pin) c = assignPin(c, pin, s);
   }
   return c;
 }
@@ -380,6 +459,23 @@ export function validate(c: CubeConfig, tree: ClockTree = computeClock(c.clock))
     if (!(Number.isInteger(v.prescaler) && v.prescaler >= 0 && v.prescaler <= 65535)) err(tm, t("{periph}: 분주(Prescaler) {div}: 0–65535여야 합니다.", { periph: tm, div: v.prescaler }));
     if (!(Number.isInteger(v.period) && v.period >= 0 && v.period <= max)) err(tm, t("{periph}: 주기(Period) {period}: 0–{max}이어야 합니다.", { periph: tm, period: v.period, max }));
     if ((tm === "TIM9" || tm === "TIM10" || tm === "TIM11") && v.counterMode !== "up") err(tm, t("{periph}: 이 타이머는 위로 세기만 됩니다.", { periph: tm }));
+    if (v.etrClock && v.slave?.mode === "external1") err(tm, t("{periph}: 외부 클럭 모드 1과 2(ETR)를 함께 쓸 수 없습니다.", { periph: tm }));
+    if (v.slave?.mode === "gated" && v.slave.trigger === "ti1f_ed") err(tm, t("{periph}: 게이트 모드에는 TI1F_ED를 쓸 수 없습니다(레벨이 없는 신호).", { periph: tm }));
+    if ((v.etrClock || v.slave?.trigger === "etrf") && !hasEtr(tm)) err(tm, t("{periph}: 이 패키지에는 ETR 핀이 없습니다(TIM1·TIM2·TIM3만).", { periph: tm }));
+    else
+      for (const s of timInputs(tm, v)) {
+        if (!bySignal.has(s)) err(tm, t("{periph}: 트리거·클럭 입력 {signal}의 핀이 정해지지 않았습니다.", { periph: tm, signal: s }));
+        const n = Number(/_CH([12])$/.exec(s)?.[1] ?? 0);
+        if (n && v.channels[n - 1]) err(tm, t("{periph} CH{ch}: 트리거 입력으로 쓰는 채널은 PWM을 낼 수 없습니다.", { periph: tm, ch: n }));
+      }
+    if (v.slave && /^itr/.test(v.slave.trigger)) {
+      const src = itrSource(tm, v.slave.trigger);
+      const m = src && c.tim[src];
+      if (!src) err(tm, t("{periph}: {itr}에 이어진 타이머가 없습니다.", { periph: tm, itr: v.slave.trigger.toUpperCase() }));
+      else if (!m) warn(tm, t("{periph}: 트리거를 보낼 {src}이(가) 꺼져 있습니다.", { periph: tm, src }));
+      else if (hasTrgo(src) ? (m.trgo ?? "reset") === "reset" && v.slave.mode !== "reset" : !m.channels[0])
+        warn(tm, hasTrgo(src) ? t("{periph}: {src}의 TRGO가 '리셋'이라 트리거가 오지 않습니다. '업데이트' 등으로 바꾸세요.", { periph: tm, src }) : t("{periph}: {src}의 CH1 출력이 트리거입니다. CH1 PWM을 켜세요.", { periph: tm, src }));
+    }
     v.channels.forEach((ch, i) => {
       if (!ch) return;
       if (ch.pulse > v.period + 1) warn(tm, t("{periph} CH{ch}: 펄스 {pulse}가 주기 {period}보다 커서 늘 켜져 있습니다.", { periph: tm, ch: i + 1, pulse: ch.pulse, period: v.period }));
@@ -423,7 +519,7 @@ export const hasErrors = (issues: Issue[]) => issues.some((i) => i.severity === 
 export function pwmInfo(c: CubeConfig, t: TimName, ch: number, tree = computeClock(c.clock)): { hz: number; duty: number } | null {
   const v = c.tim[t];
   const chan = v?.channels[ch];
-  if (!v || !chan) return null;
+  if (!v || !chan || !internalClock(v)) return null;
   const center = v.counterMode.startsWith("center");
   const hz = timerClock(tree, t) / (v.prescaler + 1) / ((v.period + 1) * (center ? 2 : 1));
   const duty = Math.min(1, chan.pulse / (v.period + 1));

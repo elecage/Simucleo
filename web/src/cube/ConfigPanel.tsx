@@ -28,7 +28,19 @@ import {
   type CubeConfig,
   type Issue,
   type PinConfig,
+  hasEtr,
+  hasSlave,
+  hasTrgo,
+  internalClock,
+  itrSource,
+  setTimSync,
+  timInputs,
+  type EtrDivider,
+  type SlaveMode,
   type TimName,
+  type TimSlave,
+  type Trgo,
+  type TriggerSource,
 } from "./config.ts";
 import { adcPin, boardNames, IO_PINS, ONBOARD, PACKAGE_PINS, peripheralOf, pinsFor, signalChoices, type PackagePin } from "./mcu.ts";
 import { exportIoc, parseIoc } from "./ioc.ts";
@@ -758,6 +770,154 @@ function Enable({ p, cfg, setCfg, hint }: { p: string; cfg: CubeConfig; setCfg: 
   );
 }
 
+const TRIGGER_LABEL: Record<TriggerSource, string> = { itr0: "ITR0", itr1: "ITR1", itr2: "ITR2", itr3: "ITR3", ti1fp1: "TI1FP1 (CH1)", ti2fp2: "TI2FP2 (CH2)", ti1f_ed: "TI1F_ED (CH1)", etrf: "ETRF (ETR)" };
+
+/** Clock source, slave mode, trigger source and TRGO of a timer (CubeMX's Mode panel). */
+function TimSync({ name, cfg, setCfg, update }: { name: TimName; cfg: CubeConfig; setCfg: (c: CubeConfig) => void; update: (f: (c: CubeConfig) => void) => void }) {
+  const v = cfg.tim[name]!;
+  const s = v.slave;
+  const triggers = (Object.keys(TRIGGER_LABEL) as TriggerSource[]).filter((x) => (/^itr/.test(x) ? itrSource(name, x) : x === "etrf" ? hasEtr(name) : true) && !(x === "ti1f_ed" && s?.mode === "gated"));
+  const slave = (change: Partial<TimSlave>) => {
+    const next: TimSlave = { mode: "trigger", trigger: "ti1fp1", edge: "rising", ...s, ...change };
+    if (next.mode === "gated" && next.trigger === "ti1f_ed") next.trigger = "ti1fp1";
+    if (next.trigger !== "etrf") delete next.divider;
+    if (next.edge === "both" && (next.trigger === "etrf" || next.mode === "gated")) next.edge = "rising";
+    setCfg(setTimSync(cfg, name, { slave: next, ...(next.mode === "external1" ? { etrClock: undefined } : {}) }));
+  };
+  const divider = (value: EtrDivider, set: (d: EtrDivider) => void, label: string) => (
+    <label>
+      {t("ETR 분주")}{" "}
+      <select aria-label={label} value={value} onChange={(e) => set(Number(e.target.value) as EtrDivider)}>
+        {[1, 2, 4, 8].map((d) => (
+          <option key={d} value={d}>
+            /{d}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  const etrPin = timInputs(name, v).includes(`${name}_ETR`);
+  const etrSig = `${name}_ETR`;
+  const etrAt = Object.entries(cfg.pins).find(([, x]) => x.signal === etrSig)?.[0] ?? "";
+  return (
+    <>
+      <h5>{t("클럭과 트리거")}</h5>
+      <div className="peri-grid">
+        <label>
+          {t("클럭 소스")}{" "}
+          <select
+            aria-label={t("{p} 클럭 소스", { p: name })}
+            value={v.etrClock ? "etr2" : s?.mode === "external1" ? "ext1" : "int"}
+            onChange={(e) => {
+              const x = e.target.value;
+              if (x === "ext1") slave({ mode: "external1" });
+              else setCfg(setTimSync(cfg, name, { etrClock: x === "etr2" ? { edge: "rising", divider: 1 } : undefined, ...(s?.mode === "external1" ? { slave: undefined } : {}) }));
+            }}
+          >
+            <option value="int">{t("내부 클럭")}</option>
+            <option value="ext1">{t("외부 클럭 모드 1 (트리거 입력)")}</option>
+            {hasEtr(name) && <option value="etr2">{t("외부 클럭 모드 2 (ETR 핀)")}</option>}
+          </select>
+        </label>
+        {v.etrClock && (
+          <>
+            <label>
+              {t("에지")}{" "}
+              <select aria-label={t("{p} 클럭 에지", { p: name })} value={v.etrClock.edge} onChange={(e) => update((c) => void (c.tim[name]!.etrClock!.edge = e.target.value as "rising"))}>
+                <option value="rising">{t("상승")}</option>
+                <option value="falling">{t("하강")}</option>
+              </select>
+            </label>
+            {divider(v.etrClock.divider, (d) => update((c) => void (c.tim[name]!.etrClock!.divider = d)), t("{p} 클럭 ETR 분주", { p: name }))}
+          </>
+        )}
+        {s?.mode !== "external1" && (
+          <label>
+            {t("슬레이브 모드")}{" "}
+            <select aria-label={t("{p} 슬레이브 모드", { p: name })} value={s?.mode ?? ""} onChange={(e) => (e.target.value ? slave({ mode: e.target.value as SlaveMode }) : setCfg(setTimSync(cfg, name, { slave: undefined })))}>
+              <option value="">{t("끄기")}</option>
+              <option value="reset">{t("리셋: 트리거마다 0부터")}</option>
+              <option value="gated">{t("게이트: 입력이 켜진 동안만 세기")}</option>
+              <option value="trigger">{t("트리거: 입력이 오면 세기 시작")}</option>
+            </select>
+          </label>
+        )}
+        {s && (
+          <>
+            <label>
+              {t("트리거 소스")}{" "}
+              <select aria-label={t("{p} 트리거 소스", { p: name })} value={s.trigger} onChange={(e) => slave({ trigger: e.target.value as TriggerSource })}>
+                {triggers.map((x) => (
+                  <option key={x} value={x}>
+                    {TRIGGER_LABEL[x]}
+                    {/^itr/.test(x) ? ` (${itrSource(name, x)})` : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {!/^itr|_ed$/.test(s.trigger) && (
+              <label>
+                {s.mode === "gated" ? t("레벨") : t("에지")}{" "}
+                <select aria-label={t("{p} 트리거 에지", { p: name })} value={s.edge} onChange={(e) => slave({ edge: e.target.value as TimSlave["edge"] })}>
+                  <option value="rising">{s.mode === "gated" ? "High" : t("상승")}</option>
+                  <option value="falling">{s.mode === "gated" ? "Low" : t("하강")}</option>
+                  {s.trigger !== "etrf" && s.mode !== "gated" && <option value="both">{t("양쪽")}</option>}
+                </select>
+              </label>
+            )}
+            {s.trigger === "etrf" && divider(s.divider ?? 1, (d) => slave({ divider: d }), t("{p} 트리거 ETR 분주", { p: name }))}
+          </>
+        )}
+        {etrPin && (
+          <label>
+            {t("ETR 핀")}{" "}
+            <select
+              aria-label={t("{sig} 핀", { sig: etrSig })}
+              value={etrAt}
+              onChange={(e) => {
+                let c = cfg;
+                if (etrAt) c = assignPin(c, etrAt, null);
+                if (e.target.value) c = assignPin(c, e.target.value, etrSig, c.pins[e.target.value]?.label);
+                setCfg(c);
+              }}
+            >
+              <option value="">{t("끄기")}</option>
+              {pinsFor(etrSig).map((q) => (
+                <option key={q} value={q}>
+                  {q} {boardNames(q)[0] ?? ""}
+                  {cfg.pins[q] && cfg.pins[q].signal !== etrSig ? ` (${cfg.pins[q].signal})` : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {hasTrgo(name) && (
+          <label>
+            {t("TRGO 출력")}{" "}
+            <select aria-label={t("{p} TRGO", { p: name })} value={v.trgo ?? "reset"} onChange={(e) => update((c) => void (c.tim[name]!.trgo = e.target.value === "reset" ? undefined : (e.target.value as Trgo)))}>
+              <option value="reset">{t("리셋(UG)")}</option>
+              <option value="enable">{t("카운터 켜짐(CEN)")}</option>
+              <option value="update">{t("업데이트")}</option>
+              <option value="oc1">{t("CH1 비교 펄스")}</option>
+              <option value="oc1ref">OC1REF</option>
+              <option value="oc2ref">OC2REF</option>
+              <option value="oc3ref">OC3REF</option>
+              <option value="oc4ref">OC4REF</option>
+            </select>
+          </label>
+        )}
+      </div>
+      {(s || v.etrClock) && (
+        <p className="dim">
+          {s?.mode === "trigger"
+            ? t("입력이 오면 하드웨어가 카운터를 켭니다. PWM 채널은 USER CODE에서 HAL_TIM_PWM_Start()로 먼저 켜 둡니다.")
+            : t("USER CODE에서 HAL_TIM_Base_Start(&htim{n})로 카운터를 켭니다. 센 값은 __HAL_TIM_GET_COUNTER(&htim{n})입니다.", { n: name.slice(3) })}
+        </p>
+      )}
+    </>
+  );
+}
+
 function PinsOf({ p, cfg }: { p: string; cfg: CubeConfig }) {
   const pins = Object.entries(cfg.pins).filter(([, v]) => peripheralOf(v.signal) === p);
   if (!pins.length) return null;
@@ -982,11 +1142,15 @@ function PeripheralForm({ p, cfg, setCfg, update }: { p: string; cfg: CubeConfig
               <label>
                 <input type="checkbox" checked={v.autoReloadPreload} onChange={(e) => update((c) => void (c.tim[name]!.autoReloadPreload = e.target.checked))} /> {t("ARR 프리로드")}
               </label>
-              <span className="dim">
+              <label>
+                <input type="checkbox" checked={!!v.onePulse} onChange={(e) => update((c) => void (c.tim[name]!.onePulse = e.target.checked || undefined))} /> {t("한 번만 세기(One Pulse)")}
+              </label>
+              {internalClock(v) && <span className="dim">
                 {t("업데이트 {hz} Hz", { hz: (clk / (v.prescaler + 1) / (v.period + 1) / (v.counterMode.startsWith("center") ? 2 : 1)).toFixed(3) })}
-              </span>
+              </span>}
               <Nvic irq={irq} cfg={cfg} update={update} label={t("{irq}_IRQn (업데이트)", { irq })} />
             </div>
+            {hasSlave(p) && <TimSync name={name} cfg={cfg} setCfg={setCfg} update={update} />}
             <h5>{t("PWM 출력 채널")}</h5>
             <table className="peri-ch">
               <tbody>
@@ -1014,6 +1178,7 @@ function PeripheralForm({ p, cfg, setCfg, update }: { p: string; cfg: CubeConfig
                           ))}
                         </select>
                       </td>
+                      {timInputs(p, v).includes(sig) && <td className="dim">{t("트리거 입력")}</td>}
                       {ch && (
                         <>
                           <td>

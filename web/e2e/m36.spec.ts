@@ -202,6 +202,36 @@ test("the clock tree shows an over-limit SYSCLK in red and code generation is bl
   await closePanel(page);
 });
 
+test("a timer's external clock and slave mode: the pins follow, and the pin menu's PWM gives way to the trigger", async ({ browser }) => {
+  const context = await browser.newContext({ locale: "ko-KR", viewport: { width: 1400, height: 820 } });
+  const page = await context.newPage();
+  await page.goto("/");
+  await openCodeTab(page);
+  await page.getByTestId("new-cube").click();
+  await panel(page).getByRole("tab", { name: "주변장치" }).click();
+  await panel(page).getByRole("button", { name: "TIM3", exact: true }).click();
+  await panel(page).getByLabel("TIM3 사용").check();
+  // External clock mode 1 on TI2FP2: CH2 is an input on its first free pin.
+  await panel(page).getByLabel("TIM3 클럭 소스").selectOption("ext1");
+  await panel(page).getByLabel("TIM3 트리거 소스").selectOption("ti2fp2");
+  await panel(page).getByLabel("TIM3 트리거 에지").selectOption("falling");
+  await expect(panel(page).getByLabel("TIM3_CH2 핀")).toHaveValue("PA7");
+  await expect(panel(page).locator("[data-channel='2']")).toContainText("트리거 입력");
+  await expect(panel(page).getByLabel("TIM3_CH1 핀")).toHaveValue("");
+  // TIM2 gated by TIM3's TRGO, clocked by ETR.
+  await panel(page).getByLabel("TIM3 TRGO").selectOption("update");
+  await panel(page).getByRole("button", { name: "TIM2", exact: true }).click();
+  await panel(page).getByLabel("TIM2 사용").check();
+  await panel(page).getByLabel("TIM2 클럭 소스").selectOption("etr2");
+  await expect(panel(page).getByLabel("TIM2_ETR 핀")).toHaveValue("PA0");
+  await panel(page).getByLabel("TIM2 슬레이브 모드").selectOption("gated");
+  await panel(page).getByLabel("TIM2 트리거 소스").selectOption("itr2");
+  await expect(panel(page).getByLabel("TIM2 트리거 소스").locator("option:checked")).toHaveText("ITR2 (TIM3)");
+  if (process.env.SHOT) await panel(page).screenshot({ path: process.env.SHOT });
+  await expect(page.getByTestId("config-status")).toHaveText("오류 없음");
+  await context.close();
+});
+
 test("import an .ioc fixture: pins, timers and ADC come in, unsupported parts are warnings", async ({ browser }) => {
   const page = await warmPage(browser);
   await page.getByTestId("open-config").click();

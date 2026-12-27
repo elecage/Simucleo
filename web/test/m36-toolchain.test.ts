@@ -207,6 +207,18 @@ test("TIM2 PWM on PA5 (1 kHz, 25 %) after HAL_TIM_PWM_Start in USER CODE 2: the 
   }
 });
 
+test("a timer set up in external clock mode 1 counts the updates of another (TIM3 TRGO → TIM1 ITR2)", { skip, timeout: 300_000 }, async () => {
+  const p = withUserCode(newCubeProject(snapshotConfigs().timsync), {
+    "2": '\n  HAL_TIM_Base_Start(&htim1);\n  HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_1);\n  HAL_Delay(100);\n  printf("updates %lu\\r\\n", (unsigned long)__HAL_TIM_GET_COUNTER(&htim1));\n  ',
+  });
+  for (const [name, elf] of [["gcc", gccBuild(p).elf], ["wasm", (await wasmBuild(p.files)).elf!]] as const) {
+    const r = await run(elf, 150);
+    assert.equal(r.stopped, false, name);
+    // 1 kHz for HAL_Delay(100), which waits 100 to 101 ms.
+    assert.match(r.console, /updates 10[01]\b/, `${name}: ${r.console}`);
+  }
+});
+
 test("a SysTick priority other than 15 is the one the running firmware has, in the in-browser build too", { skip, timeout: 300_000 }, async () => {
   // The in-browser build links a HAL compiled with TICK_INT_PRIORITY 15:
   // HAL_Init() alone would leave SysTick at 15 whatever was configured.

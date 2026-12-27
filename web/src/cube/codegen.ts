@@ -9,6 +9,8 @@ import { computeClock } from "./clock.ts";
 import {
   labelMacro,
   peripherals,
+  hasSlave,
+  hasTrgo,
   TIMS,
   type AdcConfig,
   type CubeConfig,
@@ -17,6 +19,7 @@ import {
   type SpiConfig,
   type TimConfig,
   type TimName,
+  type TimSlave,
   type UartConfig,
   USARTS,
   I2CS,
@@ -330,14 +333,25 @@ ${check(`HAL_SPI_Init(&${h})`)}  ${R(`${s}_Init 2`, "\n\n  ")}
 }
 
 const COUNTER = { up: "TIM_COUNTERMODE_UP", down: "TIM_COUNTERMODE_DOWN", center1: "TIM_COUNTERMODE_CENTERALIGNED1", center2: "TIM_COUNTERMODE_CENTERALIGNED2", center3: "TIM_COUNTERMODE_CENTERALIGNED3" } as const;
-/** TIM10/11 have no slave-mode controller; TIM9–11 no master trigger. */
-const hasClockSource = (t: string) => t !== "TIM10" && t !== "TIM11";
-const hasMaster = (t: string) => /^TIM[1-5]$/.test(t);
+const SLAVE_MODE = { external1: "EXTERNAL1", reset: "RESET", gated: "GATED", trigger: "TRIGGER" } as const;
+const TRIGGER = { itr0: "ITR0", itr1: "ITR1", itr2: "ITR2", itr3: "ITR3", ti1f_ed: "TI1F_ED", ti1fp1: "TI1FP1", ti2fp2: "TI2FP2", etrf: "ETRF" } as const;
+const TI_EDGE = { rising: "RISING", falling: "FALLING", both: "BOTHEDGE" } as const;
+const ETR_EDGE = { rising: "NONINVERTED", falling: "INVERTED", both: "NONINVERTED" } as const;
+
+function slaveInit(h: string, s: TimSlave): string {
+  let out = `  sSlaveConfig.SlaveMode = TIM_SLAVEMODE_${SLAVE_MODE[s.mode]};\n  sSlaveConfig.InputTrigger = TIM_TS_${TRIGGER[s.trigger]};\n`;
+  if (s.trigger === "etrf") out += `  sSlaveConfig.TriggerPolarity = TIM_TRIGGERPOLARITY_${ETR_EDGE[s.edge]};\n  sSlaveConfig.TriggerPrescaler = TIM_TRIGGERPRESCALER_DIV${s.divider ?? 1};\n  sSlaveConfig.TriggerFilter = 0;\n`;
+  else if (s.trigger === "ti1f_ed") out += `  sSlaveConfig.TriggerFilter = 0;\n`;
+  else if (/^ti/.test(s.trigger)) out += `  sSlaveConfig.TriggerPolarity = TIM_TRIGGERPOLARITY_${TI_EDGE[s.edge]};\n  sSlaveConfig.TriggerFilter = 0;\n`;
+  return out + check(`HAL_TIM_SlaveConfigSynchro(&${h}, &sSlaveConfig)`);
+}
 
 function timInit(t: TimName, v: TimConfig): string {
   const h = handleOf(t);
   const pwm = v.channels.some(Boolean);
   const adv = t === "TIM1";
+  // The internal clock is selected unless external clock mode 1 replaces it.
+  const clock = hasSlave(t) && v.slave?.mode !== "external1";
   let s = `${doc(`${t} Initialization Function`)}
 static void ${initName(t)}(void)
 {
@@ -345,8 +359,9 @@ static void ${initName(t)}(void)
   ${R(`${t}_Init 0`, "\n\n  ")}
 
 `;
-  if (hasClockSource(t)) s += `  TIM_ClockConfigTypeDef sClockSourceConfig = {0};\n`;
-  if (hasMaster(t)) s += `  TIM_MasterConfigTypeDef sMasterConfig = {0};\n`;
+  if (clock) s += `  TIM_ClockConfigTypeDef sClockSourceConfig = {0};\n`;
+  if (v.slave) s += `  TIM_SlaveConfigTypeDef sSlaveConfig = {0};\n`;
+  if (hasTrgo(t)) s += `  TIM_MasterConfigTypeDef sMasterConfig = {0};\n`;
   if (pwm) s += `  TIM_OC_InitTypeDef sConfigOC = {0};\n`;
   if (adv && pwm) s += `  TIM_BreakDeadTimeConfigTypeDef sBreakDeadTimeConfig = {0};\n`;
   s += `
@@ -358,10 +373,18 @@ static void ${initName(t)}(void)
   ${h}.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
 ${adv ? `  ${h}.Init.RepetitionCounter = ${v.repetition ?? 0};\n` : ""}  ${h}.Init.AutoReloadPreload = ${v.autoReloadPreload ? "TIM_AUTORELOAD_PRELOAD_ENABLE" : "TIM_AUTORELOAD_PRELOAD_DISABLE"};
 ${check(`HAL_TIM_Base_Init(&${h})`)}`;
-  if (hasClockSource(t)) s += `  sClockSourceConfig.ClockSource = TIM_CLOCKSOURCE_INTERNAL;\n${check(`HAL_TIM_ConfigClockSource(&${h}, &sClockSourceConfig)`)}`;
+  if (clock) {
+    const e = v.etrClock;
+    s += e
+      ? `  sClockSourceConfig.ClockSource = TIM_CLOCKSOURCE_ETRMODE2;\n  sClockSourceConfig.ClockPolarity = TIM_CLOCKPOLARITY_${ETR_EDGE[e.edge]};\n  sClockSourceConfig.ClockPrescaler = TIM_CLOCKPRESCALER_DIV${e.divider};\n  sClockSourceConfig.ClockFilter = 0;\n`
+      : `  sClockSourceConfig.ClockSource = TIM_CLOCKSOURCE_INTERNAL;\n`;
+    s += check(`HAL_TIM_ConfigClockSource(&${h}, &sClockSourceConfig)`);
+  }
   if (pwm) s += check(`HAL_TIM_PWM_Init(&${h})`);
-  if (hasMaster(t)) {
-    s += `  sMasterConfig.MasterOutputTrigger = TIM_TRGO_RESET;\n  sMasterConfig.MasterSlaveMode = TIM_MASTERSLAVEMODE_DISABLE;\n${check(`HAL_TIMEx_MasterConfigSynchronization(&${h}, &sMasterConfig)`)}`;
+  if (v.onePulse) s += check(`HAL_TIM_OnePulse_Init(&${h}, TIM_OPMODE_SINGLE)`);
+  if (v.slave) s += slaveInit(h, v.slave);
+  if (hasTrgo(t)) {
+    s += `  sMasterConfig.MasterOutputTrigger = TIM_TRGO_${(v.trgo ?? "reset").toUpperCase()};\n  sMasterConfig.MasterSlaveMode = TIM_MASTERSLAVEMODE_DISABLE;\n${check(`HAL_TIMEx_MasterConfigSynchronization(&${h}, &sMasterConfig)`)}`;
   }
   v.channels.forEach((ch, i) => {
     if (!ch) return;
@@ -594,7 +617,14 @@ interface AfPin {
   speed: string | null;
 }
 
-function afPins(c: CubeConfig, p: string): AfPin[] {
+/** A timer pin set up as an input (trigger, external clock): in MspInit, not with the PWM outputs. */
+const isTimInput = (c: CubeConfig, p: string, signal: string) => {
+  const ch = /_CH([1-4])$/.exec(signal);
+  return !ch || !c.tim[p as TimName]?.channels[Number(ch[1]) - 1];
+};
+
+/** `inputs`: only a timer's inputs (true) or only its outputs (false). */
+function afPins(c: CubeConfig, p: string, inputs?: boolean): AfPin[] {
   const out: AfPin[] = [];
   for (const [pin, v] of pinsInOrder(c)) {
     if (p === "ADC1") {
@@ -606,13 +636,14 @@ function afPins(c: CubeConfig, p: string): AfPin[] {
     if (af === null) continue;
     const i2c = /^I2C/.test(p);
     const tim = /^TIM/.test(p);
+    if (tim && inputs !== undefined && isTimInput(c, p, v.signal) !== inputs) continue;
     out.push({ pin, v, af, mode: i2c ? "GPIO_MODE_AF_OD" : "GPIO_MODE_AF_PP", pull: PULL[v.pull ?? "none"], speed: SPEED[v.speed ?? (tim ? "low" : "very_high")] });
   }
   return out;
 }
 
-function gpioBlock(c: CubeConfig, p: string, indent: string): string {
-  const pins = afPins(c, p);
+function gpioBlock(c: CubeConfig, p: string, indent: string, inputs?: boolean): string {
+  const pins = afPins(c, p, inputs);
   if (!pins.length) return "";
   const ports: string[] = [];
   for (const a of pins) if (!ports.includes(portPin(a.pin).port)) ports.push(portPin(a.pin).port);
@@ -638,7 +669,7 @@ ${g[0].speed ? `${indent}GPIO_InitStruct.Speed = ${g[0].speed};\n` : ""}${g[0].a
 
 function mspPair(c: CubeConfig, kind: string, handleType: string, arg: string, members: string[], body: (p: string) => { init: string; deinit: string }): string {
   if (!members.length) return "";
-  const needsGpio = members.some((p) => afPins(c, p).length && kind !== "TIM_Base");
+  const needsGpio = members.some((p) => afPins(c, p, kind === "TIM_Base" ? true : undefined).length);
   const fn = (de: boolean) => {
     let s = `/**
 * @brief ${kind.replace("_Base", " Base")} MSP ${de ? "De-Initialization" : "Initialization"}
@@ -676,8 +707,8 @@ function irqDeinit(c: CubeConfig, p: string, indent: string, label: string): str
   return `\n${indent}/* ${label} interrupt DeInit */\n` + irqs.map((i) => `${indent}HAL_NVIC_DisableIRQ(${i}_IRQn);\n`).join("");
 }
 
-function gpioDeinit(c: CubeConfig, p: string, indent: string): string {
-  const pins = afPins(c, p);
+function gpioDeinit(c: CubeConfig, p: string, indent: string, inputs?: boolean): string {
+  const pins = afPins(c, p, inputs);
   if (!pins.length) return "";
   const byPort = new Map<string, [string, PinConfig][]>();
   for (const a of pins) byPort.set(portPin(a.pin).port, [...(byPort.get(portPin(a.pin).port) ?? []), [a.pin, a.v]]);
@@ -750,8 +781,8 @@ void HAL_MspInit(void)
   }));
   const tims = ps.filter((p) => /^TIM/.test(p));
   s += mspPair(c, "TIM_Base", "TIM_HandleTypeDef", "htim_base", tims, (p) => ({
-    init: `${ind}/* Peripheral clock enable */\n${ind}${clk(p)}_ENABLE();\n${irqInit(c, p, ind, p)}`,
-    deinit: `${ind}/* Peripheral clock disable */\n${ind}${clk(p)}_DISABLE();\n${irqDeinit(c, p, ind, p)}`,
+    init: `${ind}/* Peripheral clock enable */\n${ind}${clk(p)}_ENABLE();\n${afPins(c, p, true).length ? "\n" : ""}${gpioBlock(c, p, ind, true)}${irqInit(c, p, ind, p)}`,
+    deinit: `${ind}/* Peripheral clock disable */\n${ind}${clk(p)}_DISABLE();\n${gpioDeinit(c, p, ind, true)}${irqDeinit(c, p, ind, p)}`,
   }));
   const pwm = pwmTimers(c);
   if (pwm.length) {
@@ -764,7 +795,7 @@ void HAL_MspInit(void)
   {
   ${R(`${t}_MspPostInit 0`, "\n\n  ")}
 
-${gpioBlock(c, t, ind)}  ${R(`${t}_MspPostInit 1`, "\n\n  ")}
+${gpioBlock(c, t, ind, false)}  ${R(`${t}_MspPostInit 1`, "\n\n  ")}
   }
 `;
     });

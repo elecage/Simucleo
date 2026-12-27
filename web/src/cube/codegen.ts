@@ -1136,6 +1136,7 @@ export const SYSCALLS_C = `/**
  *            printf() ends in _write(), which hands every character to
  *            __io_putchar(): define it in main.c (USER CODE 0) to send it
  *            over a UART, e.g. USART2 to the ST-LINK virtual COM port.
+ *            _write() is weak: one defined in main.c takes its place.
  ******************************************************************************
  */
 #include <errno.h>
@@ -1177,7 +1178,7 @@ int _read(int file, char *ptr, int len)
   return n;
 }
 
-int _write(int file, char *ptr, int len)
+int __attribute__((weak)) _write(int file, char *ptr, int len)
 {
   (void)file;
   if (!__io_putchar) return len;

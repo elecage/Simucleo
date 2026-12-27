@@ -78,7 +78,7 @@ APB1이 느린 I2C, PWM 핀이 없는 채널, 스캔 없이 ADC 채널 둘. 오�
 만드는 파일은 CubeMX의 배치와 `USER CODE` 영역을 따른다: `Core/Src/main.c`(`MX_GPIO_Init`, `MX_USARTx_UART_Init`,
 `MX_I2Cx_Init`, `MX_SPIx_Init`, `MX_TIMx_Init`, `MX_ADC1_Init`, `SystemClock_Config`), `stm32f4xx_it.c`·`.h`(쓰는 인터럽트의
 처리 함수), `stm32f4xx_hal_msp.c`(클럭 켜기, 핀의 AF), `Core/Inc/main.h`(라벨 매크로), `stm32f4xx_hal_conf.h`(쓰는 HAL 모듈만).
-`syscalls.c`·`sysmem.c`는 없을 때만 만든다.
+`syscalls.c`·`sysmem.c`는 없을 때만 만든다. `syscalls.c`의 `_write()`는 CubeMX처럼 weak라서 `main.c`에 직접 작성한 것이 있으면 그것을 쓴다.
 
 **코드 생성** 탭은 생성하기 전에 파일마다 보여 준다: 새 파일·같음·바뀐 줄 수, 남길 `USER CODE` 영역 수, 설정에서 없어진 영역,
 **영역 밖 수정 n줄 사라짐**. 파일을 누르면 줄 단위 차이(같은 줄은 접힘)가 나온다.

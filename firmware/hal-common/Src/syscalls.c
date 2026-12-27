@@ -1,7 +1,8 @@
-/* Retarget printf() to USART2 (the ST-LINK virtual COM port). */
+/* Retarget printf() to USART2 (the ST-LINK virtual COM port).
+ * Weak, as in CubeMX's syscalls.c: a program may define its own. */
 #include "main.h"
 
-int _write(int file, char *ptr, int len)
+int __attribute__((weak)) _write(int file, char *ptr, int len)
 {
   (void)file;
   HAL_UART_Transmit(&huart2, (uint8_t *)ptr, (uint16_t)len, HAL_MAX_DELAY);

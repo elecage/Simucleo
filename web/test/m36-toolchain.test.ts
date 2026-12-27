@@ -25,6 +25,7 @@ import type { ToolchainManifest } from "../src/code/sdk.ts";
 import type { CodeProject } from "../src/code/project.ts";
 import { assignPin, nucleoDefaults, type CubeConfig } from "../src/cube/config.ts";
 import { applyRegeneration, newCubeProject, projectConfig } from "../src/cube/tree.ts";
+import { starterUserCode } from "../src/cube/codegen.ts";
 import { setRegion } from "../src/cube/usercode.ts";
 import { DEFAULT_PACK } from "../src/cube/packs.ts";
 import { packFiles } from "../scripts/cube-pack.mjs";
@@ -58,9 +59,9 @@ async function setup() {
 }
 
 /** The in-browser build (as the compiler worker runs it). */
-async function wasmBuild(files: SourceFile[]) {
+async function wasmBuild(files: SourceFile[], template: "cube" | "hal" = "cube") {
   session ??= await setup();
-  const r = await buildProject(session.s, files, session.written, "cube");
+  const r = await buildProject(session.s, files, session.written, template);
   assert.equal(r.ok, true, r.log);
   assert.deepEqual(r.diagnostics.filter((d) => d.severity === "error"), [], r.log);
   return r;
@@ -166,6 +167,29 @@ test("PA5 output + USART2 115200 + user code: LD2 toggles every 100 ms and print
   assert.match(main, /HAL_GPIO_TogglePin\(LD2_GPIO_Port, LD2_Pin\);\n    printf\("tick/);
   const again = await run((await wasmBuild(q.files)).elf!, 550);
   assert.ok(again.toggles >= 4 && again.toggles <= 7, `toggles ${again.toggles}`);
+});
+
+test("_write() written in main.c takes the place of the one in syscalls.c, as with CubeIDE's weak one", { skip, timeout: 300_000 }, async () => {
+  const own = `
+int _write(int file, char *ptr, int len)
+{
+  (void)file;
+  HAL_UART_Transmit(&huart2, (uint8_t *)"[own]", 5, HAL_MAX_DELAY);
+  HAL_UART_Transmit(&huart2, (uint8_t *)ptr, len, HAL_MAX_DELAY);
+  return len;
+}
+`;
+  // A new project: its own syscalls.c. With the starter's __io_putchar() replaced and beside it.
+  const starter = newCubeProject(nucleoDefaults("own"));
+  const kept = starterUserCode(nucleoDefaults("own"))["0"];
+  for (const zero of [own, kept + own]) {
+    const p = withUserCode(starter, { "0": zero, "2": '\n  printf("hello\\r\\n");\n  ' });
+    for (const [name, elf] of [["gcc", gccBuild(p).elf], ["wasm", (await wasmBuild(p.files)).elf!]] as const) assert.match((await run(elf, 50)).console, /\[own\]hello\r\n/, name);
+  }
+  // An example's project: the prebuilt syscalls.o.
+  const main = readFileSync(join(FW, "hal-uart-printf", "main.c"), "utf8").replace(/\nint main\(void\)/, `${own}\nint main(void)`);
+  assert.match(main, /_write/);
+  assert.match((await run((await wasmBuild([{ path: "Core/Src/main.c", text: main }], "hal")).elf!, 700)).console, /\[own\]/);
 });
 
 test("TIM2 PWM on PA5 (1 kHz, 25 %) after HAL_TIM_PWM_Start in USER CODE 2: the pin shows that PWM", { skip, timeout: 300_000 }, async () => {

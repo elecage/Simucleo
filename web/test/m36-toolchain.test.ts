@@ -190,6 +190,12 @@ int _write(int file, char *ptr, int len)
   const main = readFileSync(join(FW, "hal-uart-printf", "main.c"), "utf8").replace(/\nint main\(void\)/, `${own}\nint main(void)`);
   assert.match(main, /_write/);
   assert.match((await run((await wasmBuild([{ path: "Core/Src/main.c", text: main }], "hal")).elf!, 700)).console, /\[own\]/);
+  // There too, __io_putchar() takes printf's characters (to SWO, a second UART, ...).
+  const put = `\nint __io_putchar(int ch)\n{\n  uint8_t c = ch == 'o' ? '0' : (uint8_t)ch;\n  HAL_UART_Transmit(&huart2, &c, 1, HAL_MAX_DELAY);\n  return ch;\n}\n`;
+  const redirected = readFileSync(join(FW, "hal-uart-printf", "main.c"), "utf8").replace(/\nint main\(void\)/, `${put}\nint main(void)`);
+  const out = (await run((await wasmBuild([{ path: "Core/Src/main.c", text: redirected }], "hal")).elf!, 700)).console;
+  assert.match(out, /0/);
+  assert.doesNotMatch(out, /o/);
 });
 
 test("TIM2 PWM on PA5 (1 kHz, 25 %) after HAL_TIM_PWM_Start in USER CODE 2: the pin shows that PWM", { skip, timeout: 300_000 }, async () => {

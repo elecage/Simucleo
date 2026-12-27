@@ -292,12 +292,16 @@ test("capture, encoder, complementary outputs, ADC triggers with DMA, the RTC an
   await open("WWDG");
   await shot("wwdg");
   await open("CRC");
+  await p.locator('button[data-peripheral="NVIC"]').click();
+  await p.getByLabel("우선순위 그룹").selectOption("2");
+  await p.getByLabel("EXTI15_10 우선순위").selectOption("1");
+  await p.getByLabel("EXTI15_10 서브 우선순위").selectOption("3");
   await expect(page.getByTestId("config-status")).toHaveText("오류 없음");
   await p.getByRole("tab", { name: "코드 생성" }).click();
   await page.getByTestId("generate").click();
   await expect(page.getByTestId("generated")).toBeVisible();
   await closePanel(page);
-  for (const text of ["sConfig.IC1Filter = 5;", "sBreakDeadTimeConfig.DeadTime = 42;", "ADC_EXTERNALTRIGINJECCONV_T4_TRGO", "sTime.Hours = 12;", "HAL_WWDG_Init(&hwwdg)"]) await reveal(page, text);
+  for (const text of ["sConfig.IC1Filter = 5;", "sBreakDeadTimeConfig.DeadTime = 42;", "ADC_EXTERNALTRIGINJECCONV_T4_TRGO", "sTime.Hours = 12;", "HAL_WWDG_Init(&hwwdg)", "HAL_NVIC_SetPriority(EXTI15_10_IRQn, 1, 3);"]) await reveal(page, text);
   await context.close();
 });
 

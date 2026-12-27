@@ -236,6 +236,26 @@ export interface CubeConfig {
   crc?: boolean;
   /** IRQ name without `_IRQn` → entry. Missing: disabled, priority 0. */
   nvic: Record<string, NvicEntry>;
+  /** NVIC_PRIORITYGROUP_n: n bits of preemption priority, 4 − n of sub-priority. Missing: 4. */
+  nvicGroup?: NvicGroup;
+}
+
+export type NvicGroup = 0 | 1 | 2 | 3 | 4;
+export const nvicGroup = (c: CubeConfig): NvicGroup => c.nvicGroup ?? 4;
+/** The largest preemption priority and sub-priority of a group. */
+export const maxPreempt = (g: NvicGroup) => (1 << g) - 1;
+export const maxSub = (g: NvicGroup) => (1 << (4 - g)) - 1;
+/** SysTick's priority: the lowest one unless it is set. */
+export const tickPriority = (c: CubeConfig) => c.nvic.SysTick?.preempt ?? maxPreempt(nvicGroup(c));
+
+/** Change the priority group; priorities the new group has no bits for become its lowest. */
+export function setNvicGroup(c: CubeConfig, g: NvicGroup): void {
+  if (g === 4) delete c.nvicGroup;
+  else c.nvicGroup = g;
+  for (const n of Object.values(c.nvic)) {
+    n.preempt = Math.min(n.preempt, maxPreempt(g));
+    n.sub = Math.min(n.sub, maxSub(g));
+  }
 }
 
 export const USARTS = ["USART1", "USART2", "USART6"] as const;
@@ -746,8 +766,9 @@ export function validate(c: CubeConfig, tree: ClockTree = computeClock(c.clock))
   for (const [irq, n] of Object.entries(c.nvic)) {
     if (!n.enabled) continue;
     if (!usedIrqs(c).includes(irq)) warn(irq, t("NVIC {irq}_IRQn: 켜져 있지만 이 설정에서 쓰는 주변장치가 없습니다(코드를 만들지 않음).", { irq }));
-    if (n.preempt < 0 || n.preempt > 15) err(irq, t("NVIC {irq}_IRQn: 선점 우선순위 {prio}: 0–15여야 합니다.", { irq, prio: n.preempt }));
-    if (n.sub !== 0) err(irq, t("NVIC {irq}_IRQn: 우선순위 그룹 4에서는 서브 우선순위가 0뿐입니다.", { irq }));
+    const g = nvicGroup(c);
+    if (n.preempt < 0 || n.preempt > maxPreempt(g)) err(irq, t("NVIC {irq}_IRQn: 선점 우선순위 {prio}: 우선순위 그룹 {group}에서는 0–{max}이어야 합니다.", { irq, prio: n.preempt, group: g, max: maxPreempt(g) }));
+    if (n.sub < 0 || n.sub > maxSub(g)) err(irq, t("NVIC {irq}_IRQn: 서브 우선순위 {prio}: 우선순위 그룹 {group}에서는 0–{max}이어야 합니다.", { irq, prio: n.sub, group: g, max: maxSub(g) }));
   }
   for (const i of tree.issues) out.push({ severity: i.severity, where: "RCC", message: i.message });
   if ((c.clock.hse !== "off") !== (c.pins.PH0?.signal === "RCC_OSC_IN")) {

@@ -57,6 +57,12 @@ import {
   itrSource,
   setTimSync,
   timInputs,
+  maxPreempt,
+  maxSub,
+  nvicGroup,
+  setNvicGroup,
+  tickPriority,
+  type NvicGroup,
   type EtrDivider,
   type SlaveMode,
   type TimName,
@@ -1406,6 +1412,7 @@ function PinsOf({ p, cfg }: { p: string; cfg: CubeConfig }) {
 
 function Nvic({ irq, cfg, update, label }: { irq: string; cfg: CubeConfig; update: (f: (c: CubeConfig) => void) => void; label?: string }) {
   const n = cfg.nvic[irq];
+  const g = nvicGroup(cfg);
   return (
     <div className="peri-nvic">
       <label>
@@ -1413,7 +1420,7 @@ function Nvic({ irq, cfg, update, label }: { irq: string; cfg: CubeConfig; updat
           type="checkbox"
           aria-label={t("{irq}_IRQn 인터럽트", { irq })}
           checked={!!n?.enabled}
-          onChange={(e) => update((c) => void (c.nvic[irq] = { enabled: e.target.checked, preempt: c.nvic[irq]?.preempt ?? 0, sub: 0 }))}
+          onChange={(e) => update((c) => void (c.nvic[irq] = { enabled: e.target.checked, preempt: c.nvic[irq]?.preempt ?? 0, sub: c.nvic[irq]?.sub ?? 0 }))}
         />{" "}
         {t("{name} 인터럽트", { name: label ?? `${irq}_IRQn` })}
       </label>
@@ -1422,7 +1429,20 @@ function Nvic({ irq, cfg, update, label }: { irq: string; cfg: CubeConfig; updat
           {" "}
           {t("우선순위")}{" "}
           <select aria-label={t("{irq} 우선순위", { irq })} value={n.preempt} onChange={(e) => update((c) => void (c.nvic[irq].preempt = Number(e.target.value)))}>
-            {Array.from({ length: 16 }, (_, i) => (
+            {Array.from({ length: maxPreempt(g) + 1 }, (_, i) => (
+              <option key={i} value={i}>
+                {i}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {n?.enabled && g < 4 && (
+        <label>
+          {" "}
+          {t("서브 우선순위")}{" "}
+          <select aria-label={t("{irq} 서브 우선순위", { irq })} value={n.sub} onChange={(e) => update((c) => void (c.nvic[irq].sub = Number(e.target.value)))}>
+            {Array.from({ length: maxSub(g) + 1 }, (_, i) => (
               <option key={i} value={i}>
                 {i}
               </option>
@@ -1787,14 +1807,25 @@ function PeripheralForm({ p, cfg, setCfg, update }: { p: string; cfg: CubeConfig
     const irqs = usedIrqs(cfg);
     return (
       <>
-        <h4>{t("NVIC (우선순위 그룹 4: 선점 0–15)")}</h4>
+        <h4>NVIC</h4>
+        <label>
+          {t("우선순위 그룹")}{" "}
+          <select aria-label={t("우선순위 그룹")} value={nvicGroup(cfg)} onChange={(e) => update((c) => setNvicGroup(c, Number(e.target.value) as NvicGroup))}>
+            {([4, 3, 2, 1, 0] as const).map((g) => (
+              <option key={g} value={g}>
+                {t("그룹 {group}: 선점 0–{pre}, 서브 0–{sub}", { group: g, pre: maxPreempt(g), sub: maxSub(g) })}
+              </option>
+            ))}
+          </select>
+        </label>
+        {maxPreempt(nvicGroup(cfg)) === 0 && <p className="dim">{t("선점 비트가 없어 인터럽트가 서로 끼어들지 못합니다. 인터럽트 안에서 HAL_Delay()를 호출하면 멈춥니다.")}</p>}
         {irqs.map((i) => (
           <Nvic key={i} irq={i} cfg={cfg} update={update} />
         ))}
         <div className="peri-nvic">
           {t("SysTick (HAL 시간)")}{" "}
-          <select aria-label={t("SysTick 우선순위")} value={cfg.nvic.SysTick?.preempt ?? 15} onChange={(e) => update((c) => void (Number(e.target.value) === 15 ? delete c.nvic.SysTick : (c.nvic.SysTick = { enabled: true, preempt: Number(e.target.value), sub: 0 })))}>
-            {Array.from({ length: 16 }, (_, i) => (
+          <select aria-label={t("SysTick 우선순위")} value={tickPriority(cfg)} onChange={(e) => update((c) => void (Number(e.target.value) === maxPreempt(nvicGroup(c)) ? delete c.nvic.SysTick : (c.nvic.SysTick = { enabled: true, preempt: Number(e.target.value), sub: 0 })))}>
+            {Array.from({ length: maxPreempt(nvicGroup(cfg)) + 1 }, (_, i) => (
               <option key={i} value={i}>
                 {i}
               </option>

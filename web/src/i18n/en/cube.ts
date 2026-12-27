@@ -224,7 +224,12 @@ export const CUBE: Record<string, string> = {
   "IN{ch} 샘플링": "IN{ch} sampling",
   "{n} 사이클": "{n} cycles",
   "GPIO로 설정한 핀이 없습니다. 핀 배치 탭에서 핀을 누르세요.": "No pins are set as GPIO. Click a pin in the Pinout tab.",
-  "NVIC (우선순위 그룹 4: 선점 0–15)": "NVIC (priority group 4: preemption 0–15)",
+  "우선순위 그룹": "Priority group",
+  "그룹 {group}: 선점 0–{pre}, 서브 0–{sub}": "Group {group}: preemption 0–{pre}, sub 0–{sub}",
+  "서브 우선순위": "Sub-priority",
+  "{irq} 서브 우선순위": "{irq} sub-priority",
+  "선점 비트가 없어 인터럽트가 서로 끼어들지 못합니다. 인터럽트 안에서 HAL_Delay()를 호출하면 멈춥니다.":
+    "With no preemption bits, no interrupt can interrupt another. HAL_Delay() called inside an interrupt never returns.",
   "SysTick (HAL 시간)": "SysTick (HAL time base)",
   "SysTick 우선순위": "SysTick priority",
   "디버그": "Debug",
@@ -307,8 +312,10 @@ export const CUBE: Record<string, string> = {
   "ADC1: ADC 클럭 {mhz} MHz(PCLK2 ÷ 4): 최대 36 MHz입니다.": "ADC1: ADC clock {mhz} MHz (PCLK2 ÷ 4): 36 MHz at most.",
   "NVIC {irq}_IRQn: 켜져 있지만 이 설정에서 쓰는 주변장치가 없습니다(코드를 만들지 않음).":
     "NVIC {irq}_IRQn: enabled, but no peripheral in these settings uses it (no code generated).",
-  "NVIC {irq}_IRQn: 선점 우선순위 {prio}: 0–15여야 합니다.": "NVIC {irq}_IRQn: preemption priority {prio}: must be 0–15.",
-  "NVIC {irq}_IRQn: 우선순위 그룹 4에서는 서브 우선순위가 0뿐입니다.": "NVIC {irq}_IRQn: priority group 4 has sub-priority 0 only.",
+  "NVIC {irq}_IRQn: 선점 우선순위 {prio}: 우선순위 그룹 {group}에서는 0–{max}이어야 합니다.":
+    "NVIC {irq}_IRQn: preemption priority {prio}: must be 0–{max} in priority group {group}.",
+  "NVIC {irq}_IRQn: 서브 우선순위 {prio}: 우선순위 그룹 {group}에서는 0–{max}이어야 합니다.":
+    "NVIC {irq}_IRQn: sub-priority {prio}: must be 0–{max} in priority group {group}.",
   "HSE를 켰는데 PH0이 RCC_OSC_IN이 아닙니다.": "HSE is on, but PH0 is not RCC_OSC_IN.",
   "PH0이 RCC_OSC_IN인데 HSE가 꺼져 있습니다.": "PH0 is RCC_OSC_IN, but HSE is off.",
   // ioc.ts import warnings
@@ -328,7 +335,6 @@ export const CUBE: Record<string, string> = {
   "{periph}: 이 주변장치는 아직 지원하지 않아 설정을 건너뜁니다.": "{periph}: this peripheral is not supported yet; its settings are skipped.",
   "HSE {mhz} MHz: Nucleo-F401RE의 HSE는 ST-LINK의 8 MHz라 8 MHz로 읽습니다.": "HSE {mhz} MHz: the Nucleo-F401RE's HSE is the ST-LINK's 8 MHz, so it is read as 8 MHz.",
   "NVIC {irq}_IRQn: 이 도구가 쓰지 않는 인터럽트라 건너뜁니다.": "NVIC {irq}_IRQn: an interrupt this tool does not use; skipped.",
-  "NVIC 우선순위 그룹 {group|은/는} 그룹 4로 읽습니다.": "NVIC priority group {group} is read as group 4.",
   "{periph}: 지원하지 않는 설정 {n}개를 건너뜁니다.": "{periph}: skipping {n} unsupported {n#setting/settings}.",
   // mcu.ts: what the board connects to a pin
   "LD2 (초록 LED)": "LD2 (green LED)",

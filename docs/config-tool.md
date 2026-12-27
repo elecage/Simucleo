@@ -59,7 +59,7 @@ Nucleo-F401RE에는 HSE 크리스털(X3)이 없다. 크리스털로 두면 경�
 | DMA | ADC1, USART·SPI·I2C의 송신·수신마다 스트림, 순환, 우선순위. 켜면 그 스트림의 인터럽트도 켜진다 |
 | RTC | 클럭(LSE·LSI), 분주, 시작 날짜·시각, 깨우기 타이머(초 단위), 알람 A |
 | IWDG, WWDG, CRC | 분주·리로드와 제한 시간, 분주·윈도·카운터와 갱신해도 되는 시간, CRC 켜기 |
-| GPIO, NVIC, SYS | 핀 설정 모음, 인터럽트 켜기와 선점 우선순위(그룹 4), SysTick 우선순위, 디버그(SWD·없음) |
+| GPIO, NVIC, SYS | 핀 설정 모음, 우선순위 그룹, 인터럽트 켜기와 선점·서브 우선순위, SysTick 우선순위, 디버그(SWD·없음) |
 
 주변장치를 켜면 흔히 쓰는 핀(USART2 → PA2/PA3)에, 없으면 빈 핀에 신호를 둔다. PWM은 생성 코드가 시작하지 않는다 —
 `USER CODE BEGIN 2`에서 `HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_1);`처럼 시작한다(CubeMX와 같음).
@@ -148,7 +148,7 @@ RTC 클럭. 오류가 하나라도 있으면 **코드 생성**이 막힌다.
 - USART는 비동기만(흐름 제어 없음), SPI의 NSS 핀, I2C의 SMBA, 타이머의 DMA 요청(CHx·업데이트), 홀 센서 모드, ADC 불연속 변환, RTC의 12시간제와
   알람 B, FreeRTOS·USB·I2S·SDIO 같은 미들웨어·주변장치는 없다. 필요하면 `USER CODE`에 직접 작성한다.
 - 데드타임은 DTG 레지스터 값(0–255)을 그대로 넣는다. 127까지는 1이 타이머 클럭 한 주기(84 MHz에서 11.9 ns)다.
-- NVIC는 우선순위 그룹 4만, HSE는 8 MHz로 고정이다.
+- HSE는 8 MHz로 고정이다.
 - `.ioc`·`.project`·`.cproject`는 CubeMX·CubeIDE의 형식을 따라 쓴 것이고, 테스트용 `.ioc`도 직접 썼다. 실제 CubeMX가 만든
   여러 `.ioc`나 CubeIDE에서 여는 것은 자동 테스트로 확인하지 못했다. 대신 만든 프로젝트를 zip과 같은 배치(`Core/` + 묶음의
   `Drivers/`·시작 코드·링커 스크립트)로 arm-none-eabi-gcc(`-O0 -g3 -Wall`)로 빌드해 시뮬레이터에서 돌려 본다.

@@ -39,6 +39,10 @@ import {
   isOutput,
   type TimChannel,
   internalClock,
+  maxPreempt,
+  nvicGroup,
+  type NvicGroup,
+  tickPriority,
   timInputs,
   type EtrDivider,
   type SlaveMode,
@@ -512,8 +516,9 @@ export function parseIoc(text: string): IocResult {
     }
     c.nvic[irq] = { enabled: en === "true", preempt: Number(pre) || 0, sub: Number(sub) || 0 };
   }
-  if (get("NVIC.PriorityGroup") && get("NVIC.PriorityGroup") !== "NVIC_PRIORITYGROUP_4") warnings.push(t("NVIC 우선순위 그룹 {group|은/는} 그룹 4로 읽습니다.", { group: String(get("NVIC.PriorityGroup")) }));
-  if (c.nvic.SysTick && c.nvic.SysTick.preempt === 15 && c.nvic.SysTick.sub === 0) delete c.nvic.SysTick;
+  const group = /^NVIC_PRIORITYGROUP_([0-4])$/.exec(get("NVIC.PriorityGroup") ?? "");
+  if (group && group[1] !== "4") c.nvicGroup = Number(group[1]) as NvicGroup;
+  if (c.nvic.SysTick && c.nvic.SysTick.preempt === maxPreempt(nvicGroup(c)) && c.nvic.SysTick.sub === 0) delete c.nvic.SysTick;
 
   // Keys of peripherals the tool does not know (FREERTOS, USB, …).
   const unknown = new Map<string, number>();
@@ -897,11 +902,11 @@ export function exportIoc(c: CubeConfig, opts: { cubeMxVersion?: string } = {}):
   });
 
   // NVIC (system handlers as CubeMX lists them).
-  set("NVIC.PriorityGroup", "NVIC_PRIORITYGROUP_4");
+  set("NVIC.PriorityGroup", `NVIC_PRIORITYGROUP_${nvicGroup(c)}`);
   set("NVIC.ForceEnableDMAVector", true);
   for (const s of ["NonMaskableInt", "HardFault", "MemoryManagement", "BusFault", "UsageFault"]) set(`NVIC.${s}_IRQn`, "true:0:0:false:false:true:false:false:false");
   for (const s of ["SVCall", "DebugMonitor", "PendSV"]) set(`NVIC.${s}_IRQn`, "true:0:0:false:false:true:false:false:false");
-  set("NVIC.SysTick_IRQn", `true:${c.nvic.SysTick?.preempt ?? 15}:${c.nvic.SysTick?.sub ?? 0}:false:false:true:false:true:false`);
+  set("NVIC.SysTick_IRQn", `true:${tickPriority(c)}:${c.nvic.SysTick?.sub ?? 0}:false:false:true:false:true:false`);
   for (const irq of usedIrqs(c)) {
     const n = c.nvic[irq];
     if (!n) continue;

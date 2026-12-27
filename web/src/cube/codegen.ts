@@ -8,7 +8,9 @@
 import { computeClock } from "./clock.ts";
 import {
   labelMacro,
+  nvicGroup,
   peripherals,
+  tickPriority,
   ADC_INTERNAL,
   defaultCapture,
   hasSlave,
@@ -89,8 +91,10 @@ const pinMacro = (pin: string, v: PinConfig) => (v.label ? `${labelMacro(v.label
 const portOf = (pin: string) => `GPIO${portPin(pin).port}`;
 /** The port of a group: the label's `_GPIO_Port` when the group is one labelled pin. */
 const portExpr = (pins: [string, PinConfig][]) => (pins.length === 1 && pins[0][1].label ? `${labelMacro(pins[0][1].label)}_GPIO_Port` : portOf(pins[0][0]));
-const pinList = (pins: [string, PinConfig][]) => pins.map(([p, v]) => pinMacro(p, v)).join("|");
-const pinNames = (pins: [string, PinConfig][]) => pins.map(([p, v]) => (v.label ? `${labelMacro(v.label)}_Pin` : p)).join(" ");
+/** Four pins on a line, as CubeMX breaks its lists. */
+const wrapPins = (names: string[], sep: string, indent = " ".repeat(26)) => names.map((n, i) => (i === 0 ? n : i % 4 ? sep + n : `\n${indent}${sep.trim()}${n}`)).join("");
+const pinList = (pins: [string, PinConfig][]) => wrapPins(pins.map(([p, v]) => pinMacro(p, v)), "|");
+const pinNames = (pins: [string, PinConfig][]) => wrapPins(pins.map(([p, v]) => (v.label ? `${labelMacro(v.label)}_Pin` : p)), " ", " ".repeat(27));
 
 /** Group pins (same port) by a key, keeping package order of first members. */
 function group<T>(pins: [string, PinConfig][], key: (pin: string, v: PinConfig) => T): [string, PinConfig][][] {
@@ -145,7 +149,7 @@ function handles(c: CubeConfig): string[] {
  * (as CubeMX writes it).
  */
 function tickPriorityLine(c: CubeConfig): string {
-  const p = c.nvic.SysTick?.preempt ?? 15;
+  const p = tickPriority(c);
   if (p === 15) return "";
   return "  /* SysTick priority from the configuration (TICK_INT_PRIORITY), also for a HAL built before */\n  HAL_InitTick(TICK_INT_PRIORITY);\n";
 }
@@ -157,7 +161,7 @@ export function mainH(c: CubeConfig): string {
     const m = labelMacro(v.label);
     defines.push(`#define ${m}_Pin GPIO_PIN_${portPin(pin).pin}`);
     defines.push(`#define ${m}_GPIO_Port ${portOf(pin)}`);
-    if (/^GPXTI/.test(v.signal)) defines.push(`#define ${m}_EXTI_IRQn ${extiIrq(portPin(pin).pin)}_IRQn`);
+    if (/^GPXTI/.test(v.signal) && nvicOn(c, extiIrq(portPin(pin).pin))) defines.push(`#define ${m}_EXTI_IRQn ${extiIrq(portPin(pin).pin)}_IRQn`);
   }
   return `${header("main.h", "Header for main.c file.\n  *                   This file contains the common defines of the application.")}
 
@@ -645,7 +649,7 @@ ${ports.map((p) => `  __HAL_RCC_GPIO${p}_CLK_ENABLE();\n`).join("")}`;
 ${v.signal === "GPIO_Output" ? `  GPIO_InitStruct.Speed = ${SPEED[v.speed ?? "low"]};\n` : ""}  HAL_GPIO_Init(${portExpr(g)}, &GPIO_InitStruct);
 `;
   }
-  const extiIrqs = [...new Set(gpio.filter(([, v]) => /^GPXTI/.test(v.signal)).map(([p]) => extiIrq(portPin(p).pin)))].filter((i) => nvicOn(c, i));
+  const extiIrqs = [...new Set(gpio.filter(([, v]) => /^GPXTI/.test(v.signal)).map(([p]) => portPin(p).pin).sort((a, b) => a - b).map(extiIrq))].filter((i) => nvicOn(c, i));
   if (extiIrqs.length) {
     s += `\n  /* EXTI interrupt init*/\n`;
     for (const i of extiIrqs) s += nvicLines(c, i, "  ") + "\n";
@@ -953,7 +957,7 @@ void HAL_MspInit(void)
   __HAL_RCC_SYSCFG_CLK_ENABLE();
   __HAL_RCC_PWR_CLK_ENABLE();
 
-  /* System interrupt init*/
+${nvicGroup(c) === 4 ? "" : `  HAL_NVIC_SetPriorityGrouping(NVIC_PRIORITYGROUP_${nvicGroup(c)});\n\n`}  /* System interrupt init*/
 
   ${R("MspInit 1", "\n\n  ")}
 }
@@ -1322,7 +1326,7 @@ ${MODULES.map((m) => (on.has(m) ? `#define HAL_${m}_MODULE_ENABLED\n` : `/* #def
   * @brief This is the HAL system configuration section
   */
 #define  VDD_VALUE                    3300U /*!< Value of VDD in mv */
-#define  TICK_INT_PRIORITY            ${c.nvic.SysTick?.preempt ?? 15}U /*!< tick interrupt priority */
+#define  TICK_INT_PRIORITY            ${tickPriority(c)}U /*!< tick interrupt priority */
 #define  USE_RTOS                     0U
 #define  PREFETCH_ENABLE              1U
 #define  INSTRUCTION_CACHE_ENABLE     1U
@@ -1421,7 +1425,7 @@ void _exit(int status)
   while (1) {}
 }
 
-int _read(int file, char *ptr, int len)
+int __attribute__((weak)) _read(int file, char *ptr, int len)
 {
   (void)file;
   int n = 0;

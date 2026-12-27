@@ -11,7 +11,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { adcChannel, afMacro, afNumber, boardNames, IO_PINS, PACKAGE_PINS, pinFromIoc, pinsFor, signalChoices } from "../src/cube/mcu.ts";
 import { computeClock, defaultClock, latencyFor } from "../src/cube/clock.ts";
-import { iwdgMs, setDma, setRtcClock, assignPin, clone, disablePeripheralWithPins, emptyConfig, enablePeripheralWithPins, hasErrors, labelMacro, nucleoDefaults, pwmInfo, setTimSync, validate, type CubeConfig } from "../src/cube/config.ts";
+import { iwdgMs, setDma, setRtcClock, assignPin, clone, disablePeripheralWithPins, emptyConfig, enablePeripheralWithPins, hasErrors, labelMacro, nucleoDefaults, pwmInfo, setNvicGroup, setTimSync, validate, type CubeConfig } from "../src/cube/config.ts";
 import { diffLines, diffStats, foldDiff } from "../src/cube/diff.ts";
 import { wiringCheck } from "../src/cube/wiring.ts";
 import { generate, halModules, mainC, mspC, itC } from "../src/cube/codegen.ts";
@@ -780,4 +780,39 @@ test("RTC, watchdogs and CRC: their clocks, checks and generated code", () => {
   assert.match(messages(x), /RTC_Alarm_IRQn을 켜세요/);
   assert.match(messages(x), /WWDG: 카운터와 윈도/);
   assert.equal(disablePeripheralWithPins(c, "RTC").pins.PC14, undefined);
+});
+
+test("NVIC priority group: read from the .ioc, checked, generated, written back", () => {
+  const c = nucleoDefaults("prio");
+  c.nvic.EXTI15_10 = { enabled: true, preempt: 9, sub: 0 };
+  assert.doesNotMatch(generate(c).map((f) => f.text).join(""), /SetPriorityGrouping/, "group 4 is what HAL_Init() sets");
+  setNvicGroup(c, 2);
+  assert.deepEqual(c.nvic.EXTI15_10, { enabled: true, preempt: 3, sub: 0 }, "9 has no bits in group 2");
+  c.nvic.EXTI15_10.sub = 2;
+  assert.deepEqual(validate(c).filter((i) => i.severity === "error"), []);
+  const gen = Object.fromEntries(generate(c).map((f) => [f.path, f.text]));
+  assert.match(gen["Core/Src/stm32f4xx_hal_msp.c"], /HAL_NVIC_SetPriorityGrouping\(NVIC_PRIORITYGROUP_2\);/);
+  assert.match(gen["Core/Src/main.c"], /HAL_NVIC_SetPriority\(EXTI15_10_IRQn, 3, 2\);/);
+  const back = parseIoc(exportIoc(c));
+  assert.equal(back.config.nvicGroup, 2);
+  assert.deepEqual(back.config.nvic, c.nvic);
+  c.nvic.EXTI15_10.preempt = 4;
+  assert.equal(validate(c).filter((i) => i.severity === "error").length, 1);
+  // A real CubeMX 6.9 project of group 0 (SysTick 0:0).
+  const zero = parseIoc(exportIoc(nucleoDefaults("zero")).replace("NVIC_PRIORITYGROUP_4", "NVIC_PRIORITYGROUP_0").replace(/(NVIC\.SysTick_IRQn=true\\:)15/, "$10"));
+  assert.equal(zero.config.nvicGroup, 0);
+  assert.equal(zero.config.nvic.SysTick, undefined, "the group's lowest priority is the default");
+});
+
+test("generated GPIO code as CubeMX lays it out: four pins a line, EXTI lines in order, _EXTI_IRQn only with its interrupt", () => {
+  let c = nucleoDefaults("pins");
+  for (let i = 0; i < 8; i++) c = assignPin(c, `PC${i}`, "GPIO_Output");
+  c = assignPin(c, "PB4", "GPXTI4");
+  c.nvic.EXTI4 = { enabled: true, preempt: 0, sub: 0 };
+  const file = (p: string) => generate(c).find((f) => f.path === p)!.text;
+  assert.ok(file("Core/Src/main.c").includes("GPIO_InitStruct.Pin = GPIO_PIN_0|GPIO_PIN_1|GPIO_PIN_2|GPIO_PIN_3\n                          |GPIO_PIN_4|GPIO_PIN_5|GPIO_PIN_6|GPIO_PIN_7;"));
+  assert.match(file("Core/Src/main.c"), /EnableIRQ\(EXTI4_IRQn\);[^]*EnableIRQ\(EXTI15_10_IRQn\);/);
+  assert.match(file("Core/Inc/main.h"), /B1_EXTI_IRQn/);
+  c.nvic.EXTI15_10.enabled = false;
+  assert.doesNotMatch(file("Core/Inc/main.h"), /B1_EXTI_IRQn/);
 });

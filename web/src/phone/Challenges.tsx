@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isStale } from "../code/project";
 import { t } from "../i18n";
 import type { Project } from "../editor/model";
+import { warningText } from "../sim/warnings";
 import type { Runner } from "../sim/useRunner";
 import { elfKey } from "../upload/attach";
 import { Recording } from "../lessons/behaviour";
@@ -110,7 +111,7 @@ export function Challenges({ runner, project, devices, done, onDone, onProps, on
       setTrying({ id: c.id, at });
       if (at < c.ms && !e.frame.stopped) return;
       stop();
-      const why = e.frame.stopped ? `${t("펌웨어가 멈췄습니다.")} ${e.frame.stopped}` : c.judge(samples, text, rec);
+      const why = e.frame.stopped ? `${t("펌웨어가 멈췄습니다.")} ${warningText(e.frame.stopped)}` : c.judge(samples, text, rec);
       setSaid({ id: c.id, why });
       if (why === null) onDone(c.id);
       else onMissed?.(c.id);

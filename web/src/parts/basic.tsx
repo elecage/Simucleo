@@ -129,7 +129,7 @@ export const tactSwitch: PartDef = {
   pressable: "button",
   name: t("택트 스위치"),
   category: "input",
-  description: t("누르는 동안 위(1a·1b)와 아래(2a·2b)가 연결됩니다. 실행 중 클릭해서 누르세요."),
+  description: t("누르는 동안 위(1a·1b)와 아래(2a·2b)가 연결됩니다. 실행 중 클릭해서 누르세요. bounce를 on으로 바꾸면 실제 스위치처럼 누르고 뗄 때 접점이 몇 ms 동안 붙었다 떨어졌다 합니다(바운싱)."),
   // A 6 × 6 mm switch: legs 0.3" apart both ways, so it straddles the
   // breadboard's centre channel (1a·1b in row e, 2a·2b in row f) like a
   // real one (M38).
@@ -140,6 +140,8 @@ export const tactSwitch: PartDef = {
     { id: "2a", x: 0, y: 3 }, { id: "2b", x: 3, y: 3 },
   ],
   buses: [["1a", "1b"], ["2a", "2b"]],
+  props: { bounce: "off" },
+  propOptions: { bounce: ["off", "on"] },
   render: (_props, visual) => (
     <g>
       <rect x={-0.2 * PITCH} y={-0.2 * PITCH} width={3.4 * PITCH} height={3.4 * PITCH} rx={2} className="btn-body" />

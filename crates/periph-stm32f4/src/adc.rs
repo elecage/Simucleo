@@ -78,6 +78,16 @@ pub const CHANNEL_PINS: [(u8, u8); 16] = [
 pub const VREF: f64 = 3.3;
 /// Internal reference voltage (datasheet typical).
 pub const VREFINT: f64 = 1.21;
+/// The internal sensor at a die temperature in °C: V25 = 0.76 V,
+/// 2.5 mV/°C (datasheet typical).
+pub fn sensor_volts(celsius: f64) -> f64 {
+    0.76 + 0.0025 * (celsius - 25.0)
+}
+
+/// 12-bit code of a voltage at VDDA = 3.3 V.
+pub fn code12(volts: f64) -> u32 {
+    (volts / VREF * 4096.0).floor().clamp(0.0, 4095.0) as u32
+}
 
 /// What CR2.EXTSEL or JEXTSEL selects to start a group (RM0368 tables 65
 /// and 66), timers as indices in [`crate::timer::TIMERS`].
@@ -352,8 +362,7 @@ impl Adc {
     /// 18 = VBAT/4), or `None` for external channels or disabled sensors.
     pub fn internal_voltage(&self, ch: u8) -> Option<f64> {
         match ch {
-            // V25 = 0.76 V, 2.5 mV/°C (datasheet typical).
-            16 if self.ccr & TSVREFE != 0 => Some(0.76 + 0.0025 * (self.die_temp - 25.0)),
+            16 if self.ccr & TSVREFE != 0 => Some(sensor_volts(self.die_temp)),
             17 if self.ccr & TSVREFE != 0 => Some(VREFINT),
             // VBAT is tied to 3V3 on the Nucleo; the bridge divides by 4.
             18 if self.ccr & VBATE != 0 => Some(VREF / 4.0),
@@ -364,7 +373,7 @@ impl Adc {
 
     /// Code for a voltage at the configured resolution and alignment.
     pub fn code(&self, volts: f64) -> u32 {
-        let full = (volts / VREF * 4096.0).floor().clamp(0.0, 4095.0) as u32;
+        let full = code12(volts);
         let bits = self.resolution_bits();
         let v = full >> (12 - bits);
         if self.cr2 & ALIGN != 0 {

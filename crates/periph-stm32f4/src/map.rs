@@ -2,6 +2,9 @@
 
 pub const FLASH_BASE: u32 = 0x0800_0000;
 pub const FLASH_SIZE: usize = 512 * 1024;
+/// One-time-programmable area and the values ST writes in production.
+pub const FACTORY_BASE: u32 = 0x1FFF_7800;
+pub const FACTORY_SIZE: usize = 0x400;
 pub const SRAM_BASE: u32 = 0x2000_0000;
 pub const SRAM_SIZE: usize = 96 * 1024;
 

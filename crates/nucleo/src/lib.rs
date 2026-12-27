@@ -22,7 +22,7 @@ use simucleo_core::cpu::{CpuBackend, RunResult, StopReason};
 use simucleo_core::Cycles;
 use simucleo_cpu_armv7m::ArmV7M;
 use simucleo_elf::{ElfError, FirmwareImage};
-use simucleo_periph_stm32f4::gpio::PinDrive;
+use simucleo_periph_stm32f4::gpio::{PinDrive, PinMode};
 use simucleo_periph_stm32f4::i2c::{I2cOp, I2cReply};
 
 use simucleo_periph_stm32f4::{ExternalCircuit, Stm32f401Bus};
@@ -635,8 +635,28 @@ impl Nucleo {
     /// `"B1"`. A resulting interrupt is pending at once.
     pub fn press(&mut self, part: &str, pressed: bool) {
         let now = self.sys.cycles;
+        if pressed {
+            self.check_floating(part);
+        }
         if self.circuit.borrow_mut().set_pressed(part, pressed, now) {
             self.circuit_changed();
+        }
+    }
+
+    /// Before `part` closes: a pin it switches that is a digital input with
+    /// no pull resistor, inside or outside, reads noise on a real board.
+    fn check_floating(&mut self, part: &str) {
+        let mut c = self.circuit.borrow_mut();
+        for (port, pin) in c.floating_switch_pins(part) {
+            let name = (b'A' + port) as char;
+            let g = &self.bus.gpio[port as usize];
+            let open = g.mode(pin) == PinMode::Input && g.drive(pin) == PinDrive::Float;
+            if open && self.bus.clock_on(&format!("GPIO{name}")) == Some(true) {
+                let id = part.split(':').next().unwrap_or(part);
+                c.warnings.insert(format!(
+                    "P{name}{pin}: nothing holds this input while {id} is open — it floats and reads noise on a real board; turn on the pin's pull-up or pull-down (GPIO_PULLUP, GPIO_PULLDOWN) or add a 10 kΩ resistor"
+                ));
+            }
         }
     }
 

@@ -27,11 +27,11 @@
   "한 번 눌렀는데 카운트가 3씩 오르는 원인입니다. 막는 방법:": "That is why the count can go up by 3 for a single press. Ways to prevent it:",
   "- 소프트웨어: 마지막으로 받아들인 시각(`HAL_GetTick()`)에서 20–50 ms 안의 에지는 무시": "- Software: ignore edges within 20–50 ms of the last accepted time (`HAL_GetTick()`)",
   "- 하드웨어: RC 필터(10 kΩ + 100 nF)나 슈미트 트리거": "- Hardware: an RC filter (10 kΩ + 100 nF) or a Schmitt trigger",
-  "Simucleo의 택트 스위치는 채터링을 흉내 내지 않으므로 여기서는 늘 한 번씩 셉니다. 릴레이 실습의 펌웨어(`hal-relay`)에 200 ms 디바운스 예가 있습니다.": "Simucleo's tact switch does not simulate chatter, so here it always counts once. The relay lesson's firmware (`hal-relay`) has an example of a 200 ms debounce.",
+  "Simucleo의 택트 스위치는 처음에는 채터링이 없어 늘 한 번씩 셉니다. 스위치를 선택해 속성의 `bounce`를 `on`으로 바꾸고 눌러 보세요. 한 번 눌렀는데 횟수가 여러 번 올라갑니다. 릴레이 실습의 펌웨어(`hal-relay`)에 200 ms 디바운스 예가 있습니다.": "Simucleo's tact switch has no chatter at first, so it always counts once. Select the switch, set its `bounce` property to `on` and press it: one press now counts several times. The relay lesson's firmware (`hal-relay`) has an example of a 200 ms debounce.",
   "콘솔에 'D2 pressed'가 안 나오면 버튼이 D2와 GND 사이에 있는지, LED가 안 켜지면 D7 쪽 방향을 보세요.": "If 'D2 pressed' does not appear in the console, check that the button is between D2 and GND; if the LED does not light, check its orientation on the D7 side.",
   "콘솔에 'D2 pressed' 두 번": "'D2 pressed' twice in the console",
   "버튼으로 LED가 켜지고 꺼짐": "The button turns the LED on and off",
   "콜백 안에서 `HAL_Delay()`나 긴 `printf` — 인터럽트 안에서는 짧게 끝내고 플래그만 세우세요.": "`HAL_Delay()` or a long `printf` inside the callback — keep interrupt code short and just set a flag.",
   "핀 설정을 `GPIO_MODE_INPUT`으로 둠 — EXTI는 `GPIO_MODE_IT_FALLING`이어야 하고, NVIC도 켜야 합니다.": "Leaving the pin configured as `GPIO_MODE_INPUT` — EXTI needs `GPIO_MODE_IT_FALLING`, and the NVIC must be enabled too.",
-  "`HAL_GetTick()`으로 50 ms 소프트웨어 디바운스를 넣은 콜백을 직접 써 보세요.": "Write your own callback with a 50 ms software debounce using `HAL_GetTick()`."
+  "스위치의 `bounce`를 `on`으로 바꾸고, `HAL_GetTick()`으로 50 ms 소프트웨어 디바운스를 넣은 콜백을 작성해 한 번 누를 때 한 번만 세게 해 보세요.": "Set the switch's `bounce` to `on` and write your own callback with a 50 ms software debounce using `HAL_GetTick()`, so that one press counts once."
 }

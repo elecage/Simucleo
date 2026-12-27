@@ -451,6 +451,8 @@ const GPIO_ENABLE_BITS: [&str; 8] = [
 pub struct Stm32f401Bus {
     pub flash: Memory,
     pub sram: Memory,
+    /// OTP area and production values (unique ID, ADC calibration).
+    factory: Memory,
     /// GPIOA..GPIOH (F and G do not exist on this part).
     pub gpio: [Gpio; 8],
     /// Pin level changes, oldest first. The owner drains it.
@@ -539,6 +541,7 @@ impl Stm32f401Bus {
         let mut bus = Self {
             flash: erased_flash(),
             sram: Memory::new(map::SRAM_BASE, map::SRAM_SIZE, true),
+            factory: factory_values(),
             gpio: std::array::from_fn(|i| Gpio::new(i as u8)),
             pin_events: Vec::new(),
             level_events: Vec::new(),
@@ -1755,6 +1758,9 @@ impl Stm32f401Bus {
         if self.sram.contains(a, size) {
             return self.sram.read(a, size).ok();
         }
+        if self.factory.contains(a, size) {
+            return self.factory.read(a, size).ok();
+        }
         if !map::is_peripheral_space(a) {
             return None;
         }
@@ -2203,6 +2209,9 @@ impl Stm32f401Bus {
             let word = self.periph_read(a);
             return Ok((word >> ((a & 3) * 8)) & size_mask(size));
         }
+        if self.factory.contains(a, size) {
+            return self.factory.read(a, size);
+        }
         Err(BusError::Unmapped(addr))
     }
 
@@ -2251,6 +2260,27 @@ const CRC_BASE: u32 = 0x4002_3000;
 fn erased_flash() -> Memory {
     let mut m = Memory::new(map::FLASH_BASE, map::FLASH_SIZE, false);
     m.load(map::FLASH_BASE, &vec![0xFF; map::FLASH_SIZE]).ok();
+    m
+}
+
+/// The read-only words ST programs in production: the unique ID, the flash size, the package and the ADC's
+/// calibration values, taken at VDDA = 3.3 V as this ADC measures them.
+/// The OTP area before them is erased (0xFF), like the reserved words.
+fn factory_values() -> Memory {
+    let mut m = Memory::new(map::FACTORY_BASE, map::FACTORY_SIZE, false);
+    m.load(map::FACTORY_BASE, &[0xFF; map::FACTORY_SIZE]).ok();
+    // Wafer X/Y, wafer number and lot number (ASCII), as on a real chip.
+    m.load(0x1FFF_7A10, b"\x2A\x00\x35\x00\x0DSIMUCL").ok();
+    let half = |v: u32| (v as u16).to_le_bytes();
+    for (addr, v) in [
+        (0x1FFF_7A22, (map::FLASH_SIZE >> 10) as u32),
+        (0x1FFF_7A2A, adc::code12(adc::VREFINT)), // VREFINT_CAL
+        (0x1FFF_7A2C, adc::code12(adc::sensor_volts(30.0))), // TS_CAL1
+        (0x1FFF_7A2E, adc::code12(adc::sensor_volts(110.0))), // TS_CAL2
+        (0x1FFF_7BF0, 1 << 8),                    // LQFP64
+    ] {
+        m.load(addr, &half(v)).ok();
+    }
     m
 }
 const DMA2_BASE: u32 = 0x4002_6400;
@@ -2422,6 +2452,25 @@ impl Bus for Stm32f401Bus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn factory_values_match_what_the_adc_measures() {
+        let mut bus = Stm32f401Bus::new();
+        let mut half = |a: u32| bus.read(a, AccessSize::Half).unwrap();
+        assert_eq!(half(0x1FFF_7A2A), 1501, "VREFINT_CAL: 1.21 V of 3.3 V");
+        let (t30, t110) = (half(0x1FFF_7A2C) as f64, half(0x1FFF_7A2E) as f64);
+        // __LL_ADC_CALC_TEMPERATURE of the sensor at 25 °C.
+        let raw = adc::code12(adc::sensor_volts(25.0)) as f64;
+        let t = (raw - t30) * 80.0 / (t110 - t30) + 30.0;
+        assert!((t - 25.0).abs() < 0.5, "{t}");
+        assert_eq!(half(0x1FFF_7A22), 512, "flash size in KB");
+        assert_eq!(half(0x1FFF_7800), 0xFFFF, "OTP erased");
+        assert_ne!(half(0x1FFF_7A10), 0xFFFF, "unique ID");
+        // Read-only, and nothing beyond it.
+        assert!(bus.write(0x1FFF_7A2A, AccessSize::Half, 0).is_err());
+        assert_eq!(bus.peek(0x1FFF_7A2A, AccessSize::Half), Some(1501));
+        assert!(bus.read(0x1FFF_7C00, AccessSize::Half).is_err());
+    }
 
     #[test]
     fn flash_is_erased_programmed_and_erased_through_the_interface() {

@@ -25,6 +25,7 @@ import { PerfStatus } from "./run/PerfUi";
 import { usePerfLite } from "./sim/perfStore";
 import { useSdPersistence } from "./sim/sdStore";
 import { unlockAudio, useBuzzerAudio } from "./sim/audio";
+import { warningText } from "./sim/warnings";
 import { partAction, partVisuals } from "./sim/partState";
 import { PROP_LABEL, propApplies, PropField } from "./editor/PropField";
 import { LessonPanel } from "./lessons/LessonPanel";
@@ -906,7 +907,7 @@ export function App() {
         </div>
         {runner.frame?.stopped && (
           <div className="diagnosis" role="alert">
-            <b>{t("펌웨어가 멈췄습니다.")}</b> {runner.frame.stopped}
+            <b>{t("펌웨어가 멈췄습니다.")}</b> {warningText(runner.frame.stopped)}
           </div>
         )}
         {notice && (
@@ -917,12 +918,12 @@ export function App() {
         <div className="warnings">
           {runner.frame?.circuitWarnings.map((w) => (
             <div key={w} className="warning circuit" data-testid="circuit-warning">
-              {t("⚡ 전기 규칙:")} {w}
+              {t("⚡ 전기 규칙:")} {warningText(w)}
             </div>
           ))}
           {runner.frame?.warnings.map((w) => (
             <div key={w} className="warning">
-              ⚠ {w}
+              ⚠ {warningText(w)}
             </div>
           ))}
         </div>

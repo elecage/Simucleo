@@ -92,7 +92,7 @@ test("A4988: a brake on the shaft makes the stepper lose steps, with a warning",
   await page.locator("[data-id=mot] .nema-body").click({ force: true });
   await page.getByLabel("load").fill("38");
   await expect.poll(async () => num(page, MOT, "data-lost"), { timeout: 15000 }).toBeGreaterThan(0);
-  await expect(page.getByTestId("circuit-warning").filter({ hasText: "mot: lost steps" })).toHaveCount(1, { timeout: 5000 });
+  await expect(page.getByTestId("circuit-warning").filter({ hasText: "mot: 스텝을 놓쳤습니다" })).toHaveCount(1, { timeout: 5000 });
   await expect(page.locator("[data-id=mot] [data-stall]")).toBeVisible();
 });
 
@@ -143,7 +143,7 @@ test("ESC: arming at minimum throttle, the pot sets the speed, B1 cuts the signa
   await expect(consoleOut(page)).toContainText("signal off", { timeout: 5000 });
   await expect(page.locator(esc)).toHaveAttribute("data-esc-state", "failsafe", { timeout: 5000 });
   await expect.poll(async () => num(page, esc, "data-rpm"), { timeout: 10000 }).toBeLessThan(500);
-  await expect(page.getByTestId("circuit-warning").filter({ hasText: "failsafe" })).toHaveCount(1);
+  await expect(page.getByTestId("circuit-warning").filter({ hasText: "페일세이프" })).toHaveCount(1);
 });
 
 test("BLDC: hall interrupts commutate the 3-phase bridge; halls swapped, it stalls", async ({ page }) => {
@@ -170,5 +170,5 @@ test("BLDC: hall interrupts commutate the 3-phase bridge; halls swapped, it stal
   await pressB1(page);
   await expect(consoleOut(page)).toContainText("wrong commutation", { timeout: 5000 });
   await expect(page.locator(mot)).toHaveAttribute("data-stalled", "1", { timeout: 10000 });
-  await expect(page.getByTestId("circuit-warning").filter({ hasText: "does not turn" })).toHaveCount(1, { timeout: 5000 });
+  await expect(page.getByTestId("circuit-warning").filter({ hasText: "돌지 않습니다" })).toHaveCount(1, { timeout: 5000 });
 });

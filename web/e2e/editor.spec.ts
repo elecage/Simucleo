@@ -187,7 +187,7 @@ test("resistor colour bands follow the value", async ({ page }) => {
   await input.fill("abc");
   await expect(bands).toHaveAttribute("data-bands", "invalid");
   await expect(page.getByTestId("ohms-parsed")).toContainText("알 수 없는 값");
-  await expect(page.getByTestId("circuit-warning")).toContainText("unknown resistance");
+  await expect(page.getByTestId("circuit-warning")).toContainText("읽을 수 없습니다");
 });
 
 test("a wire end can be dragged to another pin", async ({ page }) => {

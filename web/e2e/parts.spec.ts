@@ -145,8 +145,9 @@ test("shaking the MPU-6050 shows on |a| and on a second MAX7219 chained on DOUT"
   for (let i = 0; i < 8 && (await maxAccel(page, mark)) < 1.25; i++) {
     await page.mouse.move(x0, y0);
     await page.mouse.down();
-    // About 2 px/ms, the way a hand flicks a mouse (one move per frame).
-    for (const dx of [40, 80, 40, 0, -40, 0]) {
+    // A hard flick: 4 px/ms, and still over the 1.2 px/ms that counts as one
+    // when a busy runner's moves arrive three times further apart.
+    for (const dx of [80, 160, 80, 0, -80, 0]) {
       await page.mouse.move(x0 + dx, y0);
       await page.waitForTimeout(20);
     }

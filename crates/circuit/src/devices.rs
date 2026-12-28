@@ -3037,6 +3037,9 @@ pub enum Device {
     Tc(Box<crate::thermocouple::Thermocouple>),
     /// M35: an MCP2515 CAN controller (its bus is `sim`'s `CanNet`).
     Can(Box<crate::mcp2515::Mcp2515>),
+    /// A PC, and a keyboard, on a USB cable.
+    UsbPc(Box<crate::usb::UsbPc>),
+    UsbKeyboard(Box<crate::usb::UsbKeyboard>),
     /// M40: I2C light meter, current monitor, EEPROM and PWM driver.
     Light(Bh1750),
     Meter(Ina219),

@@ -47,6 +47,8 @@ use crate::tier9::{
     StepDriver, BLDC_R, STEPPER_COIL_R, STEPPER_RATED,
 };
 
+use simucleo_core::usb::{Answer, Token};
+
 use crate::mcp2515::{CanNet, CanPart, Chips, Mcp2515};
 use crate::netlist::{build_netlist, BusCatalog, Circuit, PartCatalog, PartInstance, PinRef, Wire};
 
@@ -566,6 +568,7 @@ pub struct CircuitSim {
     devices: HashMap<String, Device>,
     spi_parts: Vec<SpiPart>,
     sd_parts: Vec<SdPart>,
+    usb_parts: Vec<UsbPart>,
     /// Thermocouple modules (M35), read over SPI or bit-banged.
     tc_parts: Vec<TcPart>,
     /// SCK rate (Hz) and mode (CPOL, CPHA) of hardware SPI, by SCK pin.
@@ -958,6 +961,16 @@ pub struct SdPins {
     pub hz: f64,
 }
 
+/// A USB socket with something plugged in.
+#[derive(Debug, Clone)]
+struct UsbPart {
+    id: String,
+    vbus: usize,
+    gnd: usize,
+    dm: usize,
+    dp: usize,
+}
+
 /// A colour TFT module (M35): its serial lines as nets (bit-banged or
 /// SPI), RESET and the backlight pin.
 #[derive(Debug, Clone)]
@@ -1011,6 +1024,8 @@ const I2C_HIGH: f64 = 0.7 * VDD;
 const MODULE_VMIN: f64 = 2.0;
 /// Supply an SD card needs.
 const SD_VMIN: f64 = 2.7;
+/// VBUS a USB device needs.
+const USB_VMIN: f64 = 4.4;
 /// Lowest VCC of a TFT module (its regulator and the controller's 2.8 V
 /// minimum).
 const TFT_VMIN: f64 = 2.8;
@@ -1073,6 +1088,7 @@ impl CircuitSim {
             can_probes: Vec::new(),
             spi_parts: Vec::new(),
             sd_parts: Vec::new(),
+            usb_parts: Vec::new(),
             tc_parts: Vec::new(),
             spi_clocks: HashMap::new(),
             wire_parts: Vec::new(),
@@ -1182,6 +1198,8 @@ impl CircuitSim {
                 Device::Gear(x) => x.rebase(),
                 Device::Process(x) => x.restart(),
                 Device::Robot(x) => x.restart(),
+                Device::UsbPc(x) => **x = Default::default(),
+                Device::UsbKeyboard(x) => **x = Default::default(),
             }
         }
         self.settle_contacts();
@@ -1536,6 +1554,7 @@ impl CircuitSim {
         let mut bus_parts = Vec::new();
         let mut spi_parts = Vec::new();
         let mut sd_parts = Vec::new();
+        let mut usb_parts = Vec::new();
         let mut tc_parts = Vec::new();
         let mut can_parts: Vec<CanPart> = Vec::new();
         let mut wire_parts = Vec::new();
@@ -3144,6 +3163,44 @@ impl CircuitSim {
                         }
                     }
                 }
+                "usb-pc" | "usb-keyboard" => {
+                    // A USB socket: the cable to a PC, which gives 5 V, or
+                    // a keyboard, which takes them.
+                    let pc = p.kind == "usb-pc";
+                    let vis = add_visual(&p.id, VisualKind::Sensor, 1);
+                    let mut pin = |n: &str| node(PinRef::new(&p.id, n), &mut map);
+                    let part = UsbPart {
+                        id: p.id.clone(),
+                        vbus: pin("VBUS"),
+                        gnd: pin("GND"),
+                        dm: pin("D-"),
+                        dp: pin("D+"),
+                    };
+                    elements.push(Element::Sense {
+                        a: part.vbus,
+                        b: part.gnd,
+                        threshold: USB_VMIN,
+                        visual: vis,
+                        channel: 0,
+                    });
+                    let plugged = prop_str(p, "cable", "on") != "off";
+                    if pc && plugged {
+                        elements.push(Element::Battery {
+                            p: part.vbus,
+                            n: part.gnd,
+                            v: 5.0,
+                            r: R_SUPPLY,
+                        });
+                    }
+                    if plugged {
+                        usb_parts.push(part);
+                    }
+                    let dev = self.devices.entry(p.id.clone());
+                    dev.or_insert_with(|| match pc {
+                        true => Device::UsbPc(Default::default()),
+                        false => Device::UsbKeyboard(Default::default()),
+                    });
+                }
                 "sd-socket" => {
                     // A socket on the SD bus: 3.3 V, 10 kΩ pull-ups on CMD
                     // and the data lines.
@@ -3453,6 +3510,7 @@ impl CircuitSim {
             .map(|b: &BusPart| b.id.as_str())
             .chain(spi_parts.iter().map(|b: &SpiPart| b.id.as_str()))
             .chain(sd_parts.iter().map(|b: &SdPart| b.id.as_str()))
+            .chain(usb_parts.iter().map(|b: &UsbPart| b.id.as_str()))
             .chain(wire_parts.iter().map(|b: &WirePart| b.id.as_str()))
             .chain(uart_parts.iter().map(|b: &UartPart| b.id.as_str()))
             .chain(relay_parts.iter().map(|b: &RelayPart| b.id.as_str()))
@@ -3473,6 +3531,7 @@ impl CircuitSim {
         self.bus_parts = bus_parts;
         self.spi_parts = spi_parts;
         self.sd_parts = sd_parts;
+        self.usb_parts = usb_parts;
         self.tc_parts = tc_parts;
         self.line_levels
             .retain(|id, _| wire_parts.iter().any(|w| &w.id == id));
@@ -5301,6 +5360,16 @@ impl CircuitSim {
                             });
                         }
                         Some(Device::Thermo(d)) => v.text = Some(d.rom_text()),
+                        Some(Device::UsbPc(pc)) => {
+                            let now =
+                                self.clock.1 + (time as f64 - self.clock.0 as f64) / self.clock.2;
+                            v.text = Some(pc.info(now).state.into());
+                        }
+                        Some(Device::UsbKeyboard(k)) => {
+                            let ready = powered_now && k.configured();
+                            v.text = Some(if ready { "ready" } else { "off" }.into());
+                            v.value = Some(f64::from(k.leds));
+                        }
                         Some(Device::Relay(r)) => {
                             // The module's LED shows the coil.
                             v.on = Some(if r.coil && powered_now { 1.0 } else { 0.0 });
@@ -6368,6 +6437,91 @@ impl CircuitSim {
             Some(Device::Sd(sd)) => Some((sd, whole, now)),
             _ => None,
         }
+    }
+
+    /// The USB part whose data lines are on the pins `[D−, D+]`. A PC
+    /// needs a common ground with the board, a keyboard its supply.
+    fn usb_on(&mut self, lines: [(u8, u8); 2], pc: bool) -> Option<&mut Device> {
+        let (dm, dp) = (self.mcu_node(lines[0])?, self.mcu_node(lines[1])?);
+        if let Some(p) = self.usb_parts.iter().find(|p| p.dm == dp && p.dp == dm) {
+            self.warnings
+                .insert(format!("USB: D+ and D- are swapped on {}", p.id));
+        }
+        let kind = |p: &&UsbPart| {
+            matches!(
+                (self.devices.get(&p.id), pc),
+                (Some(Device::UsbPc(_)), true) | (Some(Device::UsbKeyboard(_)), false)
+            )
+        };
+        let part = self
+            .usb_parts
+            .iter()
+            .filter(kind)
+            .find(|p| p.dm == dm && p.dp == dp)?;
+        let volts = self.node_voltage(part.vbus) - self.node_voltage(part.gnd);
+        let (id, grounded) = (part.id.clone(), part.gnd == 0);
+        if !grounded {
+            self.warnings
+                .insert(format!("USB: GND of {id} is not connected to the board"));
+        }
+        let dev = self.devices.get_mut(&id)?;
+        if let Device::UsbKeyboard(k) = dev {
+            k.power(grounded && volts >= USB_VMIN);
+        }
+        grounded.then_some(dev)
+    }
+
+    /// The next transaction of the PC on these lines.
+    pub fn usb_host(
+        &mut self,
+        time: Cycles,
+        lines: [(u8, u8); 2],
+        answer: Option<Answer>,
+    ) -> Option<(f64, Token)> {
+        let now = self.seconds_at(time);
+        match self.usb_on(lines, true) {
+            Some(Device::UsbPc(pc)) => {
+                // (Plugged in again: from the start.)
+                let gone = pc.info(now).state == "unplugged";
+                Some(pc.next(now, answer.filter(|_| !gone)))
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether a powered keyboard is on these lines.
+    pub fn usb_device(&mut self, lines: [(u8, u8); 2]) -> bool {
+        matches!(self.usb_on(lines, false), Some(Device::UsbKeyboard(k)) if k.powered)
+    }
+
+    /// Its answer to a transaction of the board.
+    pub fn usb_token(&mut self, lines: [(u8, u8); 2], token: &Token) -> Answer {
+        match self.usb_on(lines, false) {
+            Some(Device::UsbKeyboard(k)) if k.powered => k.answer(token),
+            _ => Answer::None,
+        }
+    }
+
+    /// The USB parts, for the panel: the PC or keyboard of each.
+    pub fn usb_ids(&self) -> Vec<String> {
+        let usb = |d: &Device| matches!(d, Device::UsbPc(_) | Device::UsbKeyboard(_));
+        let mut ids: Vec<_> = self
+            .devices
+            .iter()
+            .filter(|(_, d)| usb(d))
+            .map(|(id, _)| id.clone())
+            .collect();
+        ids.sort();
+        ids
+    }
+
+    pub fn usb_part(&mut self, id: &str) -> Option<&mut Device> {
+        self.devices.get_mut(id)
+    }
+
+    /// Seconds of simulated time at `time`.
+    pub fn seconds(&self, time: Cycles) -> f64 {
+        self.seconds_at(time)
     }
 
     /// A command on an SD bus.

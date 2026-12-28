@@ -31,10 +31,12 @@ use thiserror::Error;
 
 pub use diagnose::{Diagnosis, FaultInfo};
 pub use rtos::{RtosSnapshot, TaskInfo, TaskState};
-use simucleo_circuit::devices::SdAnswer;
+use simucleo_circuit::devices::{Device, SdAnswer};
 pub use simucleo_circuit::netlist::{BusCatalog, Circuit};
 use simucleo_circuit::sim::SdPins;
 pub use simucleo_circuit::sim::{CircuitSim, Drive, MotorView, PartVisual, UartLink};
+use simucleo_circuit::usb::{UsbClass, UsbInfo};
+use simucleo_core::usb::{Answer, Lines, Token};
 pub use simucleo_periph_stm32f4::flash::{FlashActivity, SECTORS as FLASH_SECTORS};
 pub use simucleo_periph_stm32f4::gpio::PinEvent;
 pub use simucleo_periph_stm32f4::rcc::ResetCause;
@@ -173,6 +175,23 @@ impl ExternalCircuit for CircuitLink {
         self.0.borrow_mut().sd_write(time, &sd_pins(l), data)
     }
 
+    fn usb_host(
+        &mut self,
+        time: Cycles,
+        lines: Lines,
+        answer: Option<Answer>,
+    ) -> Option<(f64, Token)> {
+        self.0.borrow_mut().usb_host(time, lines, answer)
+    }
+
+    fn usb_device(&mut self, _time: Cycles, lines: Lines) -> bool {
+        self.0.borrow_mut().usb_device(lines)
+    }
+
+    fn usb_token(&mut self, _time: Cycles, lines: Lines, token: &Token) -> Answer {
+        self.0.borrow_mut().usb_token(lines, token)
+    }
+
     fn spi_clock(&mut self, sck: (u8, u8), hz: f64, cpol: bool, cpha: bool) {
         self.0.borrow_mut().spi_clock(sck, hz, cpol, cpha)
     }
@@ -180,6 +199,24 @@ impl ExternalCircuit for CircuitLink {
     fn spi_rx(&mut self, time: Cycles, sck: (u8, u8), miso: Option<(u8, u8)>) -> u8 {
         self.0.borrow_mut().spi_rx(time, sck, miso)
     }
+}
+
+/// What the USB panel shows of a part with a PC or a keyboard.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsbStatus {
+    pub id: String,
+    pub keyboard: bool,
+    /// What the PC says about our device.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub info: Option<UsbInfo>,
+    /// Text the PC received since the last call.
+    pub received: Vec<u8>,
+    /// Movement of our mouse so far, and its buttons.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mouse: Option<(i32, i32, u8)>,
+    /// The keyboard is set up by our host.
+    pub ready: bool,
 }
 
 fn sd_pins(l: &SdLines) -> SdPins {
@@ -670,6 +707,51 @@ impl Nucleo {
         };
         if changed {
             self.circuit_changed();
+        }
+    }
+
+    /// The USB parts of the circuit, with what their PCs received since the
+    /// last call.
+    pub fn usb(&mut self) -> Vec<UsbStatus> {
+        let mut c = self.circuit.borrow_mut();
+        let now = c.seconds(self.sys.cycles);
+        let ids = c.usb_ids();
+        ids.into_iter()
+            .filter_map(|id| match c.usb_part(&id)? {
+                Device::UsbPc(pc) => {
+                    let info = pc.info(now);
+                    let ready = info.state == "ready";
+                    Some(UsbStatus {
+                        mouse: (info.class == UsbClass::Mouse).then_some(pc.mouse),
+                        info: Some(info),
+                        received: std::mem::take(&mut pc.received),
+                        keyboard: false,
+                        ready,
+                        id,
+                    })
+                }
+                Device::UsbKeyboard(k) => Some(UsbStatus {
+                    keyboard: true,
+                    info: None,
+                    received: Vec::new(),
+                    mouse: None,
+                    ready: k.powered && k.configured(),
+                    id,
+                }),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Type into the terminal of the PC, or on the keyboard, of part `id`.
+    /// Returns whether it went out.
+    pub fn usb_send(&mut self, id: &str, text: &[u8]) -> bool {
+        let mut c = self.circuit.borrow_mut();
+        let now = c.seconds(self.sys.cycles);
+        match c.usb_part(id) {
+            Some(Device::UsbPc(pc)) => pc.send(text, now),
+            Some(Device::UsbKeyboard(k)) => k.type_text(text),
+            _ => false,
         }
     }
 

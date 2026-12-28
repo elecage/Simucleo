@@ -18,6 +18,7 @@ pub mod i2c;
 pub mod i2s;
 pub mod iwdg;
 pub mod map;
+pub mod otg;
 pub mod rcc;
 pub mod regmap;
 pub mod rtc;
@@ -88,6 +89,12 @@ pub enum Event {
     SdioData {
         gen: u32,
     },
+    /// A USB transaction is through, or a frame.
+    Usb {
+        gen: u32,
+    },
+    /// Channels of the USB host told to stop have stopped.
+    UsbHalt,
     /// Something in the external circuit changes on its own (a sensor's
     /// reply on a data line).
     Circuit {
@@ -299,6 +306,28 @@ pub trait ExternalCircuit {
         _data: &[u8],
     ) -> Option<(bool, f64)> {
         None
+    }
+    /// The next transaction of a USB host our device is plugged into (see
+    /// [`otg::UsbBus::host`]).
+    fn usb_host(
+        &mut self,
+        _time: Cycles,
+        _lines: simucleo_core::usb::Lines,
+        _answer: Option<simucleo_core::usb::Answer>,
+    ) -> Option<(f64, simucleo_core::usb::Token)> {
+        None
+    }
+    /// Whether a USB device is plugged into us, and its answers.
+    fn usb_device(&mut self, _time: Cycles, _lines: simucleo_core::usb::Lines) -> bool {
+        false
+    }
+    fn usb_token(
+        &mut self,
+        _time: Cycles,
+        _lines: simucleo_core::usb::Lines,
+        _token: &simucleo_core::usb::Token,
+    ) -> simucleo_core::usb::Answer {
+        simucleo_core::usb::Answer::None
     }
     /// The sample (full scale 32 bits) an I2S transmitter put on `sd`.
     fn i2s(&mut self, _time: Cycles, _lines: I2sLines, _sd: (u8, u8), _sample: i32) {}
@@ -732,6 +761,7 @@ pub struct Stm32f401Bus {
     /// I2C1, I2C2, I2C3.
     pub i2c: [I2c; 3],
     pub sdio: sdio::Sdio,
+    pub usb: otg::Otg,
     /// SPI1, SPI2, SPI3, SPI4.
     pub spi: [Spi; 6],
     /// DMA1, DMA2.
@@ -817,6 +847,7 @@ impl Stm32f401Bus {
             adc: Adc::default(),
             i2c: I2CS.map(|c| I2c::new(c.name, c.irq_ev, c.irq_er)),
             sdio: Default::default(),
+            usb: otg::Otg::new(),
             spi: SPIS.map(|c| Spi::new(c.name, c.irq)),
             dma: [Dma::new(0), Dma::new(1)],
             dma_busy: false,
@@ -1040,6 +1071,11 @@ impl Stm32f401Bus {
                 want[port as usize].0 |= 1 << pin;
                 want[port as usize].1 |= ((i > 0) as u16) << pin;
             }
+        }
+        // The USB's idle state at full speed: D+ pulled up, D− low.
+        if self.usb_lines().is_some() {
+            want[0].0 |= 3 << 11;
+            want[0].1 |= (self.usb.attached() as u16) << 12;
         }
         for (i, &(port, pin, _)) in I2C_SMBA.iter().enumerate() {
             if let (Some(level), true) = (
@@ -1462,6 +1498,7 @@ impl Stm32f401Bus {
                 self.set_external_at(port as usize, pin, level, time);
             }
         }
+        self.update_usb(time);
     }
 
     /// The chip's own other I2C controllers wired to the lines `pins` of
@@ -1814,6 +1851,74 @@ impl Stm32f401Bus {
         };
         let t = sdio::SdClock { now, hclk, ck };
         step(&mut self.sdio, t, &mut self.sched, &mut bus);
+    }
+
+    /// D− and D+, when the USB's transceiver is on and they are routed.
+    fn usb_lines(&self) -> Option<simucleo_core::usb::Lines> {
+        if !self.usb.enabled() {
+            return None;
+        }
+        Some([self.routed(&[(0, 11, 10)])?, self.routed(&[(0, 12, 10)])?])
+    }
+
+    /// Run a step of the USB with what is on the other end of its cable.
+    fn with_usb(
+        &mut self,
+        now: Cycles,
+        step: impl FnOnce(&mut otg::Otg, otg::UsbClock, &mut Scheduler<Event>, &mut dyn otg::UsbBus),
+    ) {
+        use simucleo_core::usb::{Answer, Lines, Token};
+        struct Cable<'a> {
+            circuit: Option<&'a mut Box<dyn ExternalCircuit>>,
+            lines: Option<Lines>,
+            now: Cycles,
+        }
+        impl otg::UsbBus for Cable<'_> {
+            fn host(&mut self, answer: Option<Answer>) -> Option<(f64, Token)> {
+                self.circuit
+                    .as_mut()?
+                    .usb_host(self.now, self.lines?, answer)
+            }
+            fn device(&mut self) -> bool {
+                match (&mut self.circuit, self.lines) {
+                    (Some(c), Some(l)) => c.usb_device(self.now, l),
+                    _ => false,
+                }
+            }
+            fn token(&mut self, token: &Token) -> Answer {
+                match (&mut self.circuit, self.lines) {
+                    (Some(c), Some(l)) => c.usb_token(self.now, l, token),
+                    _ => Answer::None,
+                }
+            }
+        }
+        let t = self.usb_clock(now);
+        if self.usb.enabled() && self.rcc.pll48_hz() == 0.0 {
+            self.warnings.insert(Warning::NoPll48 { user: "USB" });
+        }
+        let mut cable = Cable {
+            lines: self.usb_lines(),
+            circuit: self.circuit.as_mut(),
+            now,
+        };
+        step(&mut self.usb, t, &mut self.sched, &mut cable);
+    }
+
+    fn usb_clock(&self, now: Cycles) -> otg::UsbClock {
+        otg::UsbClock {
+            now,
+            hclk: self.clocks.hclk,
+            clocked: self.rcc.pll48_hz() > 0.0 && self.rcc.clock_enabled(0x34, 7),
+            vbus: self.gpio[0].external_driven & 1 << 9 != 0 && self.gpio[0].level(9),
+        }
+    }
+
+    /// VBUS, a clock or the wiring may have changed.
+    fn update_usb(&mut self, now: Cycles) {
+        if self.usb.enabled() {
+            let t = self.usb_clock(now);
+            self.usb.update(t, &mut self.sched);
+        }
     }
 
     /// The NSS pulse before a frame in the TI format (its two edges at
@@ -2418,6 +2523,12 @@ impl Stm32f401Bus {
                         self.with_sdio(at, |s, t, sched, bus| s.data_done(t, sched, bus));
                     }
                 }
+                Event::Usb { gen } => {
+                    if self.usb.gen == gen {
+                        self.with_usb(at, |u, t, sched, bus| u.event(t, sched, bus));
+                    }
+                }
+                Event::UsbHalt => self.usb.halted(),
                 Event::Circuit { gen } => {
                     if self.circuit_gen == gen {
                         self.circuit_update_forced(at);
@@ -2677,6 +2788,7 @@ impl Stm32f401Bus {
             self.schedule_iwdg(w);
             self.retime_wwdg(now);
             self.retime_rtc(now);
+            self.update_usb(now);
         }
         let required = FlashIf::required_latency(c.hclk);
         let latency = self.flash_if.latency();
@@ -2749,6 +2861,8 @@ impl Stm32f401Bus {
                 self.dma[(name == "DMA2") as usize].reset();
             } else if name == "SDIO" {
                 self.sdio.reset();
+            } else if name == "OTGFS" {
+                self.usb.reset();
             } else if name == "ADC1" {
                 self.adc.reset();
                 self.update_timer_links();
@@ -2832,6 +2946,13 @@ impl Stm32f401Bus {
                     let d = (a & !0x3FF == DMA2_BASE) as usize;
                     if enabled(0x30, 21 + d as u32) {
                         self.dma[d].read(off)
+                    } else {
+                        0
+                    }
+                }
+                _ if a & !0x1_FFFF == USB_BASE => {
+                    if enabled(0x34, 7) {
+                        self.usb.peek(a - USB_BASE, &self.usb_clock(self.now))
                     } else {
                         0
                     }
@@ -2927,6 +3048,7 @@ impl Stm32f401Bus {
                     | map::SYSCFG_BASE
                     | map::PWR_BASE
             )
+            || base & !0x1_FFFF == USB_BASE
             || I2CS.iter().any(|c| c.base == block)
             || SPIS.iter().any(|c| c.base == block)
             || timer_index(block).is_some()
@@ -2978,6 +3100,13 @@ impl Stm32f401Bus {
                     return 0;
                 }
                 return self.dma[d].read(off);
+            }
+            _ if a & !0x1_FFFF == USB_BASE => {
+                if self.gated(0x34, 7, "OTG_FS", "RCC.AHB2ENR.OTGFSEN") {
+                    return 0;
+                }
+                let t = self.usb_clock(self.now);
+                return self.usb.read(a - USB_BASE, &t);
             }
             SDIO_BASE => {
                 if self.gated(0x44, 11, "SDIO", "RCC.APB2ENR.SDIOEN") {
@@ -3151,6 +3280,18 @@ impl Stm32f401Bus {
                 self.exti.write(off, value, lanes);
                 return;
             }
+            _ if a & !0x1_FFFF == USB_BASE => {
+                if !self.gated(0x34, 7, "OTG_FS", "RCC.AHB2ENR.OTGFSEN") {
+                    let (now, off) = (self.now, a - USB_BASE);
+                    self.with_usb(now, |u, t, sched, bus| {
+                        u.write(off, value, lanes, t, sched, bus)
+                    });
+                    if matches!(off, 0x00C | 0x038 | 0x804) {
+                        self.apply_af(now);
+                    }
+                }
+                return;
+            }
             SDIO_BASE => {
                 if !self.gated(0x44, 11, "SDIO", "RCC.APB2ENR.SDIOEN") {
                     let now = self.now;
@@ -3308,6 +3449,7 @@ const IWDG_BASE: u32 = 0x4000_3000;
 const WWDG_BASE: u32 = 0x4000_2C00;
 const RTC_BASE: u32 = 0x4000_2800;
 const SDIO_BASE: u32 = 0x4001_2C00;
+const USB_BASE: u32 = 0x5000_0000;
 const CRC_BASE: u32 = 0x4002_3000;
 
 /// Flash as it leaves the factory: every cell erased (0xFF).
@@ -3433,6 +3575,9 @@ impl Bus for Stm32f401Bus {
         }
         if self.sdio.irq_line() {
             raise(49);
+        }
+        if self.usb.irq_line() {
+            raise(67);
         }
         if self.adc.irq_line() {
             raise(18);

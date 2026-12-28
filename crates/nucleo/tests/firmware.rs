@@ -5007,3 +5007,88 @@ fn hc165_on_spi_reads_buttons_and_the_board_number() {
     // (Nor a warning about pins the firmware had not set up yet.)
     assert_eq!(board.circuit_warnings(), Vec::<String>::new());
 }
+
+/// The board with a USB part on PA11 (D−) and PA12 (D+).
+fn usb_board(firmware: &str, part: &str, vbus: bool) -> Nucleo {
+    use simucleo_nucleo::{BusCatalog, Circuit};
+    let mut wires = vec![("PA11", "D-"), ("PA12", "D+"), ("GND", "GND")];
+    if vbus {
+        wires.push(("5V", "VBUS"));
+    }
+    let wires: Vec<_> = wires
+        .iter()
+        .map(|(a, b)| serde_json::json!({"a": {"part": "nucleo", "pin": a}, "b": {"part": "usb", "pin": b}}))
+        .collect();
+    let circuit: Circuit = serde_json::from_value(serde_json::json!({
+        "parts": [
+            {"id": "nucleo", "kind": "nucleo-f401re"},
+            {"id": "usb", "kind": part, "props": {}}
+        ],
+        "wires": wires
+    }))
+    .unwrap();
+    let signals = ["PA11", "PA12"]
+        .map(|p| (p.to_string(), p.to_string()))
+        .into();
+    let mut board = Nucleo::new();
+    board.load_elf(&hal_firmware(firmware, firmware)).unwrap();
+    board.set_circuit(&circuit, &BusCatalog::default(), &signals);
+    board
+}
+
+#[test]
+#[ignore = "needs firmware built with arm-none-eabi-gcc"]
+fn a_usb_device_is_a_serial_port_on_the_pc() {
+    let mut board = usb_board("hal-usb-cdc", "usb-pc", false);
+    board.run_for_ns(600e6);
+    let log = console_text(&mut board);
+    let s = board.usb().remove(0);
+    let info = s.info.unwrap();
+    assert_eq!((info.state, info.failed_at), ("ready", None), "{log}");
+    assert_eq!((info.vid, info.pid), (0x1209, 1));
+    assert_eq!(info.product, "Nucleo-F401RE USB serial");
+    assert_eq!(info.serial, "0001");
+    assert_eq!(
+        String::from_utf8_lossy(&s.received),
+        "Hello from the Nucleo!\r\n"
+    );
+    assert!(log.contains("port open"), "{log}");
+
+    assert!(board.usb_send("usb", b"led on\n"));
+    board.run_for_ns(50e6);
+    assert!(board.pin('A', 5));
+    // More than a packet each way.
+    let long = "a line that is longer than the forty letters the example keeps of it, by far";
+    assert!(board.usb_send("usb", format!("{long}\n").as_bytes()));
+    board.run_for_ns(50e6);
+    let text = String::from_utf8(board.usb().remove(0).received).unwrap();
+    assert!(
+        text.starts_with("LD2 is on\r\nyou typed \"a line"),
+        "{text}"
+    );
+    assert!(text.ends_with("(try led on, led off, time)\r\n"), "{text}");
+    assert!(board.bus.warnings.is_empty(), "{:?}", board.bus.warnings);
+    assert!(board.circuit_warnings().is_empty());
+}
+
+#[test]
+#[ignore = "needs firmware built with arm-none-eabi-gcc"]
+fn a_usb_host_reads_a_keyboard() {
+    let mut board = usb_board("hal-usb-host-keyboard", "usb-keyboard", true);
+    board.run_for_ns(1000e6);
+    let log = console_text(&mut board);
+    assert!(log.contains("device 1209:0001"), "{log}");
+    assert!(log.contains("product: USB Keyboard"), "{log}");
+    assert!(log.contains("keyboard ready"), "{log}");
+    assert!(board.usb_send("usb", b"Hello, STM32! (5%)\n"));
+    board.run_for_ns(1000e6);
+    let text = console_text(&mut board);
+    assert!(text.contains("Hello, STM32! (5%)\r\n"), "{text}");
+    assert!(board.bus.warnings.is_empty(), "{:?}", board.bus.warnings);
+
+    // Without its supply there is no keyboard.
+    let mut board = usb_board("hal-usb-host-keyboard", "usb-keyboard", false);
+    board.run_for_ns(500e6);
+    assert!(!board.usb().remove(0).ready);
+    assert_eq!(console_text(&mut board), "USB host: plug in a keyboard\r\n");
+}

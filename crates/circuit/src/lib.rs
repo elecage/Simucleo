@@ -17,3 +17,4 @@ pub mod thermocouple;
 pub mod tier10;
 pub mod tier8;
 pub mod tier9;
+pub mod usb;

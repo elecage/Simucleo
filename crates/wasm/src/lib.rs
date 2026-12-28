@@ -934,6 +934,7 @@ impl Simulator {
             "scope": scope,
             "rtos": rtos,
             "bluetooth": self.board.bluetooth(),
+            "usb": self.board.usb(),
             "flash": self.flash_json(),
         })
         .to_string()
@@ -1106,6 +1107,13 @@ impl Simulator {
     #[wasm_bindgen(js_name = bluetoothSend)]
     pub fn bluetooth_send(&mut self, id: &str, text: &str) -> bool {
         self.board.bluetooth_send(id, text.as_bytes())
+    }
+
+    /// Type `text` into the terminal of the PC, or on the keyboard, of USB
+    /// part `id`. Returns whether it went out.
+    #[wasm_bindgen(js_name = usbSend)]
+    pub fn usb_send(&mut self, id: &str, text: &str) -> bool {
+        self.board.usb_send(id, text.as_bytes())
     }
 
     /// Connect or disconnect the phone of HC-05 part `id`.

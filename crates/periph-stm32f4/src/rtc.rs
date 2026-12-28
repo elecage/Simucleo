@@ -1,19 +1,23 @@
 //! Real-time clock (RM0368 §17) in the backup domain: calendar in BCD with
 //! 12/24 hour format, the shadow registers' read lock, alarms A and B with
-//! masks and subseconds, the periodic wake-up timer, smooth calibration,
-//! the shift register, the timestamp and tamper 1 inputs on PC13 and twenty
-//! backup registers. It counts RTCCLK (LSE, LSI or HSE / RTCPRE), whatever
+//! masks and subseconds, the periodic wake-up timer, both calibrations, the
+//! 50/60 Hz reference, the shift register, the timestamp and tamper 1
+//! inputs and the alarm or calibration output on PC13, and twenty backup
+//! registers. It counts RTCCLK (LSE, LSI or HSE / RTCPRE), whatever
 //! HCLK does, and goes on through resets and the low-power modes.
 //!
-//! Not modelled: the outputs on PC13 (OSEL, COE), coarse calibration, the
-//! 50/60 Hz reference, tamper filtering and tamper 2.
+//! The coarse calibration is spread over its 64 minutes. RTC_AF2 (tamper 2,
+//! or tamper 1 and timestamp with TAMP1INSEL and TSINSEL) has no pin on the
+//! F401.
 
 use simucleo_core::Cycles;
 
 // CR
 const TSEDGE: u32 = 1 << 3;
+const REFCKON: u32 = 1 << 4;
 const BYPSHAD: u32 = 1 << 5;
 const FMT: u32 = 1 << 6;
+const DCE: u32 = 1 << 7;
 const ALRAE: u32 = 1 << 8;
 const WUTE: u32 = 1 << 10;
 const TSE: u32 = 1 << 11;
@@ -22,6 +26,9 @@ const WUTIE: u32 = 1 << 14;
 const TSIE: u32 = 1 << 15;
 const ADD1H: u32 = 1 << 16;
 const SUB1H: u32 = 1 << 17;
+const COSEL: u32 = 1 << 19;
+const POL: u32 = 1 << 20;
+const COE: u32 = 1 << 23;
 // ISR
 const INITS: u32 = 1 << 4;
 const RSF: u32 = 1 << 5;
@@ -78,6 +85,9 @@ pub struct Rtc {
     secs: u32,
     /// RTCCLK ticks into the current second (a shift can make it negative).
     sub: i64,
+    /// Level of PC13, and RTCCLK ticks until the tamper filter accepts it.
+    pin: bool,
+    tamper_left: Option<u64>,
     /// RTCCLK ticks until the wake-up timer's next period.
     wut_left: u64,
     /// WPR: 0 locked, 1 first key seen, 2 unlocked.
@@ -115,6 +125,8 @@ impl Default for Rtc {
             weekday: 1,
             secs: 0,
             sub: 0,
+            pin: false,
+            tamper_left: None,
             wut_left: 0,
             key: 0,
             locked_tr: None,
@@ -151,8 +163,18 @@ impl Rtc {
     /// calibration, over HCLK · 2^20.
     fn rate(&self) -> (u128, u128) {
         let cal = (1 << 20) + if self.calr & 1 << 15 != 0 { 512 } else { 0 };
-        let cal = cal - (self.calr & 0x1FF) as u128;
-        (self.hz as u128 * cal, (self.hclk.max(1) as u128) << 20)
+        let mut cal = (cal - (self.calr & 0x1FF) as u128) * 15;
+        if self.cr & DCE != 0 {
+            // Each step adds 4 of the 983 040 ck_apre cycles in 64 minutes,
+            // or takes 2 of them away (DCS).
+            let steps = (self.calibr & 0x1F) as u128;
+            if self.calibr & 1 << 7 == 0 {
+                cal += 64 * steps;
+            } else {
+                cal -= 32 * steps;
+            }
+        }
+        (self.hz as u128 * cal, (self.hclk.max(1) as u128 * 15) << 20)
     }
 
     /// Year, month, day, hour, minute, second for display.
@@ -192,6 +214,12 @@ impl Rtc {
                 self.wut_left = period - over % period;
             } else {
                 self.wut_left -= ticks;
+            }
+        }
+        if let Some(left) = self.tamper_left {
+            self.tamper_left = left.checked_sub(ticks).filter(|&l| l > 0);
+            if self.tamper_left.is_none() {
+                self.tampered();
             }
         }
         if self.isr & INIT != 0 {
@@ -331,7 +359,12 @@ impl Rtc {
         let alarms = (0..2)
             .filter(|i| self.cr & (ALRAE << i) != 0 && self.isr & INIT == 0)
             .map(|i| self.alarm_ticks(i).max(1) as u64);
-        let ticks = wut.into_iter().chain(alarms).min()?;
+        let ticks = wut
+            .into_iter()
+            .chain(alarms)
+            .chain(self.tamper_left)
+            .chain(self.output_edge())
+            .min()?;
         let (num, den) = self.rate();
         let units = ticks as u128 * den - self.rest;
         Some(self.at + units.div_ceil(num) as Cycles)
@@ -347,20 +380,93 @@ impl Rtc {
         ]
     }
 
+    /// RTCCLK ticks of half a period of the calibration output.
+    fn half_period(&self) -> i64 {
+        if self.cr & COSEL != 0 {
+            self.second() / 2
+        } else {
+            32
+        }
+    }
+
+    /// Ticks until the calibration output changes.
+    fn output_edge(&self) -> Option<u64> {
+        let on = self.cr & COE != 0 && self.isr & INIT == 0;
+        let half = self.half_period().max(1);
+        on.then(|| (half - self.sub.rem_euclid(half)) as u64)
+    }
+
+    /// The output on PC13, when it is on: 512 Hz or 1 Hz (COE), or an alarm
+    /// or wake-up flag (OSEL). `Some(None)`: open drain, not pulling low.
+    pub fn output(&self) -> Option<Option<bool>> {
+        let flag = match self.cr >> 21 & 3 {
+            _ if self.cr & COE != 0 => {
+                let high = self.sub.div_euclid(self.half_period().max(1)) % 2 == 0;
+                return Some(Some(high));
+            }
+            0 => return None,
+            1 => ALRAF,
+            2 => ALRAF << 1,
+            _ => WUTF,
+        };
+        let high = (self.isr & flag != 0) == (self.cr & POL == 0);
+        let push_pull = self.tafcr & 1 << 18 != 0;
+        Some((push_pull || !high).then_some(high))
+    }
+
+    fn timestamp(&mut self) {
+        if self.isr & TSF != 0 {
+            self.isr |= TSOVF;
+        } else {
+            self.isr |= TSF;
+            self.ts = [self.tr(), self.dr() & 0xFFFF, self.ssr()];
+        }
+    }
+
+    fn tampered(&mut self) {
+        self.isr |= TAMP1F;
+        self.bkp = [0; 20];
+        if self.tafcr & 1 << 7 != 0 {
+            self.timestamp(); // TAMPTS
+        }
+    }
+
+    /// With a filter (TAMPFLT) tamper 1 needs its level for 2, 4 or 8
+    /// samples; start or stop counting them.
+    fn filter_tamper(&mut self) {
+        let samples = 1u64 << (self.tafcr >> 11 & 3);
+        let on = self.tafcr & (1 | 1 << 16) == 1 && samples > 1;
+        let active = on && self.pin == (self.tafcr & 2 != 0);
+        self.tamper_left = active.then(|| samples * (0x8000 >> (self.tafcr >> 8 & 7)));
+    }
+
     /// PC13 (RTC_AF1) changed level: timestamp and tamper 1.
     pub fn pin_edge(&mut self, rising: bool, now: Cycles) {
         self.sync(now);
-        if self.cr & TSE != 0 && rising == (self.cr & TSEDGE == 0) {
-            if self.isr & TSF != 0 {
-                self.isr |= TSOVF;
-            } else {
-                self.isr |= TSF;
-                self.ts = [self.tr(), self.dr() & 0xFFFF, self.ssr()];
-            }
+        self.pin = rising;
+        if self.cr & TSE != 0 && self.tafcr & 1 << 17 == 0 && rising == (self.cr & TSEDGE == 0) {
+            self.timestamp();
         }
-        if self.tafcr & 1 != 0 && rising == (self.tafcr & 2 == 0) {
-            self.isr |= TAMP1F;
-            self.bkp = [0; 20];
+        if self.tafcr >> 11 & 3 != 0 {
+            self.filter_tamper();
+        } else if self.tafcr & (1 | 1 << 16) == 1 && rising == (self.tafcr & 2 == 0) {
+            self.tampered();
+        }
+    }
+
+    /// An edge of the mains reference on RTC_REFIN: a second that ends
+    /// within 7 ck_apre periods of it ends with it.
+    pub fn reference_edge(&mut self, now: Cycles) {
+        self.sync(now);
+        if self.cr & REFCKON == 0 || self.isr & INIT != 0 {
+            return;
+        }
+        let window = 7 * self.prescalers().0;
+        if self.sub <= window {
+            self.sub = 0;
+        } else if self.second() - self.sub <= window {
+            self.sub = 0;
+            self.add_seconds(1);
         }
     }
 
@@ -434,6 +540,7 @@ impl Rtc {
             }
             0x40 => {
                 self.tafcr = merge(self.tafcr) & 0x0007_FFFF;
+                self.filter_tamper();
                 return;
             }
             0x50..=0x9C => {
@@ -613,6 +720,58 @@ mod tests {
         r.write(0x14, 4, u32::MAX, S);
         r.write(0x08, WUTE | 4, u32::MAX, S); // five calendar seconds
         assert_eq!(r.deadline(), Some(6 * S));
+    }
+
+    #[test]
+    fn outputs_follow_a_flag_or_the_prescalers() {
+        let mut r = running();
+        assert_eq!(r.output(), None);
+        r.write(0x14, 2047, u32::MAX, 0);
+        r.write(0x08, WUTE | 3 << 21 | POL, u32::MAX, 0);
+        assert_eq!(r.output(), Some(None), "open drain, not active");
+        r.sync(S);
+        assert_eq!(r.output(), Some(Some(false)));
+        r.write(0x40, 1 << 18, u32::MAX, S);
+        r.write(0x0C, !(WUTF | INIT), u32::MAX, S);
+        assert_eq!(r.output(), Some(Some(true)), "push-pull");
+        r.write(0x08, COE, u32::MAX, S);
+        let mut edges = 0;
+        while let Some(at) = r.deadline().filter(|&t| t <= 2 * S) {
+            let before = r.output();
+            r.sync(at);
+            edges += (r.output() != before) as u32;
+        }
+        assert_eq!(edges, 1024, "512 Hz");
+        r.write(0x08, COE | COSEL, u32::MAX, 2 * S);
+        assert_eq!(r.deadline(), Some(2 * S + S / 2));
+    }
+
+    #[test]
+    fn filtered_tamper_reference_and_coarse_calibration() {
+        let mut r = running();
+        r.write(0x50, 7, u32::MAX, 0);
+        // Low for four samples at 128 Hz, with a timestamp.
+        r.pin_edge(true, 0);
+        r.write(0x40, 1 | 7 << 8 | 2 << 11 | 1 << 7, u32::MAX, 0);
+        r.pin_edge(false, S);
+        r.pin_edge(true, S + S / 64);
+        r.pin_edge(false, 2 * S);
+        assert_eq!(r.deadline(), Some(2 * S + S / 32));
+        r.sync(2 * S + S / 32);
+        assert_eq!((r.peek(0x50), r.peek(0x30)), (0, 2));
+        // The reference pulls a clock that is 10 ms behind to the second.
+        r.write(0x40, 0, u32::MAX, 3 * S);
+        r.write(0x08, REFCKON, u32::MAX, 3 * S);
+        r.reference_edge(4 * S - S / 100);
+        assert_eq!((r.secs, r.ssr()), (4, 255));
+        r.reference_edge(4 * S + S / 2);
+        assert_eq!(r.ssr(), 125, "too far off");
+        // +126 ppm is ck_apre · 2^-20 · 132 at 31 steps: 0.5 s in 4096 s.
+        let mut r = running();
+        r.write(0x18, 31, u32::MAX, 0);
+        r.write(0x08, DCE, u32::MAX, 0);
+        r.sync(40_960 * S);
+        assert_eq!(r.secs, 40_965);
     }
 
     #[test]

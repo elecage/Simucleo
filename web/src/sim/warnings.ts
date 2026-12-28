@@ -99,6 +99,8 @@ const CHIP: [string, string][] = [
   ["{p} was accessed while its clock was off (set {bit} first)", t("클럭이 꺼진 {p}에 접근했습니다({bit|을/를} 먼저 설정하세요)")],
   ["HCLK {mhz} MHz needs {n} flash wait states but FLASH.ACR.LATENCY is {l}", t("HCLK {mhz} MHz에는 플래시 웨이트 스테이트 {n}개가 필요한데 FLASH.ACR.LATENCY가 {l}입니다")],
   ["MCO{n} runs at {mhz} MHz, too fast to be simulated: choose a prescaler or a slower source", t("MCO{n} 출력이 {mhz} MHz로 너무 빨라 시뮬레이션하지 못합니다. 프리스케일러나 더 느린 소스를 선택하세요")],
+  ["I2S_MCK{n} runs at {mhz} MHz, too fast to be simulated: choose a prescaler or a slower source", t("I2S{n} 마스터 클럭이 {mhz} MHz로, 시뮬레이션하기에 너무 빠릅니다. 핀에는 파형이 나오지 않습니다")],
+  ["I2S{n} has no clock: turn PLLI2S on (RCC_CR.PLLI2SON) before I2SE", t("I2S{n}에 클럭이 없습니다. I2SE를 켜기 전에 PLLI2S를 켜세요(RCC_CR의 PLLI2SON)")],
   ["USART{n} sends no clock pulse for the last data bit (CR2.LBCL is 0): the device on CK misses a bit of every byte", t("USART{n|이/가} 마지막 데이터 비트에 클럭을 내보내지 않습니다(CR2.LBCL = 0). CK에 연결된 부품이 바이트마다 한 비트를 놓칩니다")],
   ["a write to the backup domain (RTC, RCC_BDCR) did nothing: PWR_CR.DBP is 0 (HAL_PWR_EnableBkUpAccess first)", t("백업 도메인(RTC, RCC_BDCR)에 쓴 값이 적용되지 않았습니다. PWR_CR.DBP가 0입니다(HAL_PWR_EnableBkUpAccess를 먼저 호출하세요)")],
   ["a write to flash did nothing: FLASH_CR is locked (HAL_FLASH_Unlock first)", t("플래시에 쓰지 못했습니다. FLASH_CR이 잠겨 있습니다(HAL_FLASH_Unlock을 먼저 호출하세요)")],

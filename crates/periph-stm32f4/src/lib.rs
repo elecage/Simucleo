@@ -15,6 +15,7 @@ pub mod exti;
 pub mod flash;
 pub mod gpio;
 pub mod i2c;
+pub mod i2s;
 pub mod iwdg;
 pub mod map;
 pub mod rcc;
@@ -74,6 +75,11 @@ pub enum Event {
         idx: u8,
         gen: u32,
     },
+    /// An I2S word of the master SPI2 or SPI3 ends.
+    I2s {
+        idx: u8,
+        gen: u32,
+    },
     /// Something in the external circuit changes on its own (a sensor's
     /// reply on a data line).
     Circuit {
@@ -129,6 +135,8 @@ pub enum Warning {
     /// A clock output (1 = MCO1) too fast for its edges to be shown: the
     /// pin stays low here.
     McoTooFast { output: u8, hz: u32 },
+    /// An I2S master without a clock: PLLI2S is off.
+    NoI2sClock { unit: u8 },
     /// A synchronous USART that gives a character's last bit no clock
     /// pulse (CR2.LBCL = 0).
     LastBitClock { usart: u8 },
@@ -153,8 +161,8 @@ struct Mco {
     edges: u64,
 }
 
-/// (port, pin) of MCO1 and MCO2 (AF0).
-const MCO_PINS: [(u8, u8); 2] = [(0, 8), (2, 9)];
+/// (port, pin, AF) of MCO1, MCO2 and the I2S master clocks.
+const MCO_PINS: [(u8, u8, u8); 4] = [(0, 8, 0), (2, 9, 0), (2, 6, 5), (2, 7, 6)];
 
 impl std::fmt::Display for Warning {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -169,8 +177,14 @@ impl std::fmt::Display for Warning {
             ),
             Warning::McoTooFast { output, hz } => write!(
                 f,
-                "MCO{output} runs at {:.1} MHz, too fast to be simulated: choose a prescaler or a slower source",
+                "{}{} runs at {:.1} MHz, too fast to be simulated: choose a prescaler or a slower source",
+                if *output < 3 { "MCO" } else { "I2S_MCK" },
+                if *output < 3 { *output } else { *output - 1 },
                 *hz as f64 / 1e6
+            ),
+            Warning::NoI2sClock { unit } => write!(
+                f,
+                "I2S{unit} has no clock: turn PLLI2S on (RCC_CR.PLLI2SON) before I2SE"
             ),
             Warning::LastBitClock { usart } => write!(
                 f,
@@ -244,11 +258,27 @@ pub trait ExternalCircuit {
     /// The SCK rate (Hz) and mode of the SPI controller on `sck`, given
     /// before each of its bytes.
     fn spi_clock(&mut self, _sck: (u8, u8), _hz: f64, _cpol: bool, _cpha: bool) {}
+    /// The sample (full scale 32 bits) an I2S transmitter put on `sd`.
+    fn i2s(&mut self, _time: Cycles, _lines: I2sLines, _sd: (u8, u8), _sample: i32) {}
+    /// The sample a device (a microphone) puts on `sd`, if there is one.
+    fn i2s_in(&mut self, _time: Cycles, _lines: I2sLines, _sd: (u8, u8)) -> Option<i32> {
+        None
+    }
     /// One byte of a receive-only master (RXONLY) on `sck`: what the
     /// selected device puts on `miso` (0xFF: nothing).
     fn spi_rx(&mut self, _time: Cycles, _sck: (u8, u8), _miso: Option<(u8, u8)>) -> u8 {
         0xFF
     }
+}
+
+/// The clock lines of an I2S bus and the channel being moved.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct I2sLines {
+    pub ck: (u8, u8),
+    pub ws: (u8, u8),
+    pub right: bool,
+    /// Frames per second.
+    pub rate: f64,
 }
 
 /// Pins as (port, pin, alternate function).
@@ -386,7 +416,7 @@ struct SpiInfo {
     mosi: I2cPins,
 }
 
-const SPIS: [SpiInfo; 4] = [
+const SPIS: [SpiInfo; 6] = [
     SpiInfo {
         name: "SPI1",
         base: 0x4001_3000,
@@ -431,13 +461,41 @@ const SPIS: [SpiInfo; 4] = [
         miso: &[(0, 11, 6)],
         mosi: &[(0, 1, 5)],
     },
+    // The second data direction of I2S2 and I2S3 (no SPI pins).
+    SpiInfo {
+        name: "I2S2ext",
+        base: 0x4000_3400,
+        irq: 36,
+        apb2: false,
+        enable_bit: 14,
+        enable_name: "RCC.APB1ENR.SPI2EN",
+        sck: &[],
+        miso: &[],
+        mosi: &[],
+    },
+    SpiInfo {
+        name: "I2S3ext",
+        base: 0x4000_4000,
+        irq: 51,
+        apb2: false,
+        enable_bit: 15,
+        enable_name: "RCC.APB1ENR.SPI3EN",
+        sck: &[],
+        miso: &[],
+        mosi: &[],
+    },
 ];
 
+/// The data pins of I2S2ext and I2S3ext.
+const I2S_EXT_SD: [I2cPins; 2] = [&[(1, 14, 6), (2, 2, 6)], &[(1, 4, 7), (2, 11, 5)]];
+
 /// The NSS pins of [`SPIS`].
-const SPI_NSS: [I2cPins; 4] = [
+const SPI_NSS: [I2cPins; 6] = [
     &[(0, 4, 5), (0, 15, 5)],
     &[(1, 9, 5), (1, 12, 5)],
     &[(0, 4, 6), (0, 15, 6)],
+    &[],
+    &[],
     &[],
 ];
 
@@ -622,13 +680,21 @@ pub struct Stm32f401Bus {
     /// I2C1, I2C2, I2C3.
     pub i2c: [I2c; 3],
     /// SPI1, SPI2, SPI3, SPI4.
-    pub spi: [Spi; 4],
+    pub spi: [Spi; 6],
     /// DMA1, DMA2.
     pub dma: [Dma; 2],
     /// A DMA transfer is being made (its register accesses must not start
     /// another round).
     dma_busy: bool,
-    mco: [Mco; 2],
+    mco: [Mco; 4],
+    /// Exact end of the word I2S2 and I2S3 clock out as masters.
+    i2s_time: [f64; 2],
+    /// The first word of the channel each I2S block sends, and the sample
+    /// a device sent it.
+    i2s_first: [u16; 6],
+    i2s_heard: [i32; 6],
+    /// SPIs whose NSS output is high for a moment (TI format).
+    nss_pulse: u8,
     /// The RTS and CK levels last put on the pins.
     usart_lines: [(Option<bool>, Option<bool>); 3],
     /// Bits a synchronous USART has clocked out short of a byte, and how
@@ -701,6 +767,10 @@ impl Stm32f401Bus {
             dma: [Dma::new(0), Dma::new(1)],
             dma_busy: false,
             mco: Default::default(),
+            i2s_time: [0.0; 2],
+            i2s_first: [0; 6],
+            i2s_heard: [0; 6],
+            nss_pulse: 0,
             usart_lines: Default::default(),
             usart_bits: Default::default(),
             timers: TIMERS.map(Timer::new),
@@ -924,12 +994,13 @@ impl Stm32f401Bus {
             if self.spi[i].drives_nss() {
                 if let Some((port, pin)) = self.routed(pins) {
                     want[port as usize].0 |= 1 << pin;
+                    want[port as usize].1 |= ((self.nss_pulse >> i & 1) as u16) << pin;
                 }
             }
         }
-        for (m, (port, pin)) in self.mco.iter().zip(MCO_PINS) {
+        for (m, (port, pin, af)) in self.mco.iter().zip(MCO_PINS) {
             let g = &self.gpio[port as usize];
-            if g.mode(pin) == gpio::PinMode::Alternate && g.af(pin) == 0 {
+            if g.mode(pin) == gpio::PinMode::Alternate && g.af(pin) == af {
                 want[port as usize].0 |= 1 << pin;
                 want[port as usize].1 |= (m.level as u16) << pin;
             }
@@ -1088,13 +1159,17 @@ impl Stm32f401Bus {
 
     /// The clock outputs' source, pin or audience may have changed.
     fn update_mco(&mut self) {
-        for (i, (port, pin)) in MCO_PINS.into_iter().enumerate() {
+        for (i, (port, pin, af)) in MCO_PINS.into_iter().enumerate() {
             let g = &self.gpio[port as usize];
-            let routed = g.mode(pin) == gpio::PinMode::Alternate && g.af(pin) == 0;
+            let routed = g.mode(pin) == gpio::PinMode::Alternate && g.af(pin) == af;
             let seen =
                 routed && (self.probed((port, pin)) || self.circuit_pins.contains(&(port, pin)));
             let hz = if routed && !self.stopped {
-                self.rcc.mco_hz(i)
+                if i < 2 {
+                    self.rcc.mco_hz(i)
+                } else {
+                    self.spi[i - 1].i2s_mck_hz(self.rcc.i2s_hz())
+                }
             } else {
                 0.0
             };
@@ -1141,7 +1216,7 @@ impl Stm32f401Bus {
         let level = m.level;
         self.schedule_mco(i);
         // (Shorter than `apply_af`, which looks at every output.)
-        let (port, pin) = MCO_PINS[i];
+        let (port, pin, _) = MCO_PINS[i];
         let g = &mut self.gpio[port as usize];
         g.af_out = g.af_out & !(1 << pin) | (level as u16) << pin;
         let level = g.driven(pin);
@@ -1212,6 +1287,10 @@ impl Stm32f401Bus {
         }
         if port == 2 && changed & 1 << 13 != 0 {
             self.rtc.pin_edge(new & 1 << 13 != 0, time);
+            self.update_rtc(time);
+        }
+        if port == 1 && changed & new & 1 << 15 != 0 && self.routed(&[(1, 15, 0)]).is_some() {
+            self.rtc.reference_edge(time);
             self.update_rtc(time);
         }
         if self.standby && port == 0 && changed & new & 1 != 0 && self.pwr.csr & 1 << 8 != 0 {
@@ -1513,13 +1592,21 @@ impl Stm32f401Bus {
         if I2CS.iter().any(|c| on(c.scl) || on(c.sda)) {
             return Some(WireSignal::I2c);
         }
+        if I2S_EXT_SD.iter().any(|p| on(p)) {
+            return Some(WireSignal::SpiData);
+        }
         for (i, c) in SPIS.iter().enumerate() {
             if on(c.sck) {
                 return Some(WireSignal::SpiSck {
-                    cpol: self.spi[i].cr1 & 2 != 0,
+                    cpol: if self.spi[i].i2s_mode() {
+                        self.spi[i].i2s_ck_high()
+                    } else {
+                        self.spi[i].clock_mode().0
+                    },
                 });
             }
-            if on(c.mosi) || on(c.miso) {
+            let i2s = self.spi[i].i2s_mode();
+            if on(c.mosi) || on(c.miso) || i2s && on(SPI_NSS[i]) {
                 return Some(WireSignal::SpiData);
             }
         }
@@ -1592,7 +1679,10 @@ impl Stm32f401Bus {
                 })
             })
             .map(|i| {
-                let spi = self.spi[i].clone();
+                let mut spi = self.spi[i].clone();
+                if spi.ti() && !master.ti() {
+                    spi.frame_error();
+                }
                 let (si, so) = (self.routed(SPIS[i].mosi), self.routed(SPIS[i].miso));
                 let input = if spi.one_line() {
                     so.filter(|_| spi.receives())
@@ -1610,6 +1700,206 @@ impl Stm32f401Bus {
             .collect()
     }
 
+    /// The NSS pulse before a frame in the TI format (its two edges at
+    /// once: the line idles low).
+    fn ti_pulse(&mut self, i: usize, time: Cycles) {
+        let master = &self.spi[i];
+        if !master.ti() || !master.drives_nss() || self.routed(SPI_NSS[i]).is_none() {
+            return;
+        }
+        self.nss_pulse = 1 << i;
+        self.apply_af(time);
+        self.nss_pulse = 0;
+        self.apply_af(time);
+    }
+
+    /// Bit clock, word select and data pin of an I2S block (index in
+    /// [`SPIS`]); the ext blocks share the first two with theirs.
+    fn i2s_pins(&self, i: usize) -> [Option<(u8, u8)>; 3] {
+        let main = if i > 3 { i - 3 } else { i };
+        [
+            self.routed(SPIS[main].sck),
+            self.routed(SPI_NSS[main]),
+            self.routed(if i > 3 {
+                I2S_EXT_SD[i - 4]
+            } else {
+                SPIS[i].mosi
+            }),
+        ]
+    }
+
+    /// The enabled I2S blocks the master `m` clocks, itself first: its ext
+    /// block, and the other pair when wired to it as slaves.
+    fn i2s_group(&self, m: usize) -> Vec<usize> {
+        let [ck, ws, _] = self.i2s_pins(m);
+        let slave = |i: usize| self.spi[i].i2s_on() && !self.spi[i].i2s_master();
+        let mut out = vec![m];
+        out.extend(Some(m + 3).filter(|&i| slave(i)));
+        let other = 3 - m;
+        let [ck2, ws2, _] = self.i2s_pins(other);
+        let wired = |a: Option<(u8, u8)>, b: Option<(u8, u8)>| {
+            a.zip(b)
+                .zip(self.circuit.as_ref())
+                .is_some_and(|((a, b), c)| c.connected(a, b))
+        };
+        // (The ext block runs on its main block's clock pins.)
+        if !self.spi[other].i2s_master() && wired(ck, ck2) && wired(ws, ws2) {
+            out.extend([other, other + 3].into_iter().filter(|&i| slave(i)));
+        }
+        out
+    }
+
+    /// Start the clock of an I2S master that has reason to.
+    fn i2s_start(&mut self, i: usize, now: Cycles) {
+        if matches!(i, 1 | 2) && self.spi[i].i2s_ready() && !self.spi[i].i2s.running {
+            self.spi[i].i2s.running = true;
+            let place = self.spi[i].i2s.place;
+            self.i2s_begin(i, place, now);
+        }
+    }
+
+    /// A word begins on the lines of master `m`.
+    fn i2s_begin(&mut self, m: usize, place: i2s::Place, now: Cycles) {
+        let hz = self.i2s_bit_hz(m);
+        if hz <= 0.0 {
+            // No clock: PLLI2S is off.
+            self.spi[m].i2s.running = false;
+            self.warnings
+                .insert(Warning::NoI2sClock { unit: m as u8 + 1 });
+            return;
+        }
+        for i in self.i2s_group(m) {
+            self.spi[i].i2s_begin(place);
+        }
+        let s = &mut self.spi[m];
+        let bits = s.channel_bits() / s.channel_words();
+        s.gen = s.gen.wrapping_add(1);
+        // Kept as a fraction, so that the sample rate comes out right.
+        let start = self.i2s_time[m - 1].max(now as f64 - 1.0);
+        let end = start + bits as f64 * self.clocks.hclk as f64 / hz;
+        self.i2s_time[m - 1] = end;
+        let (idx, gen) = (m as u8, s.gen);
+        self.sched.schedule_at(
+            (end.round() as Cycles).max(now + 1),
+            Event::I2s { idx, gen },
+        );
+    }
+
+    fn i2s_bit_hz(&self, i: usize) -> f64 {
+        self.spi[i].i2s_bit_hz(self.rcc.i2s_hz())
+    }
+
+    /// A word of master `m` ends: every receiver takes what is on its data
+    /// line.
+    fn i2s_word(&mut self, m: usize, at: Cycles) {
+        let group = self.i2s_group(m);
+        let pins: Vec<_> = group.iter().map(|&i| self.i2s_pins(i)[2]).collect();
+        let master = self.spi[m].clone();
+        let place = master.i2s.place;
+        let last = place.second || master.channel_words() == 1;
+        let [ck, ws, _] = self.i2s_pins(m);
+        let bit_hz = self.i2s_bit_hz(m);
+        let lines = ck.zip(ws).map(|(ck, ws)| I2sLines {
+            ck,
+            ws,
+            right: place.right,
+            rate: bit_hz / (2 * master.channel_bits()) as f64,
+        });
+        let sent: Vec<_> = group.iter().map(|&i| self.spi[i].i2s_word()).collect();
+        let mut log = Vec::new();
+        for (n, &i) in group.iter().enumerate() {
+            let Some(pin) = pins[n] else {
+                self.spi[i].i2s_end(0, &master);
+                continue;
+            };
+            if let Some(w) = sent[n] {
+                log.push((pin, w));
+                self.spi[i].i2s_end(0, &master);
+                let first = &mut self.i2s_first[i];
+                if !place.second {
+                    *first = w;
+                }
+                if let (true, Some(lines), Some(c)) = (last, lines, self.circuit.as_mut()) {
+                    let second = if place.second { w } else { 0 };
+                    c.i2s(at, lines, pin, self.spi[i].i2s_sample(*first, second));
+                }
+                continue;
+            }
+            let from = (0..group.len()).find(|&k| {
+                sent[k].is_some()
+                    && pins[k].is_some_and(|p| {
+                        p == pin || self.circuit.as_ref().is_some_and(|c| c.connected(p, pin))
+                    })
+            });
+            let word = match (from, lines, self.circuit.as_mut()) {
+                (Some(k), ..) => sent[k].unwrap_or(0),
+                (None, Some(lines), Some(c)) => {
+                    if !place.second {
+                        self.i2s_heard[i] = c.i2s_in(at, lines, pin).unwrap_or(0);
+                    }
+                    self.spi[i].i2s_line(self.i2s_heard[i])
+                }
+                _ => 0,
+            };
+            log.push((pin, word));
+            self.spi[i].i2s_end(word, &master);
+        }
+        if let Some(l) = lines {
+            let seen = self.probed(l.ck) || self.probed(l.ws);
+            if seen || log.iter().any(|&(p, _)| self.probed(p)) {
+                self.i2s_log(m, &master, l, log, at);
+            }
+        }
+        let next = self.spi[m].i2s_next();
+        if self.spi[m].i2s_ready() {
+            self.i2s_begin(m, next, at);
+        } else {
+            self.spi[m].i2s.running = false;
+            self.spi[m].i2s.place = next;
+        }
+    }
+
+    /// Log a word for the probes.
+    fn i2s_log(
+        &mut self,
+        m: usize,
+        master: &Spi,
+        lines: I2sLines,
+        data: Vec<((u8, u8), u16)>,
+        at: Cycles,
+    ) {
+        let bits = master.channel_bits() / master.channel_words();
+        let bit = self.clocks.hclk as f64 / self.i2s_bit_hz(m);
+        let std = master.i2s_standard();
+        let place = master.i2s.place;
+        let data: Vec<_> = data
+            .into_iter()
+            .map(|(p, w)| {
+                let wide = (w as u32) << (bits - 16);
+                // (Data of 16 bits lies at the right end in this format.)
+                (
+                    p,
+                    if std == i2s::Standard::Lsb {
+                        w as u32
+                    } else {
+                        wide
+                    },
+                )
+            })
+            .collect();
+        self.wire_events.push(WireEvent::I2s {
+            ck: lines.ck,
+            ws: (!place.second).then_some(lines.ws),
+            data,
+            bits,
+            start: at as f64 - bits as f64 * bit,
+            bit,
+            ck_high: master.i2s_ck_high(),
+            right: place.right,
+            standard: std,
+        });
+    }
+
     /// SCK frequency (Hz), CPOL and CPHA of an SPI controller.
     fn spi_clock(&self, i: usize) -> (f64, bool, bool) {
         let pclk = if SPIS[i].apb2 {
@@ -1617,9 +1907,9 @@ impl Stm32f401Bus {
         } else {
             self.clocks.pclk1
         };
-        let cr1 = self.spi[i].cr1;
-        let div = 2u64 << ((cr1 >> 3) & 7);
-        (pclk as f64 / div as f64, cr1 & 2 != 0, cr1 & 1 != 0)
+        let div = 2u64 << ((self.spi[i].cr1 >> 3) & 7);
+        let (cpol, cpha) = self.spi[i].clock_mode();
+        (pclk as f64 / div as f64, cpol, cpha)
     }
 
     fn spi_frame_cycles(&self, i: usize) -> Cycles {
@@ -1866,6 +2156,18 @@ impl Stm32f401Bus {
             }
         }
         self.rtc_lines = lines;
+        let out = self.rtc.output().map(|level| (13, level));
+        if out != self.gpio[2].forced {
+            self.gpio[2].forced = out;
+            self.pin_events.push(PinEvent {
+                time: now,
+                port: 2,
+                pin: 13,
+                level: self.gpio[2].driven(13),
+            });
+            self.refresh_port(2, now);
+            self.circuit_update(now);
+        }
         self.rtc.gen = self.rtc.gen.wrapping_add(1);
         if let Some(at) = self.rtc.deadline() {
             let gen = self.rtc.gen;
@@ -1967,19 +2269,27 @@ impl Stm32f401Bus {
                         }
                         if let (Some(bytes), Some((sck, mosi, miso))) = (bus.log, wires) {
                             if !bytes.is_empty() {
-                                let cr1 = self.spi[i].cr1;
+                                let (cpol, cpha) = self.spi[i].clock_mode();
                                 self.wire_events.push(WireEvent::Spi {
                                     sck,
                                     mosi,
                                     miso,
                                     start: at.saturating_sub(cycles),
                                     end: at,
-                                    cpol: cr1 & 2 != 0,
-                                    cpha: cr1 & 1 != 0,
+                                    cpol,
+                                    cpha,
                                     bytes,
                                 });
                             }
                         }
+                        if self.spi[i].sr & spi::BSY != 0 {
+                            self.ti_pulse(i, at);
+                        }
+                    }
+                }
+                Event::I2s { idx, gen } => {
+                    if self.spi[idx as usize].gen == gen {
+                        self.i2s_word(idx as usize, at);
                     }
                 }
                 Event::Circuit { gen } => {
@@ -2294,6 +2604,9 @@ impl Stm32f401Bus {
                 self.i2c[i].reset();
             } else if let Some(i) = SPIS.iter().position(|c| c.name == name) {
                 self.spi[i].reset();
+                if matches!(i, 1 | 2) {
+                    self.spi[i + 3].reset();
+                }
             } else if name == "DMA1" || name == "DMA2" {
                 self.dma[(name == "DMA2") as usize].reset();
             } else if name == "ADC1" {
@@ -2740,9 +3053,18 @@ impl Stm32f401Bus {
             if !self.gated(Self::spi_enr(i), c.enable_bit, c.name, c.enable_name) {
                 let (now, cycles) = (self.now, self.spi_frame_cycles(i));
                 let nss = self.spi[i].drives_nss();
+                let idle = self.spi[i].sr & spi::BSY == 0;
                 self.spi[i].write(off, value, lanes, now, cycles, &mut self.sched, i as u8);
                 if self.spi[i].drives_nss() != nss {
                     self.apply_af(now);
+                }
+                if self.spi[i].i2s_mode() {
+                    self.i2s_start(i, now);
+                    if matches!(off, 0x1C | 0x20) {
+                        self.update_mco();
+                    }
+                } else if idle && self.spi[i].sr & spi::BSY != 0 {
+                    self.ti_pulse(i, now);
                 }
             }
             return;
@@ -3901,6 +4223,127 @@ mod tests {
         frames(&mut bus, 1.6);
         assert_ne!(bus.usart[0].sr & usart::FE, 0, "NACK");
         assert_eq!(bus.usart[2].sr & usart::RXNE, 0);
+    }
+
+    const S2: u32 = 0x4000_3800;
+    const S3: u32 = 0x4000_3C00;
+
+    /// I2S2 (CK PB10, WS PB12, SD PB15, ext SD PB14) wired to I2S3 (CK
+    /// PC10, WS PA15, SD PC12, ext SD PC11), PLLI2S at 48 MHz.
+    fn two_i2s() -> Stm32f401Bus {
+        let mut bus = Stm32f401Bus::new();
+        for (a, v) in [
+            (map::RCC_BASE + 0x30, 0b111),
+            (map::RCC_BASE + 0x40, 1 << 14 | 1 << 15),
+            (map::RCC_BASE + 0x84, 4 << 28 | 192 << 6), // 16 MHz / 16 × 192 / 4
+            (map::RCC_BASE, 0x83 | 1 << 26),
+            (0x4002_0400, 0b10_10 << 28 | 0b10_00_10 << 20 | 0x280),
+            (0x4002_0424, 5 << 28 | 6 << 24 | 5 << 16 | 5 << 8),
+            (0x4002_0000, 0xA800_0000),
+            (0x4002_0024, 6 << 28),
+            (0x4002_0800, 0b10_10_10 << 20),
+            (0x4002_0824, 6 << 16 | 5 << 12 | 6 << 8),
+        ] {
+            put(&mut bus, a, v);
+        }
+        bus.set_circuit(Some(Box::new(Jumpers {
+            wires: vec![
+                ((1, 10), (2, 10)),
+                ((1, 12), (0, 15)),
+                ((1, 15), (2, 12)),
+                ((1, 14), (2, 11)),
+            ],
+            clocked: std::rc::Rc::default(),
+        })));
+        bus
+    }
+
+    #[test]
+    fn i2s_moves_samples_both_ways_at_the_configured_rate() {
+        let mut bus = two_i2s();
+        let ext3 = 0x4000_4000;
+        // 32-bit Philips frames; bit clock 48 MHz / 15 = 3.2 MHz: 50 kHz.
+        for (a, v) in [
+            (S2 + 0x20, 7 | 1 << 8),
+            (0x4000_3400 + 0x1C, 0xD04), // I2S2ext: slave receive
+            (S3 + 0x1C, 0xD04),
+            (ext3 + 0x1C, 0x804), // I2S3ext sends the other way
+            (ext3 + 0x0C, 0x1122),
+            (ext3 + 0x1C, 0xC04),
+            (S2 + 0x1C, 0xE04), // master transmit
+            (S2 + 0x0C, 0x8001),
+        ] {
+            put(&mut bus, a, v);
+        }
+        let start = bus.now;
+        assert_eq!(bus.next_deadline(), Some(start + 80), "16 bits of 5 cycles");
+        put(&mut bus, S2 + 0x0C, 0x7FFE);
+        frames(&mut bus, 0.06);
+        assert_eq!(bus.read_u32(S3 + 0x0C).unwrap(), 0x8001);
+        assert_eq!(bus.read_u32(0x4000_340C).unwrap(), 0x1122);
+        frames(&mut bus, 0.06);
+        assert_eq!(bus.read_u32(S3 + 0x0C).unwrap(), 0x7FFE);
+        assert_ne!(look(&bus, ext3 + 0x08) & i2s::UDR, 0, "only one word");
+        assert_ne!(look(&bus, S2 + 0x08) & i2s::CHSIDE, 0, "right is next");
+        assert_eq!(bus.next_deadline(), None, "nothing to send: no clock");
+    }
+
+    #[test]
+    fn i2s_needs_its_pll_and_matching_formats() {
+        let mut bus = two_i2s();
+        put(&mut bus, map::RCC_BASE, 0x83);
+        put(&mut bus, S2 + 0x1C, 0xE00);
+        put(&mut bus, S2 + 0x0C, 1);
+        assert!(bus.warnings.contains(&Warning::NoI2sClock { unit: 2 }));
+        put(&mut bus, map::RCC_BASE, 0x83 | 1 << 26);
+        // A left-justified receiver gets Philips data one place late.
+        put(&mut bus, S3 + 0x1C, 0xD10);
+        put(&mut bus, S2 + 0x0C, 0x4002);
+        frames(&mut bus, 0.2);
+        assert_eq!(bus.read_u32(S3 + 0x0C).unwrap(), 0x2001);
+        // Another channel length: frame error.
+        put(&mut bus, S3 + 0x1C, 0);
+        put(&mut bus, S3 + 0x1C, 0xD05);
+        put(&mut bus, S2 + 0x0C, 0);
+        put(&mut bus, S2 + 0x0C, 0);
+        frames(&mut bus, 0.4);
+        assert_ne!(look(&bus, S3 + 0x08) & spi::FRE, 0);
+    }
+
+    #[test]
+    fn the_ti_format_pulses_nss_and_needs_a_ti_slave() {
+        let mut bus = two_i2s();
+        let (en, ti) = (1 << 6, 1 << 4);
+        put(&mut bus, S3 + 0x04, ti);
+        put(&mut bus, S3, en);
+        put(&mut bus, S3 + 0x0C, 0x3C);
+        bus.set_external(0, 15, Some(false));
+        put(&mut bus, S2 + 0x04, ti);
+        // MSTR, LSBFIRST and CPOL, which TI ignores.
+        put(&mut bus, S2, en | 1 << 2 | 1 << 7 | 1 << 1);
+        assert_eq!(bus.gpio[1].driven(12), Some(false), "NSS idles low");
+        bus.pin_events.clear();
+        put(&mut bus, S2 + 0x0C, 0x0F);
+        let pulse: Vec<_> = bus
+            .pin_events
+            .iter()
+            .filter(|e| (e.port, e.pin) == (1, 12))
+            .map(|e| e.level)
+            .collect();
+        assert_eq!(pulse, [Some(true), Some(false)]);
+        frames(&mut bus, 0.2);
+        bus.set_external(0, 15, Some(false));
+        put(&mut bus, S2 + 0x0C, 0x0F);
+        frames(&mut bus, 0.2);
+        assert_eq!(bus.read_u32(S3 + 0x0C).unwrap(), 0x0F);
+        // A master in the Motorola format gives no pulse.
+        put(&mut bus, S2, 0);
+        put(&mut bus, S2 + 0x04, 1 << 2);
+        put(&mut bus, S2, en | 1 << 2);
+        bus.set_external(0, 15, Some(false));
+        put(&mut bus, S2 + 0x0C, 1);
+        frames(&mut bus, 0.2);
+        assert_ne!(look(&bus, S3 + 0x08) & spi::FRE, 0);
     }
 
     const I1: u32 = 0x4000_5400;

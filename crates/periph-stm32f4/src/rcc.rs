@@ -314,6 +314,16 @@ impl Rcc {
         src as f64 / m as f64 * n as f64 / r as f64
     }
 
+    /// The I2S clock (Hz): PLLI2S, or the I2S_CKIN pin, which nothing
+    /// drives.
+    pub fn i2s_hz(&self) -> f64 {
+        if self.cfgr & (1 << 23) != 0 {
+            0.0
+        } else {
+            self.plli2s_hz()
+        }
+    }
+
     /// Frequency (Hz) of the clock output MCO1 (`i` 0, PA8) or MCO2 (1,
     /// PC9) as CFGR selects it; 0: its source is off.
     pub fn mco_hz(&self, i: usize) -> f64 {

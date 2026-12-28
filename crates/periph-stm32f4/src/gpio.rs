@@ -49,6 +49,12 @@ pub struct Gpio {
     /// outputs); only pins in `af_driven` are driven.
     pub af_out: u16,
     pub af_driven: u16,
+    /// An output that takes the pin over whatever its mode (the RTC's on
+    /// PC13): pin and level.
+    pub forced: Option<(u8, Option<bool>)>,
+    /// Steps of the LCKR key sequence done, and the pins it locked.
+    lock_step: u8,
+    locked: u16,
 }
 
 impl Gpio {
@@ -72,6 +78,9 @@ impl Gpio {
             external_driven: 0,
             af_out: 0,
             af_driven: 0,
+            forced: None,
+            lock_step: 0,
+            locked: 0,
         }
     }
 
@@ -92,6 +101,9 @@ impl Gpio {
     /// Level the MCU drives on `pin`: a GPIO output, or a peripheral
     /// output on an alternate-function pin.
     pub fn driven(&self, pin: u8) -> Option<bool> {
+        if let Some((_, level)) = self.forced.filter(|f| f.0 == pin) {
+            return level;
+        }
         let high = match self.mode(pin) {
             PinMode::Output => self.odr & (1 << pin) != 0,
             PinMode::Alternate if self.af_driven & (1 << pin) != 0 => self.af_out & (1 << pin) != 0,
@@ -169,11 +181,19 @@ impl Gpio {
     ) {
         let before: Vec<Option<bool>> = (0..16).map(|p| self.driven(p)).collect();
         let merge = |old: u32| (old & !lanes) | (value & lanes);
+        // `n` bits a pin; locked pins keep theirs.
+        let locked = self.locked;
+        let config = |old: u32, n: u32, first: u32| {
+            let keep = (0..32 / n)
+                .filter(|p| p + first < 16 && locked >> (p + first) & 1 != 0)
+                .fold(0, |m, p| m | ((1 << n) - 1) << (p * n));
+            old & keep | merge(old) & !keep
+        };
         match offset {
-            0x00 => self.moder = merge(self.moder),
-            0x04 => self.otyper = merge(self.otyper) & 0xFFFF,
-            0x08 => self.ospeedr = merge(self.ospeedr),
-            0x0C => self.pupdr = merge(self.pupdr),
+            0x00 => self.moder = config(self.moder, 2, 0),
+            0x04 => self.otyper = config(self.otyper, 1, 0) & 0xFFFF,
+            0x08 => self.ospeedr = config(self.ospeedr, 2, 0),
+            0x0C => self.pupdr = config(self.pupdr, 2, 0),
             0x14 => self.odr = merge(self.odr) & 0xFFFF,
             0x18 => {
                 let v = value & lanes;
@@ -181,9 +201,26 @@ impl Gpio {
                 let reset = (v >> 16) & !set;
                 self.odr = (self.odr | set) & !reset;
             }
-            0x1C => self.lckr = merge(self.lckr),
-            0x20 => self.afr[0] = merge(self.afr[0]),
-            0x24 => self.afr[1] = merge(self.afr[1]),
+            0x1C if self.locked == 0 => {
+                // LCKK written 1, 0, 1 with the same pins locks them until
+                // a reset.
+                const LCKK: u32 = 1 << 16;
+                let v = value & lanes;
+                let same = v & 0xFFFF == self.lckr & 0xFFFF;
+                self.lock_step = match (self.lock_step, v & LCKK != 0) {
+                    (1, false) if same => 2,
+                    (2, true) if same => 3,
+                    (_, true) => 1,
+                    _ => 0,
+                };
+                self.lckr = v & 0xFFFF;
+                if self.lock_step == 3 {
+                    self.locked = v as u16;
+                    self.lckr |= LCKK;
+                }
+            }
+            0x20 => self.afr[0] = config(self.afr[0], 4, 0),
+            0x24 => self.afr[1] = config(self.afr[1], 4, 8),
             _ => {}
         }
         for (pin, old) in before.into_iter().enumerate() {
@@ -246,5 +283,22 @@ mod tests {
         g.external_driven = 1 << 13;
         g.external = 0;
         assert!(!g.level(13), "button pressed pulls PC13 low");
+    }
+
+    #[test]
+    fn the_lock_sequence_freezes_the_configuration() {
+        let mut g = Gpio::new(2);
+        let mut ev = Vec::new();
+        let mut w = |g: &mut Gpio, o, v| g.write(o, v, u32::MAX, 0, &mut ev);
+        w(&mut g, 0x00, 1 << 10);
+        for v in [1 << 16 | 1 << 5, 1 << 5, 1 << 16 | 1 << 5] {
+            assert_eq!(g.read(0x1C) & 1 << 16, 0);
+            w(&mut g, 0x1C, v);
+        }
+        assert_eq!(g.read(0x1C), 1 << 16 | 1 << 5);
+        w(&mut g, 0x00, 0b1111 << 10);
+        assert_eq!(g.read(0x00), 0b1101 << 10, "pin 5 stays an output");
+        w(&mut g, 0x14, 1 << 5);
+        assert_eq!(g.driven(5), Some(true), "its level is not locked");
     }
 }

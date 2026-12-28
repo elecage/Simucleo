@@ -72,6 +72,12 @@ const DMA1_MAP: &[(u8, u8, Request)] = &[
     (2, 0, SpiRx(2)),
     (3, 0, SpiRx(1)),
     (4, 0, SpiTx(1)),
+    // (SPIs 4 and 5 are I2S2ext and I2S3ext.)
+    (2, 2, SpiRx(5)),
+    (4, 2, SpiTx(4)),
+    (5, 2, SpiTx(5)),
+    (0, 3, SpiRx(5)),
+    (3, 3, SpiRx(4)),
     (5, 0, SpiTx(2)),
     (7, 0, SpiTx(2)),
     (0, 1, I2cRx(0)),

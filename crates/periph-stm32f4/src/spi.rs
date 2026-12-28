@@ -13,7 +13,9 @@
 //! clock brings and answers from its transmit buffer; one that has nothing
 //! new repeats what it last received. With CRCEN both ends sum their
 //! frames, and CRCNEXT (or the end of the DMA transfer) sends the sum.
-//! Not modelled: TI frame format, I2S.
+//! The TI frame format (FRF) fixes the clock mode, sends the most
+//! significant bit first and pulses NSS before each frame; a slave in it
+//! with a master that is not loses the frame (FRE). For I2S see [`crate::i2s`].
 
 use simucleo_core::sched::Scheduler;
 use simucleo_core::Cycles;
@@ -34,6 +36,7 @@ const CRCEN: u32 = 1 << 13;
 const BIDIOE: u32 = 1 << 14;
 // CR2
 const SSOE: u32 = 1 << 2;
+const FRF: u32 = 1 << 4;
 const ERRIE: u32 = 1 << 5;
 const RXNEIE: u32 = 1 << 6;
 const TXEIE: u32 = 1 << 7;
@@ -44,6 +47,7 @@ pub const CRCERR: u32 = 1 << 4;
 pub const MODF: u32 = 1 << 5;
 pub const OVR: u32 = 1 << 6;
 pub const BSY: u32 = 1 << 7;
+pub const FRE: u32 = 1 << 8;
 
 /// Devices on an SPI bus: one byte out on MOSI, one byte in from MISO
 /// (0xFF when nobody drives it).
@@ -71,11 +75,12 @@ pub struct Spi {
     pub i2scfgr: u32,
     pub i2spr: u32,
     /// Last frame received.
-    rx: u16,
+    pub(crate) rx: u16,
     /// Frame waiting in the transmit buffer (TXE clear).
-    tx_buf: Option<u16>,
+    pub(crate) tx_buf: Option<u16>,
     /// Frame in the shift register.
-    shift: Option<u16>,
+    pub(crate) shift: Option<u16>,
+    pub(crate) i2s: crate::i2s::I2sState,
     /// DR was read while OVR was set (the first half of clearing it).
     ovr_dr_read: bool,
     /// CRC of the frames sent and received so far.
@@ -105,6 +110,7 @@ impl Spi {
             rx: 0,
             tx_buf: None,
             shift: None,
+            i2s: Default::default(),
             ovr_dr_read: false,
             tx_crc: 0,
             rx_crc: 0,
@@ -123,7 +129,30 @@ impl Spi {
     }
 
     fn running(&self) -> bool {
-        self.cr1 & (SPE | MSTR) == SPE | MSTR
+        self.cr1 & (SPE | MSTR) == SPE | MSTR && !self.i2s_mode()
+    }
+
+    /// The TI frame format.
+    pub fn ti(&self) -> bool {
+        self.cr2 & FRF != 0
+    }
+
+    /// CPOL and CPHA of its clock.
+    pub fn clock_mode(&self) -> (bool, bool) {
+        if self.ti() {
+            (false, true)
+        } else {
+            (self.cr1 & CPOL != 0, self.cr1 & CPHA != 0)
+        }
+    }
+
+    fn lsb_first(&self) -> bool {
+        self.cr1 & LSBFIRST != 0 && !self.ti()
+    }
+
+    /// A slave's frame did not begin with the NSS pulse it waits for.
+    pub fn frame_error(&mut self) {
+        self.sr |= FRE;
     }
 
     /// Master that only receives: RXONLY on two lines, or BIDIOE off on one.
@@ -153,23 +182,23 @@ impl Spi {
 
     /// An enabled slave.
     pub fn slave(&self) -> bool {
-        self.cr1 & (SPE | MSTR) == SPE
+        self.cr1 & (SPE | MSTR) == SPE && !self.i2s_mode()
     }
 
     /// Software slave select: `Some(selected)`; `None`: the NSS pin decides.
     pub fn software_select(&self) -> Option<bool> {
-        (self.cr1 & SSM != 0).then_some(self.cr1 & SSI == 0)
+        (self.cr1 & SSM != 0 && !self.ti()).then_some(self.cr1 & SSI == 0)
     }
 
     /// A master that holds the NSS pin low while it is enabled (SSOE).
     pub fn drives_nss(&self) -> bool {
-        self.running() && self.cr1 & SSM == 0 && self.cr2 & SSOE != 0
+        self.running() && (self.ti() || self.cr1 & SSM == 0 && self.cr2 & SSOE != 0)
     }
 
     /// The master samples on another clock edge than the slave `other`.
     pub fn other_edge(&self, other: &Spi) -> bool {
-        let edge = |c: u32| (c & CPOL != 0) != (c & CPHA != 0);
-        edge(self.cr1) != edge(other.cr1)
+        let edge = |(cpol, cpha): (bool, bool)| cpol != cpha;
+        edge(self.clock_mode()) != edge(other.clock_mode())
     }
 
     /// The DMA wrote the last frame: with CRCEN the sum goes out next.
@@ -240,7 +269,7 @@ impl Spi {
     /// The bytes of a frame in wire order, first bit in bit 7.
     fn wire_byte(&self, frame: u16, pos: u8) -> u8 {
         let wide = self.cr1 & DFF != 0;
-        if self.cr1 & LSBFIRST != 0 {
+        if self.lsb_first() {
             ((frame >> (8 * pos)) as u8).reverse_bits()
         } else if wide {
             (frame >> (8 * (1 - pos))) as u8
@@ -251,7 +280,7 @@ impl Spi {
 
     /// Put a wire byte in its place in a frame.
     fn frame_part(&self, byte: u8, pos: u8) -> u16 {
-        if self.cr1 & LSBFIRST != 0 {
+        if self.lsb_first() {
             (byte.reverse_bits() as u16) << (8 * pos)
         } else if self.cr1 & DFF != 0 {
             (byte as u16) << (8 * (1 - pos))
@@ -307,7 +336,8 @@ impl Spi {
     pub fn irq_line(&self) -> bool {
         (self.cr2 & TXEIE != 0 && self.sr & TXE != 0)
             || (self.cr2 & RXNEIE != 0 && self.sr & RXNE != 0)
-            || (self.cr2 & ERRIE != 0 && self.sr & (OVR | MODF) != 0)
+            || (self.cr2 & ERRIE != 0
+                && self.sr & (OVR | MODF | CRCERR | FRE | crate::i2s::UDR) != 0)
     }
 
     fn start(&mut self, now: Cycles, cycles: Cycles, sched: &mut Scheduler<crate::Event>, idx: u8) {
@@ -338,6 +368,7 @@ impl Spi {
             0x04 => self.cr2,
             0x08 => {
                 let v = self.sr;
+                self.sr &= !(FRE | crate::i2s::UDR);
                 if self.ovr_dr_read {
                     self.sr &= !OVR;
                     self.ovr_dr_read = false;
@@ -388,7 +419,7 @@ impl Spi {
                 self.cr1 = v;
                 // Master with software NSS held low: mode fault, the
                 // peripheral drops out of master mode.
-                if v & (MSTR | SSM) == MSTR | SSM && v & SSI == 0 && v & SPE != 0 {
+                if v & (MSTR | SSM) == MSTR | SSM && v & SSI == 0 && v & SPE != 0 && !self.ti() {
                     self.sr |= MODF;
                     self.cr1 &= !(MSTR | SPE);
                 }
@@ -410,14 +441,25 @@ impl Spi {
                 }
             }
             0x0C => {
-                let frame =
-                    (value & lanes & if self.cr1 & DFF != 0 { 0xFFFF } else { 0xFF }) as u16;
+                let wide = self.cr1 & DFF != 0 || self.i2s_mode();
+                let frame = (value & lanes & if wide { 0xFFFF } else { 0xFF }) as u16;
                 self.tx_buf = Some(frame);
                 self.sr &= !TXE;
                 self.start(now, cycles, sched, idx);
             }
             0x10 => self.crcpr = merge(self.crcpr) & 0xFFFF,
-            0x1C => self.i2scfgr = merge(self.i2scfgr) & 0x0FBF,
+            0x1C => {
+                self.i2scfgr = merge(self.i2scfgr) & 0x0FBF;
+                if !self.i2s_on() {
+                    self.i2s = Default::default();
+                    if self.i2s_mode() {
+                        self.shift = None;
+                        self.tx_buf = None;
+                        self.sr = self.sr & !(BSY | crate::i2s::CHSIDE) | TXE;
+                        self.gen = self.gen.wrapping_add(1);
+                    }
+                }
+            }
             0x20 => self.i2spr = merge(self.i2spr) & 0x03FF,
             _ => {}
         }

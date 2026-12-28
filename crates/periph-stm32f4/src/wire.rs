@@ -11,6 +11,7 @@
 use simucleo_core::Cycles;
 
 use crate::i2c::{I2cOp, I2cReply};
+use crate::i2s::Standard;
 
 /// (port, pin), port 0 = A.
 pub type Pin = (u8, u8);
@@ -58,6 +59,20 @@ pub enum WireEvent {
         cpha: bool,
         /// Bytes in wire order, each MSB first on the wire: (MOSI, MISO).
         bytes: Vec<(u8, u8)>,
+    },
+    /// One word of an I2S bus, logged when it ends.
+    I2s {
+        ck: Pin,
+        /// Word select, in the first word of a channel.
+        ws: Option<Pin>,
+        /// The data lines and what they carried, `bits` wide.
+        data: Vec<(Pin, u32)>,
+        bits: u32,
+        start: f64,
+        bit: f64,
+        ck_high: bool,
+        right: bool,
+        standard: Standard,
     },
     /// One I2C operation. For a START, write or read it is logged when the
     /// byte and its acknowledge bit end (`time`); a STOP when it is issued.
@@ -126,6 +141,8 @@ impl WireEvent {
         match self {
             WireEvent::Uart { start, .. } => *start as f64,
             WireEvent::Spi { start, .. } => *start as f64,
+            // (WS changes a clock before the data.)
+            WireEvent::I2s { start, bit, .. } => start - bit,
             WireEvent::I2c {
                 time, period, op, ..
             } => match op {
@@ -141,6 +158,9 @@ impl WireEvent {
         match self {
             WireEvent::Uart { .. } => self.start(),
             WireEvent::Spi { end, .. } => *end as f64,
+            WireEvent::I2s {
+                start, bit, bits, ..
+            } => start + *bits as f64 * bit,
             WireEvent::I2c {
                 time, period, op, ..
             } => *time as f64 + if *op == I2cOp::Stop { *period } else { 0.0 },
@@ -155,6 +175,7 @@ impl WireEvent {
             WireEvent::Uart { tx: true, .. } => 0.0,
             WireEvent::Uart { bit, data_bits, .. } => (data_bits + 2) as f64 * bit,
             WireEvent::Spi { start, end, .. } => (end - start) as f64,
+            WireEvent::I2s { .. } => self.end() - self.start(),
             WireEvent::I2c { time, .. } => *time as f64 - self.start(),
         }
     }
@@ -242,6 +263,46 @@ impl WireEvent {
                         o.put(sck, trail, cpol);
                     }
                 }
+            }
+            WireEvent::I2s {
+                ck,
+                ws,
+                ref data,
+                bits,
+                start,
+                bit,
+                ck_high,
+                right,
+                standard,
+            } => {
+                // The Philips format changes WS one clock ahead of the data:
+                // during the last bit of the word before.
+                let ahead = if standard == Standard::Philips {
+                    bit
+                } else {
+                    0.0
+                };
+                if let Some(ws) = ws {
+                    if standard == Standard::Pcm {
+                        if !right {
+                            o.put(ws, start - bit, true);
+                            o.put(ws, start, false);
+                        }
+                    } else {
+                        let level = right == (standard == Standard::Philips);
+                        o.put(ws, start - ahead, level);
+                    }
+                }
+                for k in 0..bits {
+                    let t = start + k as f64 * bit;
+                    // Data changes on one edge and is read on the other.
+                    o.put(ck, t, ck_high);
+                    for &(pin, word) in data {
+                        o.put(pin, t, word >> (bits - 1 - k) & 1 != 0);
+                    }
+                    o.put(ck, t + bit / 2.0, !ck_high);
+                }
+                o.put(ck, start + bits as f64 * bit, ck_high);
             }
             WireEvent::I2c {
                 scl,

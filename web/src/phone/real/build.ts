@@ -498,7 +498,7 @@ export interface Look {
 /** The most a supply pin takes (V), where it is more than what 5 V parts do. */
 const MOST: Record<string, Record<string, number>> = {
   servo: { "V+": 6 }, "dc-motor": { VCC: 12 }, l298n: { "12V": 35 }, a4988: { VMOT: 35 }, "bridge-3ph": { PVDD: 60 }, pir: { VCC: 20 }, "esc-bldc": { "BAT+": 17 },
-  "solenoid-lock": { "+": 13 }, "buzzer-active": { "+": 6 }, hc05: { VCC: 6 }, hc595: { VCC: 6 }, pca9685: { "V+": 6 },
+  "solenoid-lock": { "+": 13 }, "buzzer-active": { "+": 6 }, hc05: { VCC: 6 }, hc595: { VCC: 6 }, hc165: { VCC: 6 }, pca9685: { "V+": 6 },
 };
 const LAMP_PINS: Record<string, { on: string[]; common: string[] }> = {
   "led-5mm": { on: ["A"], common: ["K"] },

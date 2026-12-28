@@ -9,7 +9,7 @@ import type { CodePanelProps } from "../code/CodePanel";
 import { t } from "../i18n";
 import { DEFAULT_SETTINGS, SwvView, useSwvState } from "./SwvView";
 import type { SwvSettings } from "./swv";
-import { Console, Phone } from "./Terminals";
+import { Console, Phone, Usb, usbTabs } from "./Terminals";
 import { Memory, Registers } from "./CoreViews";
 import { FlashView } from "./FlashView";
 import { SfrView } from "./SfrView";
@@ -18,8 +18,8 @@ import { XmodemSend, type SendFile, type UploadedFile } from "./XmodemSend";
 // M33: the code editor and CodeMirror load only when the tab is first opened.
 const CodePanel = lazy(() => import("../code/CodePanel"));
 
-/** A fixed tab, or `bt:<part id>` for an HC-05's phone. */
-type Tab = "console" | "code" | "source" | "waveform" | "rtos" | "swv" | "flash" | "registers" | "sfr" | "memory" | `bt:${string}`;
+/** A fixed tab, `bt:<part id>` for an HC-05's phone, or `usb:<part id>`. */
+type Tab = "console" | "code" | "source" | "waveform" | "rtos" | "swv" | "flash" | "registers" | "sfr" | "memory" | `bt:${string}` | `usb:${string}`;
 
 export function BottomPanel({
   runner,
@@ -91,6 +91,10 @@ export function BottomPanel({
   useEffect(() => {
     if (btPart && !runner.bluetooth[btPart]) setTab("console");
   }, [btPart, runner.bluetooth]);
+  const usbPart = tab.startsWith("usb:") ? tab.slice(4) : null;
+  useEffect(() => {
+    if (usbPart && !runner.usb[usbPart]) setTab("console");
+  }, [usbPart, runner.usb]);
   return (
     <section className="bottom">
       <nav className="tabs">
@@ -98,6 +102,7 @@ export function BottomPanel({
           [
             ["console", t("가상 콘솔 (USART2)")],
             ...btTabs,
+            ...usbTabs(runner),
             ...(code ? ([["code", t("코드")]] as [Tab, string][]) : []),
             ["source", t("소스 (디버그)")],
             ["waveform", t("파형 (프로브)")],
@@ -127,6 +132,7 @@ export function BottomPanel({
           </Console>
         )}
         {btPart && runner.bluetooth[btPart] && <Phone runner={runner} part={btPart} />}
+        {usbPart && runner.usb[usbPart] && <Usb runner={runner} part={usbPart} />}
         {/* Kept mounted: breakpoints and added sources survive tab switches. */}
         {code && (tab === "code" || codeOpened) && (
           <div className="tab-keep" hidden={tab !== "code"}>

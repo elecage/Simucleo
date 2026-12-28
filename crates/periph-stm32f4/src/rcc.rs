@@ -297,6 +297,69 @@ impl Rcc {
         ((vco / p) as u32, (vco / q) as u32)
     }
 
+    /// PLLI2S output R (Hz), 0 while it is off.
+    pub fn plli2s_hz(&self) -> f64 {
+        if self.cr & PLLI2SRDY == 0 {
+            return 0.0;
+        }
+        let src = if self.pllcfgr & (1 << 22) != 0 {
+            HSE_BYPASS_HZ
+        } else {
+            HSI_HZ
+        };
+        // (The F401's PLLI2S shares the main PLL's M.)
+        let m = (self.pllcfgr & 0x3F).max(2);
+        let n = (self.plli2scfgr >> 6) & 0x1FF;
+        let r = ((self.plli2scfgr >> 28) & 7).max(2);
+        src as f64 / m as f64 * n as f64 / r as f64
+    }
+
+    /// The PLL's Q output (Hz), for the USB and the SDIO; 0: off.
+    pub fn pll48_hz(&self) -> f64 {
+        if self.cr & PLLRDY == 0 {
+            0.0
+        } else {
+            self.pll_out().1 as f64
+        }
+    }
+
+    /// The I2S clock (Hz): PLLI2S, or the I2S_CKIN pin, which nothing
+    /// drives.
+    pub fn i2s_hz(&self) -> f64 {
+        if self.cfgr & (1 << 23) != 0 {
+            0.0
+        } else {
+            self.plli2s_hz()
+        }
+    }
+
+    /// Frequency (Hz) of the clock output MCO1 (`i` 0, PA8) or MCO2 (1,
+    /// PC9) as CFGR selects it; 0: its source is off.
+    pub fn mco_hz(&self, i: usize) -> f64 {
+        let on = |ready: u32, hz: u32| if self.cr & ready != 0 { hz as f64 } else { 0.0 };
+        let pll = on(PLLRDY, self.pll_out().0);
+        let hse = on(HSERDY, HSE_BYPASS_HZ);
+        let (source, pre) = if i == 0 {
+            let source = match (self.cfgr >> 21) & 3 {
+                0 => on(HSIRDY, HSI_HZ),
+                1 if self.bdcr & LSERDY != 0 => LSE_HZ as f64,
+                1 => 0.0,
+                2 => hse,
+                _ => pll,
+            };
+            (source, (self.cfgr >> 24) & 7)
+        } else {
+            let source = match self.cfgr >> 30 {
+                0 => self.clocks().sysclk as f64,
+                1 => self.plli2s_hz(),
+                2 => hse,
+                _ => pll,
+            };
+            (source, (self.cfgr >> 27) & 7)
+        };
+        source / if pre < 4 { 1 } else { pre - 2 } as f64
+    }
+
     pub fn clocks(&self) -> Clocks {
         let sysclk = match (self.cfgr >> 2) & 3 {
             1 => HSE_BYPASS_HZ,

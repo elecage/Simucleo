@@ -146,7 +146,7 @@ RTC 클럭. 오류가 하나라도 있으면 **코드 생성**이 막힌다.
 
 - MCU는 STM32F401RETx(Nucleo-F401RE) 하나, 드라이버 묶음도 하나다.
 - USART는 비동기만(흐름 제어 없음), I2C의 SMBA, 타이머의 DMA 요청(CHx·업데이트), 홀 센서 모드, ADC 불연속 변환, RTC의 12시간제와
-  알람 B, FreeRTOS·USB·I2S·SDIO 같은 미들웨어·주변장치는 없다. 필요하면 `USER CODE`에 직접 작성한다.
+  알람 B, FreeRTOS·USB·I2S·SDIO 같은 미들웨어·주변장치는 없다. 필요하면 `USER CODE`에 직접 작성한다(USB와 SDIO는 예제 `hal-usb-cdc`, `hal-usb-host-keyboard`, `hal-sdio-fatfs` 참고).
 - 데드타임은 DTG 레지스터 값(0–255)을 그대로 넣는다. 127까지는 1이 타이머 클럭 한 주기(84 MHz에서 11.9 ns)다.
 - HSE는 8 MHz로 고정이다.
 - `.ioc`·`.project`·`.cproject`는 CubeMX·CubeIDE의 형식을 따라 쓴 것이고, 테스트용 `.ioc`도 직접 썼다. 실제 CubeMX가 만든

@@ -139,6 +139,9 @@ export const REAL: Record<string, string> = {
   "홈이 있는 쪽이 왼쪽입니다. 홈에서 시계 반대 방향으로 1번부터 셉니다.": "The notch goes to the left. Pins count from 1 at the notch, anticlockwise.",
   "+5V라고 인쇄돼 있어도 회로 그림대로 3.3V에 이으세요. 5V에 이으면 보드의 아날로그 핀이 상할 수 있습니다.": "Even if it says +5V, connect it to 3.3 V as in the drawing. On 5 V it can damage the board's analog pins.",
   "켜고 1분쯤 예열해야 합니다. 핀 이름이 뚜껑에 가려진 제품도 있습니다.": "It needs about a minute to warm up. On some the pin names are hidden under the cap.",
+  "쓰지 않는 입력 핀도 GND나 VCC에 연결하세요. 비워 두면 값이 제멋대로 바뀝니다.": "Tie unused inputs to GND or VCC too; left open they read random values.",
+  "키의 개수와 번호 순서는 제품마다 다릅니다. 누른 키와 다른 번호가 나오면 콘솔에서 읽은 값을 보고 코드의 순서를 맞추세요.": "The number of keys and their order differ between products. If another number appears than the key you pressed, read the values on the console and adapt the order in the code.",
+  "BMP280을 BME280이라고 파는 제품이 있습니다. 칩 ID가 0x60이어야 습도를 측정하는 BME280입니다.": "Some modules sold as BME280 carry a BMP280. Only one with chip ID 0x60 measures humidity.",
   "전압 변환기가 없는 작은 모듈이 많습니다.": "Many small modules have no voltage regulator.",
   "그림에 적힌 전압과 같은 것을 준비하세요.": "Use the voltage shown in the drawing.",
   "+와 −를 바꾸면 부품이 바로 상합니다.": "Swapping + and − destroys parts at once.",
@@ -270,4 +273,7 @@ export const REAL: Record<string, string> = {
   "칩의 전원은 VCC, 서보의 전원은 V+로 따로 들어갑니다. 여기서는 서보의 선을 하나씩 잇습니다. 서보 플러그를 PWM 줄의 세 핀에 그대로 꽂아도 되는데, 그때는 서보의 선 대신 드라이버의 V+와 GND를 전원에 이으세요.": "The chip is powered at VCC and the servos at V+, separately. The steps here connect a servo wire by wire. You can also plug a servo straight onto the three pins of a PWM channel: then, instead of the servos' wires, connect the driver's V+ and GND to the supply.",
   "모터용 전지와 홀더 (바퀴 모터의 전압에 맞는 것)": "Motor battery with a holder (to suit the wheel motors' voltage)",
   "바퀴 모터에만 씁니다. +는 모터 드라이버의 모터 전원에, −는 드라이버와 보드의 GND에 이으세요.": "For the wheel motors only. Its + goes to the driver's motor supply, its − to the GND of the driver and the board.",
+  "레귤레이터가 없는 소켓이라 3.3V에 연결합니다. 24 MHz 신호이니 선을 10 cm 이내로 짧게 쓰고, CMD와 D0–D3에 47 kΩ 풀업이 없는 제품이면 핀의 내부 풀업을 켜세요.": "The socket has no regulator: connect it to 3.3V. The signals run at 24 MHz, so keep the wires under 10 cm; if the product has no 47 kΩ pull-ups on CMD and D0–D3, turn on the pins' internal ones.",
+  "USB 커넥터 브레이크아웃 보드를 고르세요. ST-LINK로 전원을 받는 동안 VBUS를 보드의 5V에 연결하지 마세요. D−와 D+ 선은 짧게, 나란히 연결합니다.": "Choose a USB connector breakout board. Do not connect VBUS to the board's 5V while the ST-LINK powers it. Keep the D− and D+ wires short and side by side.",
+  "USB-A 암 커넥터 브레이크아웃 보드에 키보드를 꽂습니다. 값싼 키보드는 로스피드인 것이 많아 이 코드로는 읽지 못합니다.": "Plug the keyboard into a USB-A socket breakout board. Many cheap keyboards are low speed, which this code cannot read.",
 };

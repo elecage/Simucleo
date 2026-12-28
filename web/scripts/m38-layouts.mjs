@@ -252,6 +252,12 @@ L["examples/hal-bmp280"] = (c) => {
   c.rails({ "bb1:bp": "3V3", "bb1:bn": "GND_P1" });
 };
 
+L["examples/hal-bme280"] = (c) => {
+  c.bb("bb1", 42, 4);
+  c.seat("bme", "VCC", "bb1:f12");
+  c.rails({ "bb1:bp": "3V3", "bb1:bn": "GND_P1" });
+};
+
 L["examples/hal-sonar-onewire"] = (c) => {
   c.bb("bb1", 42, 4);
   c.seat("ds", "GND", "bb1:f5");
@@ -305,6 +311,19 @@ L["examples/hal-shift-register"] = (c) => {
   c.rails({ "bb1:tp": "3V3", "bb1:tn": "GND_P1", "bb1:bn": "GND_P1", "bb2:bn": "GND_P1" });
 };
 
+L["examples/hal-shift-input"] = (c) => {
+  c.bb("bb1", 42, 4);
+  c.bb("bb2", 78, 4);
+  // The 74HC165 straddles the channel: VCC…Q7 in row e, PL…GND in row f.
+  c.seat("sr", "VCC", "bb1:e2");
+  // Each button with its pull-up beside it: the real 6 mm switch needs the columns under it.
+  for (const [i, bb, col] of [[0, "bb1", 11], [1, "bb1", 21], [2, "bb2", 3], [3, "bb2", 13]]) {
+    button(c, `sw${i}`, col, bb);
+    c.seat(`r${i}`, "1", `${bb}:c${col + 4}`);
+  }
+  c.rails({ "bb1:tp": "3V3", "bb1:tn": "GND_P1", "bb1:bp": "3V3", "bb1:bn": "GND_P1", "bb2:tp": "3V3", "bb2:bn": "GND_P1" });
+};
+
 L["examples/hal-7seg-keypad"] = (c) => {
   c.bb("bb1", 42, 4);
   c.bb("bb2", 42, 28);
@@ -355,6 +374,10 @@ L["examples/lesson-digital-clock"] = (c) => {
 L["examples/hal-bluetooth-led"] = (c) => c.place("bt", 46, 10);
 L["examples/hal-ir-remote"] = (c) => c.place("ir", 46, 8);
 L["examples/hal-tm1637-clock"] = (c) => c.place("disp", 46, 12);
+L["examples/hal-tm1637-keys"] = (c) => c.place("disp", 46, 12);
+L["examples/hal-sdio-fatfs"] = (c) => c.place("sd", 46, 12);
+L["examples/hal-usb-cdc"] = (c) => c.place("usb", 48, 14);
+L["examples/hal-usb-host-keyboard"] = (c) => c.place("usb", 46, 14);
 L["examples/hal-neopixel-dma"] = (c) => c.place("ring", 46, 10);
 L["examples/hal-neopixel-chain"] = (c) => {
   c.place("ring", 46, 10);

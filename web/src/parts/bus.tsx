@@ -271,3 +271,39 @@ export const sdCard: PartDef = {
     </g>
   ),
 };
+
+const SOCKET_PINS = ["GND", "VCC", "CLK", "CMD", "D0", "D1", "D2", "D3"];
+
+export const sdSocket: PartDef = {
+  kind: "sd-socket",
+  name: t("SD 카드 소켓 (SDIO)"),
+  category: "module",
+  description:
+    t("MCU의 SDIO에 직접 연결하는 SD 카드 소켓입니다. CLK는 PC12, CMD는 PD2, D0–D3은 PC8–PC11에 연결하세요. 데이터 선 네 개로 동시에 보내므로 SPI 방식의 SD 카드 모듈보다 훨씬 빠릅니다. 레귤레이터가 없으니 VCC는 3V3에 연결합니다. 카드 내용은 속성 창에서 디스크 이미지로 내려받거나 넣을 수 있습니다."),
+  w: 9,
+  h: 6,
+  pins: SOCKET_PINS.map((id, i) => ({ id, x: 1 + i, y: 6, label: id })),
+  props: { size: 32 },
+  propOptions: { size: ["16", "32", "64", "128"] },
+  render: (props, visual) => (
+    <g>
+      <rect x={0} y={0} width={9 * P} height={6 * P} rx={2} className="module-pcb" />
+      <Header pins={SOCKET_PINS.map((name, i) => ({ x: 1 + i, name }))} y={6 * P} labelY={5.3 * P} />
+      <path
+        d={`M ${2.2 * P} ${0.4 * P} H ${5.6 * P} L ${6.4 * P} ${1.2 * P} V ${4 * P} H ${2.2 * P} Z`}
+        className="sd-slot"
+      />
+      <text x={4.2 * P} y={2.6 * P} textAnchor="middle" className="silk chip-label">
+        SDHC {String(props.size)}MB
+      </text>
+      <circle
+        cx={8.2 * P}
+        cy={0.8 * P}
+        r={0.35 * P}
+        fill={visual.on ? "#ef4444" : "#4b1d1d"}
+        data-activity={visual.on ? "1" : "0"}
+      />
+      {visual.unpowered && <NoPower x={4.5 * P} y={7.2 * P} />}
+    </g>
+  ),
+};

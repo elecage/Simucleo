@@ -1,0 +1,67 @@
+{
+  "format": "simucleo-project",
+  "version": 1,
+  "name": "SDIO SD 카드 — 4비트 버스의 속도",
+  "parts": [
+    { "id": "nucleo", "kind": "nucleo-f401re", "x": 4, "y": 2, "props": {} },
+    { "id": "sd", "kind": "sd-socket", "x": 46, "y": 12, "props": { "size": 32 } }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "a": { "part": "nucleo", "pin": "GND_P2" },
+      "b": { "part": "sd", "pin": "GND" },
+      "color": "#212121",
+      "points": [{ "x": 25, "y": 36 }, { "x": 47, "y": 36 }]
+    },
+    {
+      "id": "w2",
+      "a": { "part": "nucleo", "pin": "3V3" },
+      "b": { "part": "sd", "pin": "VCC" },
+      "color": "#e53935",
+      "points": [{ "x": 22, "y": 37 }, { "x": 48, "y": 37 }]
+    },
+    {
+      "id": "w3",
+      "a": { "part": "nucleo", "pin": "CN7_3" },
+      "b": { "part": "sd", "pin": "CLK" },
+      "color": "#fbc02d",
+      "points": [{ "x": 16, "y": 38 }, { "x": 49, "y": 38 }]
+    },
+    {
+      "id": "w4",
+      "a": { "part": "nucleo", "pin": "CN7_4" },
+      "b": { "part": "sd", "pin": "CMD" },
+      "color": "#1e88e5",
+      "points": [{ "x": 16, "y": 35 }, { "x": 17, "y": 35 }, { "x": 17, "y": 39 }, { "x": 50, "y": 39 }]
+    },
+    {
+      "id": "w5",
+      "a": { "part": "nucleo", "pin": "CN10_1" },
+      "b": { "part": "sd", "pin": "D1" },
+      "color": "#fb8c00",
+      "points": [{ "x": 15, "y": 0 }, { "x": 57, "y": 0 }, { "x": 57, "y": 20 }, { "x": 52, "y": 20 }]
+    },
+    {
+      "id": "w6",
+      "a": { "part": "nucleo", "pin": "CN10_2" },
+      "b": { "part": "sd", "pin": "D0" },
+      "color": "#43a047",
+      "points": [{ "x": 15, "y": 1 }, { "x": 44, "y": 1 }, { "x": 44, "y": 20 }, { "x": 51, "y": 20 }]
+    },
+    {
+      "id": "w7",
+      "a": { "part": "nucleo", "pin": "CN7_1" },
+      "b": { "part": "sd", "pin": "D2" },
+      "color": "#8e24aa",
+      "points": [{ "x": 15, "y": 40 }, { "x": 53, "y": 40 }]
+    },
+    {
+      "id": "w8",
+      "a": { "part": "nucleo", "pin": "CN7_2" },
+      "b": { "part": "sd", "pin": "D3" },
+      "color": "#00acc1",
+      "points": [{ "x": 15, "y": 35 }, { "x": 14, "y": 35 }, { "x": 14, "y": 41 }, { "x": 54, "y": 41 }]
+    }
+  ]
+}

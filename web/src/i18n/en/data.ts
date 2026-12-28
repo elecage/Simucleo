@@ -41,6 +41,9 @@ export const DATA: Record<string, string> = {
   "PWM 밝기와 RGB LED": "PWM brightness and RGB LED",
   "버튼으로 릴레이 켜기 (5V LED 스위칭)": "Switch a relay with a button (5V LED switching)",
   "서보 세 개 (TIM3 CH1·CH2, TIM1 CH1)": "Three servos (TIM3 CH1 and CH2, TIM1 CH1)",
+  "BME280 — SPI로 온도·습도·기압 측정": "BME280 — temperature, humidity and pressure over SPI",
+  "TM1637 키 16개 — 누른 숫자를 여섯 자리에 표시": "TM1637 with 16 keys — type a number into six digits",
+  "74HC165 — SPI로 버튼과 보드 번호 8비트 읽기": "74HC165 — eight inputs over SPI: buttons and a board number",
   "74HC595 시프트 레지스터 — SPI로 LED 8개 나이트라이더": "74HC595 shift register — Knight Rider on 8 LEDs over SPI",
   "초음파 거리 + DS18B20 (1-Wire)": "Ultrasonic distance + DS18B20 (1-Wire)",
   "SD 카드 데이터 로거 (SPI + I2C)": "SD card data logger (SPI + I2C)",
@@ -126,4 +129,7 @@ export const DATA: Record<string, string> = {
   "모스 부호 연습기": "Morse code trainer",
   "메트로놈": "Metronome",
   "명령어로 부품 시험하기": "Command shell",
+  "SDIO SD 카드 — 4비트 버스의 속도": "SD card on SDIO — the speed of a 4-bit bus",
+  "USB 장치 — 보드가 PC의 시리얼 포트가 된다": "USB device — the board is a serial port of the PC",
+  "USB 호스트 — 키보드 읽기": "USB host — read a keyboard",
 };

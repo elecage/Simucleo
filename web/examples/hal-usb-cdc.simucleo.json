@@ -1,0 +1,32 @@
+{
+  "format": "simucleo-project",
+  "version": 1,
+  "name": "USB 장치 — 보드가 PC의 시리얼 포트가 된다",
+  "parts": [
+    { "id": "nucleo", "kind": "nucleo-f401re", "x": 4, "y": 2, "props": {} },
+    { "id": "usb", "kind": "usb-pc", "x": 48, "y": 14, "props": { "cable": "on" } }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "a": { "part": "nucleo", "pin": "GND_P2" },
+      "b": { "part": "usb", "pin": "GND" },
+      "color": "#212121",
+      "points": [{ "x": 25, "y": 36 }, { "x": 52, "y": 36 }]
+    },
+    {
+      "id": "w2",
+      "a": { "part": "nucleo", "pin": "CN10_14" },
+      "b": { "part": "usb", "pin": "D-" },
+      "color": "#fbc02d",
+      "points": [{ "x": 21, "y": 0 }, { "x": 46, "y": 0 }, { "x": 46, "y": 20 }, { "x": 50, "y": 20 }]
+    },
+    {
+      "id": "w3",
+      "a": { "part": "nucleo", "pin": "CN10_12" },
+      "b": { "part": "usb", "pin": "D+" },
+      "color": "#1e88e5",
+      "points": [{ "x": 20, "y": -1 }, { "x": 45, "y": -1 }, { "x": 45, "y": 21 }, { "x": 51, "y": 21 }]
+    }
+  ]
+}

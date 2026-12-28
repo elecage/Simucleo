@@ -91,7 +91,7 @@ const TWO_TERMINALS: Record<string, [string[], string[]]> = {
 };
 
 /** Pin ids drawn under another name (74HC595 Q7' is the pin `Q7S`). */
-const PIN_NAME: Record<string, string> = { Q7S: "Q7'", "A-": "A−", "B-": "B−", "-": "−" };
+const PIN_NAME: Record<string, string> = { Q7S: "Q7'", Q7N: "Q7\u0305", "A-": "A−", "B-": "B−", "-": "−", "D-": "D−" };
 
 /**
  * Box symbols laid out by hand: supply pins on the left, signals on the
@@ -116,6 +116,21 @@ const BOX_LAYOUT: Record<
     right: ["TXD", "RXD", "STATE"],
     subtitle: (p) => t("블루투스 (HC-05) · {baud} baud", { baud: p.baud ?? 9600 }),
   },
+  "sd-socket": {
+    left: ["VCC", "GND"],
+    right: ["CLK", "CMD", "D0", "D1", "D2", "D3"],
+    subtitle: (p) => t("SD 카드 소켓 {size} MB · SDIO", { size: p.size ?? 32 }),
+  },
+  "usb-pc": {
+    left: ["VBUS", "GND"],
+    right: ["D-", "D+"],
+    subtitle: () => t("USB 커넥터 (PC 연결)"),
+  },
+  "usb-keyboard": {
+    left: ["VBUS", "GND"],
+    right: ["D-", "D+"],
+    subtitle: () => t("USB 키보드"),
+  },
   // Coil side (driven through the module's transistor) and the contacts.
   relay: {
     left: ["VCC", "GND", "IN"],
@@ -126,6 +141,16 @@ const BOX_LAYOUT: Record<
     left: ["VCC", "GND", "DS", "SHCP", "STCP", "OE", "MR"],
     right: ["Q0", "Q1", "Q2", "Q3", "Q4", "Q5", "Q6", "Q7", "Q7S"],
     subtitle: () => t("시프트 레지스터 (74HC595)"),
+  },
+  hc165: {
+    left: ["VCC", "GND", "D0", "D1", "D2", "D3", "D4", "D5", "D6", "D7"],
+    right: ["PL", "CP", "CE", "DS", "Q7", "Q7N"],
+    subtitle: () => t("병렬 입력 시프트 레지스터 (74HC165)"),
+  },
+  "tm1637-keys": {
+    left: ["VCC", "GND"],
+    right: ["CLK", "DIO"],
+    subtitle: () => t("6자리 표시기와 키 16개 (TM1637)"),
   },
   tm1637: {
     left: ["VCC", "GND"],
@@ -169,8 +194,13 @@ const BOX_LAYOUT: Record<
   },
   bmp280: {
     left: ["VCC", "GND"],
-    right: ["SCL", "SDA"],
-    subtitle: (p) => t("기압 (BMP280) · I2C {address}", { address: p.address ?? "0x76" }),
+    right: ["SCL", "SDA", "CSB", "SDO"],
+    subtitle: () => t("기압 (BMP280) · I2C, SPI"),
+  },
+  bme280: {
+    left: ["VCC", "GND"],
+    right: ["SCL", "SDA", "CSB", "SDO"],
+    subtitle: () => t("온습도·기압 (BME280) · I2C, SPI"),
   },
   // M35: SPI side on the left, the bus on the right.
   "can-mcp2515": {

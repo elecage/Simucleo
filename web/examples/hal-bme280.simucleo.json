@@ -1,0 +1,74 @@
+{
+  "format": "simucleo-project",
+  "version": 1,
+  "name": "BME280 — SPI로 온도·습도·기압 측정",
+  "parts": [
+    { "id": "nucleo", "kind": "nucleo-f401re", "x": 4, "y": 2, "props": {} },
+    { "id": "bb1", "kind": "breadboard-half", "x": 42, "y": 4, "props": {} },
+    {
+      "id": "bme",
+      "kind": "bme280",
+      "x": 54,
+      "y": 10,
+      "props": { "address": "0x76", "temp": 24.5, "humidity": 45, "pressure": 1013.25 }
+    }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "a": { "part": "bb1", "pin": "j13" },
+      "b": { "part": "bb1", "pin": "bn13" },
+      "color": "#212121",
+      "points": [{ "x": 56, "y": 21 }]
+    },
+    {
+      "id": "w2",
+      "a": { "part": "bb1", "pin": "j12" },
+      "b": { "part": "bb1", "pin": "bp11" },
+      "color": "#e53935",
+      "points": [{ "x": 55, "y": 22 }]
+    },
+    {
+      "id": "w3",
+      "a": { "part": "nucleo", "pin": "GND_P2" },
+      "b": { "part": "bb1", "pin": "bn1" },
+      "color": "#212121",
+      "points": [{ "x": 25, "y": 36 }, { "x": 44, "y": 36 }]
+    },
+    {
+      "id": "w4",
+      "a": { "part": "nucleo", "pin": "3V3" },
+      "b": { "part": "bb1", "pin": "bp1" },
+      "color": "#e53935",
+      "points": [{ "x": 22, "y": 37 }, { "x": 43, "y": 37 }, { "x": 43, "y": 22 }]
+    },
+    {
+      "id": "w5",
+      "a": { "part": "bb1", "pin": "g16" },
+      "b": { "part": "nucleo", "pin": "D10" },
+      "color": "#fdd835",
+      "points": [{ "x": 59, "y": 20 }, { "x": 40, "y": 20 }, { "x": 40, "y": 0 }, { "x": 23, "y": 0 }]
+    },
+    {
+      "id": "w6",
+      "a": { "part": "bb1", "pin": "g15" },
+      "b": { "part": "nucleo", "pin": "D11" },
+      "color": "#fb8c00",
+      "points": [{ "x": 58, "y": 17 }, { "x": 52, "y": 17 }, { "x": 52, "y": -1 }, { "x": 22, "y": -1 }]
+    },
+    {
+      "id": "w7",
+      "a": { "part": "bb1", "pin": "g14" },
+      "b": { "part": "nucleo", "pin": "D13" },
+      "color": "#43a047",
+      "points": [{ "x": 53, "y": 16 }, { "x": 53, "y": -2 }, { "x": 20, "y": -2 }]
+    },
+    {
+      "id": "w8",
+      "a": { "part": "bb1", "pin": "g17" },
+      "b": { "part": "nucleo", "pin": "D12" },
+      "color": "#8e24aa",
+      "points": [{ "x": 63, "y": 16 }, { "x": 63, "y": -3 }, { "x": 21, "y": -3 }]
+    }
+  ]
+}

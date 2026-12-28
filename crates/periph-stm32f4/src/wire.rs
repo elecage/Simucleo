@@ -11,6 +11,7 @@
 use simucleo_core::Cycles;
 
 use crate::i2c::{I2cOp, I2cReply};
+use crate::i2s::Standard;
 
 /// (port, pin), port 0 = A.
 pub type Pin = (u8, u8);
@@ -42,6 +43,9 @@ pub enum WireEvent {
         parity: Parity,
         /// Stop bits ×2.
         stop_halves: u32,
+        /// IrDA: TX idles low and sends a 0 as a pulse of 3/16 bit, RX the
+        /// other way round.
+        irda: bool,
     },
     /// One SPI frame (8 or 16 SCK periods) that ended at `end`.
     Spi {
@@ -55,6 +59,20 @@ pub enum WireEvent {
         cpha: bool,
         /// Bytes in wire order, each MSB first on the wire: (MOSI, MISO).
         bytes: Vec<(u8, u8)>,
+    },
+    /// One word of an I2S bus, logged when it ends.
+    I2s {
+        ck: Pin,
+        /// Word select, in the first word of a channel.
+        ws: Option<Pin>,
+        /// The data lines and what they carried, `bits` wide.
+        data: Vec<(Pin, u32)>,
+        bits: u32,
+        start: f64,
+        bit: f64,
+        ck_high: bool,
+        right: bool,
+        standard: Standard,
     },
     /// One I2C operation. For a START, write or read it is logged when the
     /// byte and its acknowledge bit end (`time`); a STOP when it is issued.
@@ -85,6 +103,8 @@ pub struct SynthEdge {
 pub enum WireSignal {
     /// USART TX or RX: idles high.
     Uart,
+    /// USART TX in IrDA mode: idles low.
+    Irda,
     /// I2C SCL or SDA: open drain, pulled high.
     I2c,
     /// SPI SCK: idles at CPOL.
@@ -98,6 +118,7 @@ impl WireSignal {
     pub fn idle(self) -> Option<bool> {
         match self {
             WireSignal::Uart | WireSignal::I2c => Some(true),
+            WireSignal::Irda => Some(false),
             WireSignal::SpiSck { cpol } => Some(cpol),
             WireSignal::SpiData => None,
         }
@@ -120,6 +141,8 @@ impl WireEvent {
         match self {
             WireEvent::Uart { start, .. } => *start as f64,
             WireEvent::Spi { start, .. } => *start as f64,
+            // (WS changes a clock before the data.)
+            WireEvent::I2s { start, bit, .. } => start - bit,
             WireEvent::I2c {
                 time, period, op, ..
             } => match op {
@@ -135,6 +158,9 @@ impl WireEvent {
         match self {
             WireEvent::Uart { .. } => self.start(),
             WireEvent::Spi { end, .. } => *end as f64,
+            WireEvent::I2s {
+                start, bit, bits, ..
+            } => start + *bits as f64 * bit,
             WireEvent::I2c {
                 time, period, op, ..
             } => *time as f64 + if *op == I2cOp::Stop { *period } else { 0.0 },
@@ -147,8 +173,9 @@ impl WireEvent {
     pub fn latency(&self) -> f64 {
         match self {
             WireEvent::Uart { tx: true, .. } => 0.0,
-            WireEvent::Uart { bit, .. } => 10.0 * bit,
+            WireEvent::Uart { bit, data_bits, .. } => (data_bits + 2) as f64 * bit,
             WireEvent::Spi { start, end, .. } => (end - start) as f64,
+            WireEvent::I2s { .. } => self.end() - self.start(),
             WireEvent::I2c { time, .. } => *time as f64 - self.start(),
         }
     }
@@ -165,6 +192,8 @@ impl WireEvent {
                 data,
                 data_bits,
                 parity,
+                irda,
+                tx,
                 ..
             } => {
                 let t0 = start as f64;
@@ -180,6 +209,16 @@ impl WireEvent {
                 if parity != Parity::None {
                     let ones = bits.iter().filter(|b| **b).count() as u32;
                     bits.push((ones % 2 == 1) ^ (parity == Parity::Odd));
+                }
+                if irda {
+                    let zeros = std::iter::once(false).chain(bits.iter().copied());
+                    for (i, _) in zeros.enumerate().filter(|(_, b)| !b) {
+                        // From 7/16 to 10/16 of the bit time.
+                        let t = t0 + (i as f64 + 7.0 / 16.0) * bit;
+                        o.put(pin, t, tx);
+                        o.put(pin, t + 3.0 / 16.0 * bit, !tx);
+                    }
+                    return;
                 }
                 o.put(pin, t0, false); // start bit
                 for (i, &b) in bits.iter().enumerate() {
@@ -224,6 +263,46 @@ impl WireEvent {
                         o.put(sck, trail, cpol);
                     }
                 }
+            }
+            WireEvent::I2s {
+                ck,
+                ws,
+                ref data,
+                bits,
+                start,
+                bit,
+                ck_high,
+                right,
+                standard,
+            } => {
+                // The Philips format changes WS one clock ahead of the data:
+                // during the last bit of the word before.
+                let ahead = if standard == Standard::Philips {
+                    bit
+                } else {
+                    0.0
+                };
+                if let Some(ws) = ws {
+                    if standard == Standard::Pcm {
+                        if !right {
+                            o.put(ws, start - bit, true);
+                            o.put(ws, start, false);
+                        }
+                    } else {
+                        let level = right == (standard == Standard::Philips);
+                        o.put(ws, start - ahead, level);
+                    }
+                }
+                for k in 0..bits {
+                    let t = start + k as f64 * bit;
+                    // Data changes on one edge and is read on the other.
+                    o.put(ck, t, ck_high);
+                    for &(pin, word) in data {
+                        o.put(pin, t, word >> (bits - 1 - k) & 1 != 0);
+                    }
+                    o.put(ck, t + bit / 2.0, !ck_high);
+                }
+                o.put(ck, start + bits as f64 * bit, ck_high);
             }
             WireEvent::I2c {
                 scl,
@@ -272,7 +351,7 @@ impl WireEvent {
                     I2cOp::Read { ack: a } => {
                         let b = match reply {
                             I2cReply::Byte(b) => b,
-                            I2cReply::Ack(_) | I2cReply::Stretch => 0xFF,
+                            _ => 0xFF,
                         };
                         byte(&mut o, b, !a);
                     }
@@ -333,6 +412,7 @@ mod tests {
             data_bits,
             parity,
             stop_halves: 2,
+            irda: false,
         }
     }
 

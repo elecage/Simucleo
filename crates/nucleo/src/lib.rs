@@ -24,14 +24,19 @@ use simucleo_cpu_armv7m::ArmV7M;
 use simucleo_elf::{ElfError, FirmwareImage};
 use simucleo_periph_stm32f4::gpio::{PinDrive, PinMode};
 use simucleo_periph_stm32f4::i2c::{I2cOp, I2cReply};
+use simucleo_periph_stm32f4::sdio::{SdLines, SdReply};
 
 use simucleo_periph_stm32f4::{ExternalCircuit, Stm32f401Bus};
 use thiserror::Error;
 
 pub use diagnose::{Diagnosis, FaultInfo};
 pub use rtos::{RtosSnapshot, TaskInfo, TaskState};
+use simucleo_circuit::devices::{Device, SdAnswer};
 pub use simucleo_circuit::netlist::{BusCatalog, Circuit};
+use simucleo_circuit::sim::SdPins;
 pub use simucleo_circuit::sim::{CircuitSim, Drive, MotorView, PartVisual, UartLink};
+use simucleo_circuit::usb::{UsbClass, UsbInfo};
+use simucleo_core::usb::{Answer, Lines, Token};
 pub use simucleo_periph_stm32f4::flash::{FlashActivity, SECTORS as FLASH_SECTORS};
 pub use simucleo_periph_stm32f4::gpio::PinEvent;
 pub use simucleo_periph_stm32f4::rcc::ResetCause;
@@ -149,12 +154,78 @@ impl ExternalCircuit for CircuitLink {
         self.0.borrow_mut().spi(time, sck, mosi, miso, out)
     }
 
+    fn sd_command(&mut self, time: Cycles, l: &SdLines, index: u8, arg: u32) -> SdReply {
+        match self
+            .0
+            .borrow_mut()
+            .sd_command(time, &sd_pins(l), index, arg)
+        {
+            SdAnswer::None => SdReply::None,
+            SdAnswer::Short(v) => SdReply::Short(v),
+            SdAnswer::Ocr(v) => SdReply::Ocr(v),
+            SdAnswer::Long(v) => SdReply::Long(v),
+        }
+    }
+
+    fn sd_read(&mut self, time: Cycles, l: &SdLines, len: usize) -> Option<(Vec<u8>, bool, f64)> {
+        self.0.borrow_mut().sd_read(time, &sd_pins(l), len)
+    }
+
+    fn sd_write(&mut self, time: Cycles, l: &SdLines, data: &[u8]) -> Option<(bool, f64)> {
+        self.0.borrow_mut().sd_write(time, &sd_pins(l), data)
+    }
+
+    fn usb_host(
+        &mut self,
+        time: Cycles,
+        lines: Lines,
+        answer: Option<Answer>,
+    ) -> Option<(f64, Token)> {
+        self.0.borrow_mut().usb_host(time, lines, answer)
+    }
+
+    fn usb_device(&mut self, _time: Cycles, lines: Lines) -> bool {
+        self.0.borrow_mut().usb_device(lines)
+    }
+
+    fn usb_token(&mut self, _time: Cycles, lines: Lines, token: &Token) -> Answer {
+        self.0.borrow_mut().usb_token(lines, token)
+    }
+
     fn spi_clock(&mut self, sck: (u8, u8), hz: f64, cpol: bool, cpha: bool) {
         self.0.borrow_mut().spi_clock(sck, hz, cpol, cpha)
     }
 
     fn spi_rx(&mut self, time: Cycles, sck: (u8, u8), miso: Option<(u8, u8)>) -> u8 {
         self.0.borrow_mut().spi_rx(time, sck, miso)
+    }
+}
+
+/// What the USB panel shows of a part with a PC or a keyboard.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsbStatus {
+    pub id: String,
+    pub keyboard: bool,
+    /// What the PC says about our device.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub info: Option<UsbInfo>,
+    /// Text the PC received since the last call.
+    pub received: Vec<u8>,
+    /// Movement of our mouse so far, and its buttons.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mouse: Option<(i32, i32, u8)>,
+    /// The keyboard is set up by our host.
+    pub ready: bool,
+}
+
+fn sd_pins(l: &SdLines) -> SdPins {
+    SdPins {
+        ck: l.ck,
+        cmd: l.cmd,
+        data: l.data,
+        width: l.width,
+        hz: l.hz,
     }
 }
 
@@ -427,6 +498,15 @@ impl Nucleo {
                 }
                 continue;
             }
+            if self.bus.flash_if.busy() && self.runs_from_flash() {
+                // The flash cannot be read while it is erased or programmed:
+                // the core waits for its next instruction.
+                let target = self.bus.next_deadline().map_or(end, |d| d.min(end));
+                self.sys.advance(target.saturating_sub(now));
+                self.after_step();
+                sleeping = false;
+                continue;
+            }
             let until = self
                 .bus
                 .next_deadline()
@@ -472,6 +552,12 @@ impl Nucleo {
                 }
             }
         }
+    }
+
+    /// Whether the next instruction comes from flash (or its alias at 0).
+    fn runs_from_flash(&self) -> bool {
+        let pc = self.cpu.registers().r[15];
+        (pc.wrapping_sub(0x0800_0000)) < 0x0008_0000 || pc < 0x0008_0000
     }
 
     /// Process due peripheral events and forward interrupt lines.
@@ -621,6 +707,51 @@ impl Nucleo {
         };
         if changed {
             self.circuit_changed();
+        }
+    }
+
+    /// The USB parts of the circuit, with what their PCs received since the
+    /// last call.
+    pub fn usb(&mut self) -> Vec<UsbStatus> {
+        let mut c = self.circuit.borrow_mut();
+        let now = c.seconds(self.sys.cycles);
+        let ids = c.usb_ids();
+        ids.into_iter()
+            .filter_map(|id| match c.usb_part(&id)? {
+                Device::UsbPc(pc) => {
+                    let info = pc.info(now);
+                    let ready = info.state == "ready";
+                    Some(UsbStatus {
+                        mouse: (info.class == UsbClass::Mouse).then_some(pc.mouse),
+                        info: Some(info),
+                        received: std::mem::take(&mut pc.received),
+                        keyboard: false,
+                        ready,
+                        id,
+                    })
+                }
+                Device::UsbKeyboard(k) => Some(UsbStatus {
+                    keyboard: true,
+                    info: None,
+                    received: Vec::new(),
+                    mouse: None,
+                    ready: k.powered && k.configured(),
+                    id,
+                }),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Type into the terminal of the PC, or on the keyboard, of part `id`.
+    /// Returns whether it went out.
+    pub fn usb_send(&mut self, id: &str, text: &[u8]) -> bool {
+        let mut c = self.circuit.borrow_mut();
+        let now = c.seconds(self.sys.cycles);
+        match c.usb_part(id) {
+            Some(Device::UsbPc(pc)) => pc.send(text, now),
+            Some(Device::UsbKeyboard(k)) => k.type_text(text),
+            _ => false,
         }
     }
 
@@ -952,7 +1083,7 @@ mod tests {
         assert_eq!(board.sfr_status(rcc), 0b110, "RCC: no gate");
         assert_eq!(board.sfr_status(0x4000_2C00), 0b101, "WWDG");
         assert_eq!(board.sfr_status(0x4000_2800), 0b110, "RTC: no gate");
-        assert_eq!(board.sfr_status(0x4001_2C00), 0b001, "SDIO: register file");
+        assert_eq!(board.sfr_status(0x4001_2C00), 0b101, "SDIO");
         assert_eq!(board.sfr_status(0x4000_3800), 0b101, "SPI2");
         assert_eq!(
             board.sfr_status(0x4001_2300),

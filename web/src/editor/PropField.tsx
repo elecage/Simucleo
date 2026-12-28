@@ -21,6 +21,7 @@ export const PROP_LABEL: Record<string, string> = {
   trigger: t("켜지는 신호"),
   mode: t("모드 (H 다시 감지하면 연장 · L 한 번만)"),
   person: t("사람 위치 (0–1)"),
+  cable: t("USB 케이블"),
   jumpers: t("ENA·ENB 점퍼"),
   tab: t("보호 필름 색 (모델 구분)"),
   unplugged: t("열전대 뽑힘 (0 꽂힘 · 1 뽑힘)"),

@@ -896,6 +896,69 @@ fn spi_sd_logger_formats_the_card_and_appends_csv_lines() {
     assert!(!text.contains("logging to LOG.CSV (0 bytes)"), "{text}");
 }
 
+#[test]
+#[ignore = "needs arm-none-eabi-gcc build of firmware/hal-sdio-fatfs"]
+fn an_sd_card_on_the_sd_bus_carries_a_file_system() {
+    use simucleo_nucleo::{BusCatalog, Circuit};
+    let lines = [
+        ("PC12", "CLK"),
+        ("PD2", "CMD"),
+        ("PC8", "D0"),
+        ("PC9", "D1"),
+        ("PC10", "D2"),
+        ("PC11", "D3"),
+    ];
+    let signals = lines.map(|(p, _)| (p.to_string(), p.to_string())).into();
+    let circuit = |lines: &[(&str, &str)]| -> Circuit {
+        let wires: Vec<_> = lines
+            .iter()
+            .copied()
+            .chain([("3V3", "VCC"), ("GND", "GND")])
+            .map(|(a, b)| serde_json::json!({"a": {"part": "nucleo", "pin": a}, "b": {"part": "sd", "pin": b}}))
+            .collect();
+        serde_json::from_value(serde_json::json!({
+            "parts": [
+                {"id": "nucleo", "kind": "nucleo-f401re"},
+                {"id": "sd", "kind": "sd-socket", "props": {"size": 32}}
+            ],
+            "wires": wires
+        }))
+        .unwrap()
+    };
+    let elf = hal_firmware("hal-sdio-fatfs", "hal-sdio-fatfs");
+    let run = |c: &Circuit, board: &mut Nucleo| {
+        board.load_elf(&elf).unwrap();
+        board.set_circuit(c, &BusCatalog::default(), &signals);
+        board.run_for_ns(1500e6);
+        console_text(board)
+    };
+    let mut board = Nucleo::new();
+    let text = run(&circuit(&lines), &mut board);
+    assert!(text.contains("card: SDHC, 32 MiB"), "{text}");
+    assert!(text.contains("blank card: formatting... done"), "{text}");
+    assert!(text.contains("compared: 0 wrong words"), "{text}");
+    let speed = |what: &str| -> u32 {
+        let line = text.lines().find(|l| l.starts_with(what)).unwrap();
+        let kib = line.split(", ").nth(1).unwrap();
+        kib.split(' ').next().unwrap().parse().unwrap()
+    };
+    // 24 MHz on four lines is 12 MB/s at most.
+    assert!((3000..11_700).contains(&speed("read")), "{text}");
+    assert!((800..11_700).contains(&speed("write")), "{text}");
+    assert!(board.bus.warnings.is_empty(), "{:?}", board.bus.warnings);
+    assert!(board.circuit_warnings().is_empty());
+    let image = board.sd_image("sd").unwrap();
+    assert!(String::from_utf8_lossy(&image).contains("SPEED   BIN"));
+
+    // Without D3 the card is found, but blocks do not come through.
+    let text = run(&circuit(&lines[..5]), &mut Nucleo::new());
+    assert!(text.contains("card: SDHC"), "{text}");
+    assert!(text.contains("mount failed"), "{text}");
+    // Without CMD there is no card.
+    let text = run(&circuit(&lines[2..]), &mut Nucleo::new());
+    assert!(text.contains("no card"), "{text}");
+}
+
 // ------------------------------------- timer slave modes, TRGO, ETR
 
 #[test]
@@ -4776,4 +4839,256 @@ fn sensor_interrupt_pins_wake_the_mcu() {
     let text = run(&wires[1..]);
     assert!(!text.contains("alarm at"), "{text}");
     assert!(text.contains("25 samples"), "{text}");
+}
+
+#[test]
+#[ignore = "needs arm-none-eabi-gcc build of firmware/hal-bme280"]
+fn bme280_over_spi_reads_humidity_and_filters_pressure() {
+    let n = "nucleo";
+    let signals = m19_signals();
+    let mut circuit = m19_circuit(
+        serde_json::json!([{"id": "bme", "kind": "bme280",
+            "props": {"temp": 23.4, "humidity": 45.5, "pressure": 1000}}]),
+        &[
+            ((n, "3V3"), ("bme", "VCC")),
+            (("bme", "GND"), (n, "GND")),
+            ((n, "D13"), ("bme", "SCL")),
+            ((n, "D11"), ("bme", "SDA")),
+            ((n, "D12"), ("bme", "SDO")),
+            ((n, "D10"), ("bme", "CSB")),
+        ],
+    );
+    let mut board = Nucleo::new();
+    board
+        .load_elf(&hal_firmware("hal-bme280", "hal-bme280"))
+        .unwrap();
+    board.set_circuit(&circuit, &simucleo_nucleo::BusCatalog::default(), &signals);
+    board.run_for_ns(500e6);
+    let text = console_text(&mut board);
+    assert!(text.contains("chip id 0x60 (BME280)"), "{text}");
+    assert!(
+        text.contains("T 23.40 C  H 45.5 %  P 1000.00 hPa"),
+        "{text}"
+    );
+    // The last pressure printed.
+    let pressure = |text: &str| -> f64 {
+        let r = text.rsplit("  P ").next().unwrap();
+        r.split(' ').next().unwrap().parse().expect(text)
+    };
+    // Filter off: a step is there at once.
+    set_part_props(
+        &mut board,
+        &mut circuit,
+        "bme",
+        serde_json::json!({"pressure": 1016}),
+        &signals,
+    );
+    board.run_for_ns(450e6);
+    assert!((pressure(&console_text(&mut board)) - 1016.0).abs() < 0.05);
+    // Filter 16: about 1/16 of the way per measurement (about 85 ms each).
+    board.set_user_button(true);
+    board.run_for_ns(50e6);
+    board.set_user_button(false);
+    board.run_for_ns(400e6);
+    assert!(console_text(&mut board).contains("filter 16"));
+    set_part_props(
+        &mut board,
+        &mut circuit,
+        "bme",
+        serde_json::json!({"pressure": 1000}),
+        &signals,
+    );
+    board.run_for_ns(600e6);
+    let p = pressure(&console_text(&mut board));
+    assert!((1008.0..1013.0).contains(&p), "{p}");
+    board.run_for_ns(12e9);
+    let p = pressure(&console_text(&mut board));
+    assert!((p - 1000.0).abs() < 0.05, "{p}");
+    let v = part_visual(&board.circuit_frame(1.0), "bme");
+    assert_eq!(v.text.as_deref(), Some("normal"));
+}
+
+#[test]
+#[ignore = "needs arm-none-eabi-gcc build of firmware/hal-tm1637-keys"]
+fn tm1637_keys_type_a_number_into_its_display() {
+    let n = "nucleo";
+    let circuit = m19_circuit(
+        serde_json::json!([{"id": "tm", "kind": "tm1637-keys"}]),
+        &[
+            ((n, "3V3"), ("tm", "VCC")),
+            (("tm", "GND"), (n, "GND")),
+            ((n, "D2"), ("tm", "CLK")),
+            ((n, "D3"), ("tm", "DIO")),
+        ],
+    );
+    let mut board = Nucleo::new();
+    board
+        .load_elf(&hal_firmware("hal-tm1637-keys", "hal-tm1637-keys"))
+        .unwrap();
+    board.set_circuit(
+        &circuit,
+        &simucleo_nucleo::BusCatalog::default(),
+        &m19_signals(),
+    );
+    board.run_for_ns(50e6);
+    let mut text = String::new();
+    for key in ["4", "10", "9", "16", "11"] {
+        board.press(&format!("tm:{key}"), true);
+        board.run_for_ns(60e6);
+        board.press(&format!("tm:{key}"), false);
+        board.run_for_ns(60e6);
+        text += &console_text(&mut board);
+    }
+    assert!(!text.contains("no ACK"), "{text}");
+    assert!(
+        text.contains("key 4  4\r\nkey 10  40\r\nkey 9  409\r\nkey 16  409\r\nkey 11  40\r\n"),
+        "{text}"
+    );
+    let d = part_visual(&board.circuit_frame(1.0), "tm").digits.unwrap();
+    assert_eq!(d.segments, [0, 0, 0, 0, 0x66, 0x3F]);
+    assert!(d.on);
+}
+
+#[test]
+#[ignore = "needs arm-none-eabi-gcc build of firmware/hal-shift-input"]
+fn hc165_on_spi_reads_buttons_and_the_board_number() {
+    let n = "nucleo";
+    let mut parts = vec![serde_json::json!({"id": "sr", "kind": "hc165"})];
+    let mut wires: Vec<WireEnds> = vec![
+        ((n, "3V3"), ("sr", "VCC")),
+        (("sr", "GND"), (n, "GND")),
+        (("sr", "CE"), (n, "GND")),
+        (("sr", "DS"), (n, "GND")),
+        ((n, "D13"), ("sr", "CP")),
+        ((n, "D12"), ("sr", "Q7")),
+        ((n, "D10"), ("sr", "PL")),
+        ((n, "3V3"), ("sr", "D4")),
+        ((n, "GND"), ("sr", "D5")),
+        ((n, "3V3"), ("sr", "D6")),
+        ((n, "GND"), ("sr", "D7")),
+    ];
+    for (b, r, d) in [
+        ("b0", "r0", "D0"),
+        ("b1", "r1", "D1"),
+        ("b2", "r2", "D2"),
+        ("b3", "r3", "D3"),
+    ] {
+        parts.push(serde_json::json!({"id": b, "kind": "tact-switch"}));
+        parts.push(serde_json::json!({"id": r, "kind": "resistor", "props": {"ohms": "10k"}}));
+        wires.push(((n, "3V3"), (r, "1")));
+        wires.push(((r, "2"), ("sr", d)));
+        wires.push(((b, "1a"), ("sr", d)));
+        wires.push(((b, "2a"), (n, "GND")));
+    }
+    let circuit = m19_circuit(parts.into(), &wires);
+    let mut board = Nucleo::new();
+    board
+        .load_elf(&hal_firmware("hal-shift-input", "hal-shift-input"))
+        .unwrap();
+    board.set_circuit(&circuit, &breadboard_catalog(), &m19_signals());
+    board.run_for_ns(50e6);
+    let text = console_text(&mut board);
+    assert!(text.contains("board number 5"), "{text}");
+    board.press("b2", true);
+    board.run_for_ns(50e6);
+    let text = console_text(&mut board);
+    assert!(
+        text.contains("button 2 pressed\r\nD7-D0 01011011  0x5B"),
+        "{text}"
+    );
+    board.press("b2", false);
+    board.run_for_ns(50e6);
+    let text = console_text(&mut board);
+    assert!(text.contains("button 2 released"), "{text}");
+    let reg = part_visual(&board.circuit_frame(1.0), "sr")
+        .register
+        .unwrap();
+    assert_eq!(reg.latch, 0x5F);
+    // (Nor a warning about pins the firmware had not set up yet.)
+    assert_eq!(board.circuit_warnings(), Vec::<String>::new());
+}
+
+/// The board with a USB part on PA11 (D−) and PA12 (D+).
+fn usb_board(firmware: &str, part: &str, vbus: bool) -> Nucleo {
+    use simucleo_nucleo::{BusCatalog, Circuit};
+    let mut wires = vec![("PA11", "D-"), ("PA12", "D+"), ("GND", "GND")];
+    if vbus {
+        wires.push(("5V", "VBUS"));
+    }
+    let wires: Vec<_> = wires
+        .iter()
+        .map(|(a, b)| serde_json::json!({"a": {"part": "nucleo", "pin": a}, "b": {"part": "usb", "pin": b}}))
+        .collect();
+    let circuit: Circuit = serde_json::from_value(serde_json::json!({
+        "parts": [
+            {"id": "nucleo", "kind": "nucleo-f401re"},
+            {"id": "usb", "kind": part, "props": {}}
+        ],
+        "wires": wires
+    }))
+    .unwrap();
+    let signals = ["PA11", "PA12"]
+        .map(|p| (p.to_string(), p.to_string()))
+        .into();
+    let mut board = Nucleo::new();
+    board.load_elf(&hal_firmware(firmware, firmware)).unwrap();
+    board.set_circuit(&circuit, &BusCatalog::default(), &signals);
+    board
+}
+
+#[test]
+#[ignore = "needs firmware built with arm-none-eabi-gcc"]
+fn a_usb_device_is_a_serial_port_on_the_pc() {
+    let mut board = usb_board("hal-usb-cdc", "usb-pc", false);
+    board.run_for_ns(600e6);
+    let log = console_text(&mut board);
+    let s = board.usb().remove(0);
+    let info = s.info.unwrap();
+    assert_eq!((info.state, info.failed_at), ("ready", None), "{log}");
+    assert_eq!((info.vid, info.pid), (0x1209, 1));
+    assert_eq!(info.product, "Nucleo-F401RE USB serial");
+    assert_eq!(info.serial, "0001");
+    assert_eq!(
+        String::from_utf8_lossy(&s.received),
+        "Hello from the Nucleo!\r\n"
+    );
+    assert!(log.contains("port open"), "{log}");
+
+    assert!(board.usb_send("usb", b"led on\n"));
+    board.run_for_ns(50e6);
+    assert!(board.pin('A', 5));
+    // More than a packet each way.
+    let long = "a line that is longer than the forty letters the example keeps of it, by far";
+    assert!(board.usb_send("usb", format!("{long}\n").as_bytes()));
+    board.run_for_ns(50e6);
+    let text = String::from_utf8(board.usb().remove(0).received).unwrap();
+    assert!(
+        text.starts_with("LD2 is on\r\nyou typed \"a line"),
+        "{text}"
+    );
+    assert!(text.ends_with("(try led on, led off, time)\r\n"), "{text}");
+    assert!(board.bus.warnings.is_empty(), "{:?}", board.bus.warnings);
+    assert!(board.circuit_warnings().is_empty());
+}
+
+#[test]
+#[ignore = "needs firmware built with arm-none-eabi-gcc"]
+fn a_usb_host_reads_a_keyboard() {
+    let mut board = usb_board("hal-usb-host-keyboard", "usb-keyboard", true);
+    board.run_for_ns(1000e6);
+    let log = console_text(&mut board);
+    assert!(log.contains("device 1209:0001"), "{log}");
+    assert!(log.contains("product: USB Keyboard"), "{log}");
+    assert!(log.contains("keyboard ready"), "{log}");
+    assert!(board.usb_send("usb", b"Hello, STM32! (5%)\n"));
+    board.run_for_ns(1000e6);
+    let text = console_text(&mut board);
+    assert!(text.contains("Hello, STM32! (5%)\r\n"), "{text}");
+    assert!(board.bus.warnings.is_empty(), "{:?}", board.bus.warnings);
+
+    // Without its supply there is no keyboard.
+    let mut board = usb_board("hal-usb-host-keyboard", "usb-keyboard", false);
+    board.run_for_ns(500e6);
+    assert!(!board.usb().remove(0).ready);
+    assert_eq!(console_text(&mut board), "USB host: plug in a keyboard\r\n");
 }

@@ -1127,7 +1127,7 @@ export function App() {
               }
               return <PropField key={k} name={k} value={v} props={selectedPart.props} options={options} onChange={set} />;
             })}
-            {selectedPart.kind === "sd-card" && <SdImageButtons part={selectedPart.id} runner={runner} onWipe={sdCards.wipe} />}
+            {(selectedPart.kind === "sd-card" || selectedPart.kind === "sd-socket") && <SdImageButtons part={selectedPart.id} runner={runner} onWipe={sdCards.wipe} />}
             <button onClick={deleteSelected}>{t("삭제")}</button>
             {selectedDef.description && <p className="hint">{selectedDef.description}</p>}
           </>

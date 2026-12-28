@@ -149,6 +149,10 @@ asm_fixed_point:
     vmrs    r1, fpscr
     vmov    r2, r3, s1, s2
     vmov    s20, s21, r3, r2
+    .inst.w 0xEE2B2B10          @ vmov.32 d11[1], r2 (gas wants a double-precision FPU)
+    .inst.w 0xEE0B3B10          @ vmov.32 d11[0], r3
+    .inst.w 0xEE1B2B10          @ vmov.32 r2, d11[0]
+    .inst.w 0xEE3B3B10          @ vmov.32 r3, d11[1]
     sub     sp, sp, #32
     vstmia  sp, {s1-s8}
     vldmia  sp!, {s20-s27}

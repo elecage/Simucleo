@@ -579,6 +579,10 @@ const UNKNOWN_COMMAND = t("알 수 없는 명령");
 const digitNote = (addr: number, value: number) =>
   t("자리 {n}: {char}", { n: addr, char: segmentChar(value) }) + (value & 0x80 ? (addr === 1 ? t(" + 콜론") : t(" + 점")) : "");
 
+/** The key byte that command 0x42 reads: K1 with SG1–SG8 is 0xF7–0xF0, K2 0xEF–0xE8. */
+const keyNote = (v: number) =>
+  v >= 0xe8 && v <= 0xf7 ? t("키 {n}(K{row}·SG{seg})", { n: 0xf8 - v, row: v >= 0xf0 ? 1 : 2, seg: 8 - (v & 7) }) : v === 0xff ? t("누른 키 없음") : undefined;
+
 /** What a TM1637 command byte (the first after a START) means. */
 export function tm1637Command(v: number): string | undefined {
   switch (v & 0xc0) {
@@ -612,6 +616,7 @@ export function decodeTm1637(clk: Line, dio: Line): Annotation[] {
   let first = false;
   let fixed = false;
   let addr = -1; // digit of the next segment byte (-1: none)
+  let keys = false; // the next byte is the one of the pressed key
   let bits: boolean[] = [];
   let byteStart = 0;
   let lastFall = NaN;
@@ -642,6 +647,11 @@ export function decodeTm1637(clk: Line, dio: Line): Annotation[] {
         else a.error = UNKNOWN_COMMAND;
         if ((value & 0xc0) === 0x40) fixed = (value & 4) !== 0;
         addr = (value & 0xc0) === 0xc0 ? value & 0x0f : -1;
+        keys = (value & 0xc2) === 0x42;
+      } else if (keys) {
+        keys = false;
+        const note = keyNote(value);
+        if (note) a.note = note;
       } else if (addr >= 0) {
         a.digit = addr;
         a.note = digitNote(addr, value);
@@ -671,7 +681,7 @@ export function decodeTm1637(clk: Line, dio: Line): Annotation[] {
 /**
  * What the display shows after the last complete write of digits 0–3:
  * the four segment bytes and their text ("12:34", the colon from bit 7
- * of digit 1).
+ * of digit 1), or all six of a display that uses digits 4 and 5, too.
  */
 export function tm1637Display(anns: Annotation[]): { segments: number[]; text: string } | null {
   const segs: (number | undefined)[] = [];
@@ -679,9 +689,11 @@ export function tm1637Display(anns: Annotation[]): { segments: number[]; text: s
   for (const a of anns) {
     if (a.kind === "data" && a.digit !== undefined && a.ack) segs[a.digit] = a.value;
     if (a.kind === "stop" && [0, 1, 2, 3].every((k) => segs[k] !== undefined)) {
-      const s = segs.slice(0, 4) as number[];
+      // (Six digits: the display with keys, without a colon.)
+      const six = segs[4] !== undefined && segs[5] !== undefined;
+      const s = segs.slice(0, six ? 6 : 4) as number[];
       const ch = s.map(segmentChar);
-      shown = { segments: s, text: `${ch[0]}${ch[1]}${s[1] & 0x80 ? ":" : " "}${ch[2]}${ch[3]}` };
+      shown = { segments: s, text: six ? ch.join("") : `${ch[0]}${ch[1]}${s[1] & 0x80 ? ":" : " "}${ch[2]}${ch[3]}` };
     }
   }
   return shown;

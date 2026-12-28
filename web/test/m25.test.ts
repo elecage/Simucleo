@@ -263,6 +263,14 @@ test("TM1637: commands, address and segment bytes decoded to the digits shown", 
   assert.equal(annotationLabel(d[3], "hex"), "0xDB A 자리 1: 2 + 콜론");
 });
 
+test("TM1637: the key byte after command 0x42, and a display of six digits", () => {
+  const tm = new Tm().write([0x42, 0xf4]).write([0x42, 0xe8]).write([0x42, 0xff]);
+  const d = data(decodeTm1637(...tm.lines()));
+  assert.deepEqual([d[1].note, d[3].note, d[5].note], ["키 4(K1·SG4)", "키 16(K2·SG8)", "누른 키 없음"]);
+  const six = new Tm().write([0x40]).write([0xc0, 0, 0, 0, SEG[4], SEG[0], SEG[2]]);
+  assert.deepEqual(tm1637Display(decodeTm1637(...six.lines()))?.segments, [0, 0, 0, SEG[4], SEG[0], SEG[2]]);
+});
+
 test("TM1637: fixed address, display off, an unknown command and a NACK", () => {
   const tm = new Tm().write([0x44]).write([0xc2, SEG[5]]).write([0xc3, SEG[0]]).write([0x80]).write([0x12]).write([0x40], false);
   const d = data(decodeTm1637(...tm.lines()));

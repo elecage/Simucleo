@@ -98,6 +98,11 @@
 - I2C·SPI **슬레이브 모드**는 같은 칩의 다른 컨트롤러가 마스터일 때 동작한다(`ExternalCircuit::connected`로 배선을 확인). SPI는 SCK끼리 연결되고
   NSS 핀이 Low(또는 SSM=1, SSI=0)인 슬레이브가 바이트를 주고받는다. CPOL·CPHA로 정해지는 샘플 에지가 다르면 비트가 한 자리씩 밀린다. I2C 슬레이브가 SCL을
   늘리는 동안(ADDR, 수신 버퍼 가득 참, 보낼 데이터 없음)은 마스터가 `I2cReply::Stretch`를 받고 SCL 한 주기 뒤에 다시 시도한다.
+- **USB**(`crates/periph-stm32f4/src/otg.rs`, `crates/circuit/src/usb.rs`)는 패킷의 비트가 아니라 **트랜잭션**(`Token` → `Answer`,
+  `crates/core/src/usb.rs`)으로 연결한다. 장치 모드에서는 회로의 가상 PC가 주도권을 가진다. 버스가 `ExternalCircuit::usb_host`에 직전 응답을
+  넘기면 다음 토큰과 그것이 끝날 때까지의 시간을 받고, 그 시각의 `Event::Usb`에서 컨트롤러가 응답한다. 호스트 모드에서는 컨트롤러가 채널을 돌며
+  `usb_token`으로 키보드에 묻는다. 둘 다 1 ms마다 SOF가 있다. PC의 열거와 드라이버는 상태 기계 `UsbPc`다.
+- **SDIO**(`sdio.rs`)는 명령과 블록 단위로 `sd_command`/`sd_read`/`sd_write`를 부르고, SPI 모드와 같은 카드 모델(`SdCard`)이 응답한다.
 - 장치 상태(OLED RAM, RTC, SD 카드 내용)는 부품 id로 보관해 배선을 바꾸거나 펌웨어를 다시 올려도 유지된다(전원이 끊기면 OLED는 초기화).
   RTC 같은 시간 의존 장치는 보드가 넘겨 주는 시간 기준(사이클 → 초)으로 진행한다.
 - 비트뱅잉(GPIO로 직접 만든 버스)은 이후 핀 레벨 디코더 어댑터로 같은 장치 모델에 연결한다.

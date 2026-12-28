@@ -404,16 +404,22 @@ static int32_t xmodem_receive(void)
 static void update(void)
 {
   printf("erasing slot B...\r\n");
-  uint32_t t0 = HAL_GetTick();
+  /* The flash cannot be read while it is erased, so the core waits and
+   * SysTick's interrupts are lost: HAL_GetTick() would show about 1 ms.
+   * The DWT cycle counter goes on counting. */
+  CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+  DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+  uint32_t t0 = DWT->CYCCNT;
   HAL_FLASH_Unlock();
   int err = flash_erase_sector(SLOT_B_SECTOR);
+  uint32_t ms = (DWT->CYCCNT - t0) / (SystemCoreClock / 1000u);
   HAL_FLASH_Lock();
   if (err)
   {
     printf("update aborted: erase failed\r\n");
     return;
   }
-  printf("slot B erased in %lu ms\r\n", (unsigned long)(HAL_GetTick() - t0));
+  printf("slot B erased in %lu ms\r\n", (unsigned long)ms);
   flush_input(10);
   int32_t n = xmodem_receive();
   if (n < 0)

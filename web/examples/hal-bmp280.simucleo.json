@@ -54,7 +54,7 @@
       "a": { "part": "bb1", "pin": "g15" },
       "b": { "part": "nucleo", "pin": "D14" },
       "color": "#1e88e5",
-      "points": [{ "x": 61, "y": 16 }, { "x": 61, "y": -1 }, { "x": 17, "y": -1 }]
+      "points": [{ "x": 58, "y": 20 }, { "x": 40, "y": 20 }, { "x": 40, "y": -1 }, { "x": 17, "y": -1 }]
     }
   ],
   "firmware": { "name": "hal-bmp280", "example": "hal-bmp280.elf" }

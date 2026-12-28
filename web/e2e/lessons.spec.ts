@@ -254,9 +254,12 @@ test("stopping grading during a button press lets the button go", async ({ page 
   // Stop while the first automatic press (500–650 ms) is held down.
   await page.waitForFunction(() => {
     const p = document.querySelector<HTMLProgressElement>("[data-testid=grade-progress]");
-    if (!p || p.value < 540 || p.value > 620) return false;
-    [...document.querySelectorAll("button")].find((b) => b.textContent === "중지")!.click();
-    return true;
+    const click = (name: string) => [...document.querySelectorAll("button")].find((x) => x.textContent === name)?.click();
+    // A slow machine can step over the press: then grade again.
+    if (!p) return click("채점"), false;
+    if (p.value < 540) return false;
+    click("중지");
+    return p.value <= 620;
   }, undefined, { polling: 5, timeout: 20_000 });
   await expect(panel(page).getByTestId("grade-progress")).toHaveCount(0);
   await expect(page.getByTestId("console-output")).toContainText("D2 pressed (1)");

@@ -563,7 +563,18 @@ impl ArmV7M {
         let c = hw2 & (1 << 8) != 0;
         let rt = (hw2 >> 12) & 0xF;
         if c {
-            return Err(Trap::Unimplemented(opcode)); // VMOV scalar
+            // VMOV.32 between a core register and half x of Dn.
+            if a & 0b110 != 0 || hw2 & 0x60 != 0 || hw2 & (1 << 7) != 0 {
+                return Err(Fault::UndefInstr.into());
+            }
+            let s = 2 * (hw1 & 0xF) as usize + (a & 1) as usize;
+            if to_arm {
+                let v = self.s[s];
+                self.set_reg(rt, v);
+            } else {
+                self.s[s] = self.reg(rt);
+            }
+            return Ok(());
         }
         match a {
             0b000 => {

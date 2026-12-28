@@ -42,6 +42,9 @@ pub enum WireEvent {
         parity: Parity,
         /// Stop bits ×2.
         stop_halves: u32,
+        /// IrDA: TX idles low and sends a 0 as a pulse of 3/16 bit, RX the
+        /// other way round.
+        irda: bool,
     },
     /// One SPI frame (8 or 16 SCK periods) that ended at `end`.
     Spi {
@@ -85,6 +88,8 @@ pub struct SynthEdge {
 pub enum WireSignal {
     /// USART TX or RX: idles high.
     Uart,
+    /// USART TX in IrDA mode: idles low.
+    Irda,
     /// I2C SCL or SDA: open drain, pulled high.
     I2c,
     /// SPI SCK: idles at CPOL.
@@ -98,6 +103,7 @@ impl WireSignal {
     pub fn idle(self) -> Option<bool> {
         match self {
             WireSignal::Uart | WireSignal::I2c => Some(true),
+            WireSignal::Irda => Some(false),
             WireSignal::SpiSck { cpol } => Some(cpol),
             WireSignal::SpiData => None,
         }
@@ -147,7 +153,7 @@ impl WireEvent {
     pub fn latency(&self) -> f64 {
         match self {
             WireEvent::Uart { tx: true, .. } => 0.0,
-            WireEvent::Uart { bit, .. } => 10.0 * bit,
+            WireEvent::Uart { bit, data_bits, .. } => (data_bits + 2) as f64 * bit,
             WireEvent::Spi { start, end, .. } => (end - start) as f64,
             WireEvent::I2c { time, .. } => *time as f64 - self.start(),
         }
@@ -165,6 +171,8 @@ impl WireEvent {
                 data,
                 data_bits,
                 parity,
+                irda,
+                tx,
                 ..
             } => {
                 let t0 = start as f64;
@@ -180,6 +188,16 @@ impl WireEvent {
                 if parity != Parity::None {
                     let ones = bits.iter().filter(|b| **b).count() as u32;
                     bits.push((ones % 2 == 1) ^ (parity == Parity::Odd));
+                }
+                if irda {
+                    let zeros = std::iter::once(false).chain(bits.iter().copied());
+                    for (i, _) in zeros.enumerate().filter(|(_, b)| !b) {
+                        // From 7/16 to 10/16 of the bit time.
+                        let t = t0 + (i as f64 + 7.0 / 16.0) * bit;
+                        o.put(pin, t, tx);
+                        o.put(pin, t + 3.0 / 16.0 * bit, !tx);
+                    }
+                    return;
                 }
                 o.put(pin, t0, false); // start bit
                 for (i, &b) in bits.iter().enumerate() {
@@ -333,6 +351,7 @@ mod tests {
             data_bits,
             parity,
             stop_halves: 2,
+            irda: false,
         }
     }
 

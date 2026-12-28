@@ -76,6 +76,7 @@ export const WARNINGS: Record<string, string> = {
   "클럭이 꺼진 {p}에 접근했습니다({bit|을/를} 먼저 설정하세요)": "{p} was accessed while its clock was off (set {bit} first)",
   "HCLK {mhz} MHz에는 플래시 웨이트 스테이트 {n}개가 필요한데 FLASH.ACR.LATENCY가 {l}입니다": "HCLK {mhz} MHz needs {n} flash wait states but FLASH.ACR.LATENCY is {l}",
   "MCO{n} 출력이 {mhz} MHz로 너무 빨라 시뮬레이션하지 못합니다. 프리스케일러나 더 느린 소스를 선택하세요": "MCO{n} runs at {mhz} MHz, too fast to be simulated: choose a prescaler or a slower source",
+  "USART{n|이/가} 마지막 데이터 비트에 클럭을 내보내지 않습니다(CR2.LBCL = 0). CK에 연결된 부품이 바이트마다 한 비트를 놓칩니다": "USART{n} sends no clock pulse for the last data bit (CR2.LBCL is 0): the device on CK misses a bit of every byte",
   "백업 도메인(RTC, RCC_BDCR)에 쓴 값이 적용되지 않았습니다. PWR_CR.DBP가 0입니다(HAL_PWR_EnableBkUpAccess를 먼저 호출하세요)": "a write to the backup domain (RTC, RCC_BDCR) did nothing: PWR_CR.DBP is 0 (HAL_PWR_EnableBkUpAccess first)",
   "플래시에 쓰지 못했습니다. FLASH_CR이 잠겨 있습니다(HAL_FLASH_Unlock을 먼저 호출하세요)": "a write to flash did nothing: FLASH_CR is locked (HAL_FLASH_Unlock first)",
   "플래시에 쓰지 못했습니다. FLASH_CR.PG가 설정되지 않았습니다(PGSERR)": "a write to flash did nothing: FLASH_CR.PG is not set (PGSERR)",

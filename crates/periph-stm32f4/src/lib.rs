@@ -129,6 +129,14 @@ pub enum Warning {
     /// A clock output (1 = MCO1) too fast for its edges to be shown: the
     /// pin stays low here.
     McoTooFast { output: u8, hz: u32 },
+    /// A synchronous USART that gives a character's last bit no clock
+    /// pulse (CR2.LBCL = 0).
+    LastBitClock { usart: u8 },
+}
+
+/// USART1, USART2 and USART6 by index.
+fn usart_number(i: usize) -> u8 {
+    [1, 2, 6][i]
 }
 
 /// A clock output pin.
@@ -163,6 +171,10 @@ impl std::fmt::Display for Warning {
                 f,
                 "MCO{output} runs at {:.1} MHz, too fast to be simulated: choose a prescaler or a slower source",
                 *hz as f64 / 1e6
+            ),
+            Warning::LastBitClock { usart } => write!(
+                f,
+                "USART{usart} sends no clock pulse for the last data bit (CR2.LBCL is 0): the device on CK misses a bit of every byte"
             ),
             Warning::BackupLocked => write!(
                 f,
@@ -520,6 +532,12 @@ pub const USART_PINS: [(usize, u8, u8, u8, bool); 10] = [
     (2, 2, 7, 8, false),
 ];
 
+/// (USART index, port, pin, AF) of the flow control inputs and outputs and
+/// of the synchronous clock. (USART6 has no RTS and CTS on this package.)
+pub const USART_CTS: [(usize, u8, u8, u8); 2] = [(0, 0, 11, 7), (1, 0, 0, 7)];
+pub const USART_RTS: [(usize, u8, u8, u8); 2] = [(0, 0, 12, 7), (1, 0, 1, 7)];
+pub const USART_CK: [(usize, u8, u8, u8); 3] = [(0, 0, 8, 7), (1, 0, 4, 7), (2, 2, 8, 8)];
+
 const GPIO_ENABLE_BITS: [&str; 8] = [
     "RCC.AHB1ENR.GPIOAEN",
     "RCC.AHB1ENR.GPIOBEN",
@@ -589,6 +607,11 @@ pub struct Stm32f401Bus {
     /// another round).
     dma_busy: bool,
     mco: [Mco; 2],
+    /// The RTS and CK levels last put on the pins.
+    usart_lines: [(Option<bool>, Option<bool>); 3],
+    /// Bits a synchronous USART has clocked out short of a byte, and how
+    /// many.
+    usart_bits: [(u32, u32); 3],
     /// TIM1, TIM2, TIM3, TIM4, TIM5, TIM9, TIM10, TIM11.
     pub timers: [Timer; 8],
     /// Firmware read a register whose value changes with time alone (a
@@ -656,6 +679,8 @@ impl Stm32f401Bus {
             dma: [Dma::new(0), Dma::new(1)],
             dma_busy: false,
             mco: Default::default(),
+            usart_lines: Default::default(),
+            usart_bits: Default::default(),
             timers: TIMERS.map(Timer::new),
             time_read: false,
             levels: [0; 8],
@@ -851,6 +876,18 @@ impl Stm32f401Bus {
                 }
             }
         }
+        // RTS outputs and the idle synchronous clocks.
+        let rts = USART_RTS.map(|p| (p, self.usart[p.0].rts()));
+        let ck = USART_CK.map(|p| (p, self.usart[p.0].ck()));
+        for ((_, port, pin, af), level) in rts.into_iter().chain(ck) {
+            let g = &self.gpio[port as usize];
+            if let (Some(level), true) = (level, g.mode(pin) == gpio::PinMode::Alternate) {
+                if g.af(pin) == af {
+                    want[port as usize].0 |= 1 << pin;
+                    want[port as usize].1 |= (level as u16) << pin;
+                }
+            }
+        }
         // NSS held low by an enabled SPI master (SSOE).
         for (i, pins) in SPI_NSS.iter().enumerate() {
             if self.spi[i].drives_nss() {
@@ -890,7 +927,132 @@ impl Stm32f401Bus {
         }
         self.update_break_input(time);
         self.update_trigger_levels(time);
+        self.update_cts(time);
         self.circuit_update(time);
+    }
+
+    /// The levels on the USARTs' CTS pins (a pin not routed there reads
+    /// low: free to send).
+    fn update_cts(&mut self, time: Cycles) {
+        for (i, port, pin, af) in USART_CTS {
+            let g = &self.gpio[port as usize];
+            let high = g.mode(pin) == gpio::PinMode::Alternate && g.af(pin) == af && g.level(pin);
+            let clocks = self.clocks;
+            self.usart[i].cts_edge(i as u8, high, time, &clocks, &mut self.sched);
+        }
+    }
+
+    /// After a USART did something: pass what it sent on to the receivers
+    /// on its line, and let RTS and CK follow.
+    fn usart_after(&mut self, i: usize, time: Cycles) {
+        let (mut sent, sync, started) = self.usart[i].take_sent();
+        if sync.is_some() {
+            sent = None; // clocked data, not a character for a receiver
+        }
+        if sent.is_some() || started.is_some() {
+            let peers = self.usart_listeners(i);
+            let clocks = self.clocks;
+            for j in (0..3).filter(|&j| peers[j]) {
+                if let Some(f) = &sent {
+                    let nack = self.usart[j].receive(j as u8, f, time, &clocks, &mut self.sched);
+                    if nack && j != i {
+                        self.usart[i].refused();
+                    }
+                    self.usart_outputs(j, time);
+                }
+                if let Some(end) = started {
+                    self.usart[j].line_busy(end);
+                }
+            }
+        }
+        if let Some(s) = sync {
+            self.usart_sync(i, s, time);
+        }
+        self.usart_outputs(i, time);
+    }
+
+    fn usart_outputs(&mut self, i: usize, time: Cycles) {
+        let now = (self.usart[i].rts(), self.usart[i].ck());
+        if now != self.usart_lines[i] {
+            self.usart_lines[i] = now;
+            self.apply_af(time);
+        }
+    }
+
+    /// The USARTs whose receiver is on the line USART `i` transmits on.
+    fn usart_listeners(&self, i: usize) -> [bool; 3] {
+        let input = |j: usize| {
+            let (tx, rx) = self.usart_pins(j);
+            if self.usart[j].one_wire() {
+                tx
+            } else {
+                rx
+            }
+        };
+        let mut out = [false; 3];
+        let Some(tx) = self.usart_pins(i).0 else {
+            return out;
+        };
+        for (j, hears) in out.iter_mut().enumerate() {
+            *hears = self.usart[j].receiving()
+                && input(j).is_some_and(|p| {
+                    p == tx || self.circuit.as_ref().is_some_and(|c| c.connected(tx, p))
+                });
+        }
+        out
+    }
+
+    /// A synchronous character: a byte to the devices on CK, least
+    /// significant bit first.
+    fn usart_sync(&mut self, i: usize, s: usart::SyncFrame, time: Cycles) {
+        let (tx, rx) = self.usart_pins(i);
+        let (_, port, pin, af) = USART_CK[i];
+        let g = &self.gpio[port as usize];
+        if g.mode(pin) != gpio::PinMode::Alternate || g.af(pin) != af {
+            return;
+        }
+        if s.clocked < s.data_bits {
+            self.warnings.insert(Warning::LastBitClock {
+                usart: usart_number(i),
+            });
+        }
+        let ck = (port, pin);
+        let hz = self.usart_baud(i).unwrap_or(0.0);
+        // Only whole bytes reach the devices.
+        let (bits, held) = &mut self.usart_bits[i];
+        *bits |= (s.data as u32 & ((1 << s.clocked) - 1)) << *held;
+        *held += s.clocked;
+        let mut data = u16::MAX;
+        while self.usart_bits[i].1 >= 8 {
+            let out = (self.usart_bits[i].0 as u8).reverse_bits();
+            self.usart_bits[i].0 >>= 8;
+            self.usart_bits[i].1 -= 8;
+            let inp = match (&mut self.circuit, tx) {
+                (Some(c), Some(tx)) => {
+                    c.spi_clock(ck, hz, s.cpol, s.cpha);
+                    c.spi(time, ck, tx, rx, out)
+                }
+                _ => 0xFF,
+            };
+            data = 0x100 | inp.reverse_bits() as u16;
+            if self.probed(ck) {
+                let bit = self.clocks.hclk as f64 / hz.max(1.0);
+                let end = time.saturating_sub(bit as Cycles);
+                self.wire_events.push(WireEvent::Spi {
+                    sck: ck,
+                    mosi: None,
+                    miso: None,
+                    start: end.saturating_sub((8.0 * bit) as Cycles),
+                    end,
+                    cpol: s.cpol,
+                    cpha: s.cpha,
+                    bytes: vec![(out, inp)],
+                });
+            }
+        }
+        if rx.is_some() {
+            self.usart[i].receive_sync(data & ((1 << s.data_bits) - 1));
+        }
     }
 
     /// The clock outputs' source, pin or audience may have changed.
@@ -1045,6 +1207,9 @@ impl Stm32f401Bus {
             });
             self.timers[ti as usize].input_edge(ch as usize, new & (1 << pin) != 0, time, pair);
             self.reschedule_timer(ti as usize);
+        }
+        if port == 0 && changed & (1 << 0 | 1 << 11) != 0 {
+            self.update_cts(time);
         }
         for &(p, pin, af, ti) in timer::ETR_PINS {
             let g = &self.gpio[port];
@@ -1232,6 +1397,7 @@ impl Stm32f401Bus {
                     data_bits: f.data_bits,
                     parity: f.parity,
                     stop_halves: f.stop_halves,
+                    irda: f.irda,
                 });
             }
         }
@@ -1246,11 +1412,23 @@ impl Stm32f401Bus {
             return None;
         }
         let af = g.af(pin);
-        if USART_PINS
+        let usart = USART_PINS
             .iter()
-            .any(|&(_, p, n, a, _)| (p, n, a) == (port, pin, af))
-        {
-            return Some(WireSignal::Uart);
+            .find(|&&(_, p, n, a, _)| (p, n, a) == (port, pin, af));
+        if let Some(&(i, .., tx)) = usart {
+            return Some(if tx && self.usart[i].irda() {
+                WireSignal::Irda
+            } else {
+                WireSignal::Uart
+            });
+        }
+        let ck = USART_CK
+            .iter()
+            .find(|&&(_, p, n, a)| (p, n, a) == (port, pin, af));
+        if let Some(&(i, ..)) = ck {
+            return Some(WireSignal::SpiSck {
+                cpol: self.usart[i].ck() == Some(true),
+            });
         }
         let on = |pins: I2cPins| pins.contains(&(port, pin, af));
         if I2CS.iter().any(|c| on(c.scl) || on(c.sda)) {
@@ -1667,7 +1845,8 @@ impl Stm32f401Bus {
         while let Some((at, ev)) = self.sched.pop_due() {
             match ev {
                 Event::Usart { idx, kind, gen } => {
-                    self.usart[idx as usize].event(idx, kind, gen, at, &clocks, &mut self.sched)
+                    self.usart[idx as usize].event(idx, kind, gen, at, &clocks, &mut self.sched);
+                    self.usart_after(idx as usize, at);
                 }
                 Event::I2c { idx, gen } => {
                     let i = idx as usize;
@@ -2300,7 +2479,9 @@ impl Stm32f401Bus {
             if self.gated(enr, bit, name, en) {
                 return 0;
             }
-            return self.usart[i].read(off);
+            let v = self.usart[i].read(off);
+            self.usart_outputs(i, self.now);
+            return v;
         }
         if let Some(i) = I2CS.iter().position(|c| c.base == a & !0x3FF) {
             let c = &I2CS[i];
@@ -2484,6 +2665,7 @@ impl Stm32f401Bus {
             if !self.gated(enr, bit, name, en) {
                 let (now, clocks) = (self.now, self.clocks);
                 self.usart[i].write(i as u8, off, value, lanes, now, &clocks, &mut self.sched);
+                self.usart_after(i, now);
             }
             return;
         }
@@ -3466,6 +3648,222 @@ mod tests {
             0,
             "USART6 IRQ 71 pending"
         );
+    }
+
+    /// Wires between MCU pins, and a device on a synchronous USART's CK
+    /// that answers with the byte before.
+    struct Jumpers {
+        wires: Vec<((u8, u8), (u8, u8))>,
+        clocked: std::rc::Rc<std::cell::RefCell<Vec<u8>>>,
+    }
+
+    impl ExternalCircuit for Jumpers {
+        fn pins(&self) -> Vec<(u8, u8)> {
+            self.wires.iter().flat_map(|&(a, b)| [a, b]).collect()
+        }
+        fn update(&mut self, _: Cycles, drives: &[PinDrive]) -> Option<Vec<Option<bool>>> {
+            let level = |d: PinDrive| match d {
+                PinDrive::High => Some(true),
+                PinDrive::Low => Some(false),
+                _ => None,
+            };
+            Some(
+                drives
+                    .chunks(2)
+                    .flat_map(|d| [level(d[1]), level(d[0])])
+                    .collect(),
+            )
+        }
+        fn connected(&self, a: (u8, u8), b: (u8, u8)) -> bool {
+            self.wires.contains(&(a, b)) || self.wires.contains(&(b, a))
+        }
+        fn spi(&mut self, _: Cycles, _: (u8, u8), _: (u8, u8), _: Option<(u8, u8)>, out: u8) -> u8 {
+            let mut c = self.clocked.borrow_mut();
+            let last = c.last().copied().unwrap_or(0);
+            c.push(out);
+            last
+        }
+    }
+
+    const U1: u32 = map::USART1_BASE;
+    const U6: u32 = 0x4001_1400;
+
+    /// USART1 on PA9/PA10, its CTS on PA11 and CK on PA8, USART6 on
+    /// PC6/PC7, PC8 an output; both at 115200 baud from 16 MHz.
+    fn two_usarts(
+        wires: &[((u8, u8), (u8, u8))],
+    ) -> (Stm32f401Bus, std::rc::Rc<std::cell::RefCell<Vec<u8>>>) {
+        let mut bus = Stm32f401Bus::new();
+        for (a, v) in [
+            (map::RCC_BASE + 0x30, 0b101),
+            (map::RCC_BASE + 0x44, 1 << 4 | 1 << 5),
+            (0x4002_0000, 0xA800_0000 | 0b10_1010_1010 << 16),
+            (0x4002_0024, 0x7_7777),
+            (0x4002_0800, 0b01_1010 << 12),
+            (0x4002_0820, 8 << 24 | 8 << 28),
+            (U1 + 0x08, 139),
+            (U6 + 0x08, 139),
+        ] {
+            bus.write(a, AccessSize::Word, v).unwrap();
+        }
+        let clocked = std::rc::Rc::default();
+        bus.set_circuit(Some(Box::new(Jumpers {
+            wires: wires.to_vec(),
+            clocked: std::rc::Rc::clone(&clocked),
+        })));
+        (bus, clocked)
+    }
+
+    fn put(bus: &mut Stm32f401Bus, a: u32, v: u32) {
+        bus.write(a, AccessSize::Word, v).unwrap();
+    }
+
+    /// Let `n` frames of 10 bits pass.
+    fn frames(bus: &mut Stm32f401Bus, n: f64) {
+        let end = bus.now + (n * 1390.0) as Cycles;
+        while let Some(at) = bus.next_deadline().filter(|&at| at <= end) {
+            bus.set_time(at);
+            bus.run_events(at);
+        }
+        bus.set_time(end);
+        bus.run_events(end);
+    }
+
+    const UE_TE_RE: u32 = 1 << 13 | 1 << 3 | 1 << 2;
+
+    #[test]
+    fn a_wire_joins_two_usarts_and_their_formats_must_agree() {
+        let (mut bus, _) = two_usarts(&[((0, 9), (2, 7))]);
+        put(&mut bus, U1 + 0x0C, UE_TE_RE);
+        put(&mut bus, U6 + 0x0C, UE_TE_RE);
+        put(&mut bus, U1 + 0x04, 0x5A);
+        frames(&mut bus, 1.1);
+        assert_eq!(bus.read_u32(U6).unwrap() & 0x3F, usart::RXNE);
+        assert_eq!(bus.read_u32(U6 + 0x04).unwrap(), 0x5A);
+        frames(&mut bus, 1.0);
+        assert_eq!(bus.read_u32(U6).unwrap() & 0x3F, usart::IDLE);
+        // Even parity against 8N1: 0x5A has an even number of ones, its
+        // ninth bit (the stop bit) is 1.
+        put(&mut bus, U6 + 0x0C, UE_TE_RE | 1 << 12 | 1 << 10);
+        put(&mut bus, U1 + 0x04, 0x5A);
+        frames(&mut bus, 1.1);
+        assert_eq!(bus.read_u32(U6).unwrap() & 0xF, usart::PE);
+        bus.read_u32(U6 + 0x04).unwrap();
+        // A receiver at twice the rate finds no stop bit after a run of 0s.
+        put(&mut bus, U6 + 0x0C, UE_TE_RE);
+        put(&mut bus, U6 + 0x08, 70);
+        put(&mut bus, U1 + 0x04, 0x00);
+        frames(&mut bus, 1.1);
+        assert_ne!(bus.read_u32(U6).unwrap() & usart::FE, 0);
+        assert_eq!(bus.usart[0].sr & usart::RXNE, 0, "USART1 hears nothing");
+    }
+
+    #[test]
+    fn cts_holds_the_next_character_and_rts_follows_the_receiver() {
+        // PC8 (an output) drives USART1's CTS.
+        let (mut bus, _) = two_usarts(&[((0, 9), (0, 10)), ((2, 8), (0, 11))]);
+        put(&mut bus, U1 + 0x14, 1 << 9 | 1 << 8);
+        put(&mut bus, U1 + 0x0C, UE_TE_RE);
+        assert_eq!(bus.gpio[0].driven(12), Some(false), "RTS: ready");
+        put(&mut bus, U1 + 0x04, 1);
+        put(&mut bus, U1 + 0x04, 2);
+        put(&mut bus, 0x4002_0818, 1 << 8); // CTS high
+        frames(&mut bus, 5.0);
+        assert_eq!(bus.usart[0].sr & usart::TXE, 0, "2 waits");
+        assert_ne!(bus.usart[0].sr & usart::CTS, 0);
+        assert_eq!(bus.gpio[0].driven(12), Some(true), "RTS: full");
+        assert_eq!(bus.read_u32(U1 + 0x04).unwrap(), 1, "own TX wired to RX");
+        assert_eq!(bus.gpio[0].driven(12), Some(false));
+        put(&mut bus, 0x4002_0818, 1 << 24); // CTS low
+        frames(&mut bus, 1.1);
+        assert_eq!(bus.read_u32(U1 + 0x04).unwrap(), 2);
+    }
+
+    #[test]
+    fn one_wire_lin_break_and_mute_mode() {
+        let (mut bus, _) = two_usarts(&[((0, 9), (2, 6))]);
+        // Half duplex over PA9–PC6; USART6 in LIN mode, 11-bit detection.
+        put(&mut bus, U1 + 0x14, 1 << 3);
+        put(&mut bus, U6 + 0x14, 1 << 3);
+        put(&mut bus, U1 + 0x10, 1 << 14);
+        put(&mut bus, U6 + 0x10, 1 << 14 | 1 << 5 | 1 << 6);
+        put(&mut bus, U1 + 0x0C, 1 << 13 | 1 << 3);
+        put(&mut bus, U6 + 0x0C, 1 << 13 | 1 << 2);
+        put(&mut bus, U1 + 0x0C, 1 << 13 | 1 << 3 | 1);
+        assert_eq!(bus.usart[0].cr1 & 1, 1, "SBK until the break is out");
+        put(&mut bus, U1 + 0x04, 0x55);
+        frames(&mut bus, 1.5);
+        assert_eq!(bus.usart[0].cr1 & 1, 0);
+        assert_ne!(bus.read_u32(U6).unwrap() & usart::LBD, 0);
+        assert!(bus.usart[2].irq_line(), "LBDIE");
+        bus.read_u32(U6 + 0x04).unwrap();
+        frames(&mut bus, 1.0);
+        assert_eq!(bus.read_u32(U6 + 0x04).unwrap(), 0x55);
+        // Address mark: node 3 sleeps until 0x83.
+        put(&mut bus, U6 + 0x10, 3);
+        put(&mut bus, U6 + 0x0C, 1 << 13 | 1 << 2 | 1 << 11 | 1 << 1);
+        for (b, heard) in [(0x11, false), (0x82, false), (0x83, true), (0x12, true)] {
+            put(&mut bus, U1 + 0x04, b);
+            frames(&mut bus, 1.1);
+            assert_eq!(bus.usart[2].sr & usart::RXNE != 0, heard, "{b:#x}");
+            bus.read_u32(U6 + 0x04).unwrap();
+        }
+        // Idle line: asleep until the sender pauses.
+        put(&mut bus, U6 + 0x0C, 1 << 13 | 1 << 2 | 1 << 1);
+        put(&mut bus, U1 + 0x04, 7);
+        frames(&mut bus, 1.1);
+        assert_eq!(bus.usart[2].sr & usart::RXNE, 0);
+        frames(&mut bus, 1.0);
+        assert_eq!(bus.usart[2].cr1 & 1 << 1, 0);
+        put(&mut bus, U1 + 0x04, 8);
+        frames(&mut bus, 1.1);
+        assert_eq!(bus.read_u32(U6 + 0x04).unwrap(), 8);
+    }
+
+    #[test]
+    fn synchronous_mode_clocks_bytes_and_needs_the_last_pulse() {
+        let (mut bus, clocked) = two_usarts(&[]);
+        put(&mut bus, U1 + 0x10, 1 << 11 | 1 << 10 | 1 << 8);
+        put(&mut bus, U1 + 0x0C, UE_TE_RE);
+        assert_eq!(bus.gpio[0].driven(8), Some(true), "CK idles at CPOL");
+        for b in [0x01, 0xC0] {
+            put(&mut bus, U1 + 0x04, b);
+            frames(&mut bus, 1.1);
+            bus.read_u32(U1 + 0x04).unwrap();
+        }
+        // LSB first on the line, as the device (MSB first) reads it.
+        assert_eq!(*clocked.borrow(), [0x80, 0x03]);
+        put(&mut bus, U1 + 0x04, 0);
+        frames(&mut bus, 1.1);
+        assert_eq!(bus.read_u32(U1 + 0x04).unwrap(), 0xC0, "what it answered");
+        assert!(!bus.warnings.contains(&Warning::LastBitClock { usart: 1 }));
+        put(&mut bus, U1 + 0x10, 1 << 11);
+        put(&mut bus, U1 + 0x04, 0);
+        frames(&mut bus, 1.1);
+        assert_eq!(clocked.borrow().len(), 3, "seven clocks make no byte");
+        assert!(bus.warnings.contains(&Warning::LastBitClock { usart: 1 }));
+    }
+
+    #[test]
+    fn a_smartcard_receiver_refuses_a_character_with_a_parity_error() {
+        let (mut bus, _) = two_usarts(&[((0, 9), (2, 6))]);
+        let cr1 = 1 << 13 | 1 << 12 | 1 << 10; // UE, 9 bits, parity
+        put(&mut bus, U1 + 0x14, 1 << 5);
+        put(&mut bus, U6 + 0x14, 1 << 5 | 1 << 4);
+        put(&mut bus, U1 + 0x18, 4 << 8); // four bits of guard time
+        put(&mut bus, U6 + 0x0C, cr1 | 1 << 2);
+        put(&mut bus, U1 + 0x0C, cr1 | 1 << 3);
+        put(&mut bus, U1 + 0x04, 0x3B);
+        frames(&mut bus, 1.45);
+        assert_eq!(bus.usart[0].sr & usart::TC, 0, "guard time");
+        frames(&mut bus, 0.1);
+        assert_ne!(bus.usart[0].sr & usart::TC, 0);
+        assert_eq!(bus.read_u32(U6 + 0x04).unwrap() & 0xFF, 0x3B);
+        put(&mut bus, U1 + 0x0C, cr1 | 1 << 3 | 1 << 9); // odd parity
+        put(&mut bus, U1 + 0x04, 0x3B);
+        frames(&mut bus, 1.6);
+        assert_ne!(bus.usart[0].sr & usart::FE, 0, "NACK");
+        assert_eq!(bus.usart[2].sr & usart::RXNE, 0);
     }
 
     #[test]

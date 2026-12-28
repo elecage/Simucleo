@@ -109,6 +109,8 @@ async function measure(browser: Browser, baseURL: string | undefined, mode: "off
   const page = await fresh(browser, baseURL);
   await open(page, "hal-shift-register.elf");
   await setMode(page, mode);
+  // A first visit stores the site for offline use: that is page-thread work too, in either mode.
+  await expect(page.getByTestId("offline-status")).toHaveText("오프라인 사용 준비됨", { timeout: 60_000 });
   const cdp = await throttle(page, 6);
   await page.getByRole("button", { name: "▶ 실행" }).click();
   await page.waitForTimeout(2500); // warm up, meters settle

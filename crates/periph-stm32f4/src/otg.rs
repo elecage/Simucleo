@@ -578,9 +578,9 @@ impl Otg {
                 }
                 if set & 1 << 5 != 0 {
                     let which = (set >> 6 & 0x1F) as usize;
-                    for n in 0..ENDPOINTS {
+                    for (n, fifo) in self.tx.iter_mut().enumerate() {
                         if which == n || which == 0x10 {
-                            self.tx[n].clear();
+                            fifo.clear();
                         }
                     }
                     for c in &mut self.ch {

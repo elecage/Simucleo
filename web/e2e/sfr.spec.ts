@@ -80,8 +80,9 @@ test("a peripheral with its clock off is marked; enabling it in RCC lets TIM2.PS
   await expect(periph(page, "TIM2").getByTestId("sfr-clock-off")).toBeVisible();
   await expect(periph(page, "GPIOA").getByTestId("sfr-clock-off")).toHaveCount(0);
   await expect(periph(page, "RCC").getByTestId("sfr-clock-off")).toHaveCount(0);
-  // SDIO has no behavioural model.
-  await expect(periph(page, "SDIO").getByTestId("sfr-regfile")).toBeVisible();
+  // TIM8 is in the SVD, but not in the chip: registers only.
+  await expect(periph(page, "TIM8").getByTestId("sfr-regfile")).toBeVisible();
+  for (const name of ["SDIO", "OTG_FS_GLOBAL", "I2S2ext"]) await expect(periph(page, name).getByTestId("sfr-regfile")).toHaveCount(0);
   await expect(periph(page, "TIM2").getByTestId("sfr-regfile")).toHaveCount(0);
 
   // RCC_APB1ENR.TIM2EN through its checkbox (a read-modify-write of the register).

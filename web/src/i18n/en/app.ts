@@ -287,4 +287,5 @@ export const APP: Record<string, string> = {
   "🌙 불 끄기": "🌙 Lights off",
   "해 보기": "Try this",
   "Delete 삭제 · Ctrl+Z 되돌리기 · 휠/＋−로 확대·축소 · 빈 곳 끌기로 이동": "Delete removes · Ctrl+Z undoes · wheel/+− zooms · drag an empty place to move",
+  "USB 케이블": "USB cable",
 };

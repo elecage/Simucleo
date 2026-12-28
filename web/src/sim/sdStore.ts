@@ -35,7 +35,7 @@ export function useSdPersistence(runner: Runner, project: Project, projectName: 
   const flushing = useRef<Promise<unknown>>(Promise.resolve());
   const { ready, frame, running, sdRestore, sdSnapshot, sdWipe } = runner;
   const partsKey = project.parts
-    .filter((p) => p.kind === "sd-card")
+    .filter((p) => p.kind === "sd-card" || p.kind === "sd-socket")
     .map((p) => p.id)
     .join(",");
 

@@ -1,0 +1,39 @@
+{
+  "format": "simucleo-project",
+  "version": 1,
+  "name": "USB 호스트 — 키보드 읽기",
+  "parts": [
+    { "id": "nucleo", "kind": "nucleo-f401re", "x": 4, "y": 2, "props": {} },
+    { "id": "usb", "kind": "usb-keyboard", "x": 46, "y": 14, "props": {} }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "a": { "part": "nucleo", "pin": "5V" },
+      "b": { "part": "usb", "pin": "VBUS" },
+      "color": "#e53935",
+      "points": [{ "x": 23, "y": 36 }, { "x": 51, "y": 36 }]
+    },
+    {
+      "id": "w2",
+      "a": { "part": "nucleo", "pin": "GND_P2" },
+      "b": { "part": "usb", "pin": "GND" },
+      "color": "#212121",
+      "points": [{ "x": 25, "y": 37 }, { "x": 54, "y": 37 }]
+    },
+    {
+      "id": "w3",
+      "a": { "part": "nucleo", "pin": "CN10_14" },
+      "b": { "part": "usb", "pin": "D-" },
+      "color": "#fbc02d",
+      "points": [{ "x": 21, "y": 0 }, { "x": 44, "y": 0 }, { "x": 44, "y": 21 }, { "x": 52, "y": 21 }]
+    },
+    {
+      "id": "w4",
+      "a": { "part": "nucleo", "pin": "CN10_12" },
+      "b": { "part": "usb", "pin": "D+" },
+      "color": "#1e88e5",
+      "points": [{ "x": 20, "y": -1 }, { "x": 43, "y": -1 }, { "x": 43, "y": 22 }, { "x": 53, "y": 22 }]
+    }
+  ]
+}

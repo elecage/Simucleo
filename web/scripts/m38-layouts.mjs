@@ -375,6 +375,9 @@ L["examples/hal-bluetooth-led"] = (c) => c.place("bt", 46, 10);
 L["examples/hal-ir-remote"] = (c) => c.place("ir", 46, 8);
 L["examples/hal-tm1637-clock"] = (c) => c.place("disp", 46, 12);
 L["examples/hal-tm1637-keys"] = (c) => c.place("disp", 46, 12);
+L["examples/hal-sdio-fatfs"] = (c) => c.place("sd", 46, 12);
+L["examples/hal-usb-cdc"] = (c) => c.place("usb", 48, 14);
+L["examples/hal-usb-host-keyboard"] = (c) => c.place("usb", 46, 14);
 L["examples/hal-neopixel-dma"] = (c) => c.place("ring", 46, 10);
 L["examples/hal-neopixel-chain"] = (c) => {
   c.place("ring", 46, 10);

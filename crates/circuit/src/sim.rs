@@ -965,6 +965,8 @@ pub struct SdPins {
 #[derive(Debug, Clone)]
 struct UsbPart {
     id: String,
+    /// The cable is in.
+    plugged: bool,
     vbus: usize,
     gnd: usize,
     dm: usize,
@@ -3169,8 +3171,10 @@ impl CircuitSim {
                     let pc = p.kind == "usb-pc";
                     let vis = add_visual(&p.id, VisualKind::Sensor, 1);
                     let mut pin = |n: &str| node(PinRef::new(&p.id, n), &mut map);
+                    let plugged = prop_str(p, "cable", "on") != "off";
                     let part = UsbPart {
                         id: p.id.clone(),
+                        plugged,
                         vbus: pin("VBUS"),
                         gnd: pin("GND"),
                         dm: pin("D-"),
@@ -3183,7 +3187,6 @@ impl CircuitSim {
                         visual: vis,
                         channel: 0,
                     });
-                    let plugged = prop_str(p, "cable", "on") != "off";
                     if pc && plugged {
                         elements.push(Element::Battery {
                             p: part.vbus,
@@ -3192,9 +3195,7 @@ impl CircuitSim {
                             r: R_SUPPLY,
                         });
                     }
-                    if plugged {
-                        usb_parts.push(part);
-                    }
+                    usb_parts.push(part);
                     let dev = self.devices.entry(p.id.clone());
                     dev.or_insert_with(|| match pc {
                         true => Device::UsbPc(Default::default()),
@@ -6457,7 +6458,7 @@ impl CircuitSim {
             .usb_parts
             .iter()
             .filter(kind)
-            .find(|p| p.dm == dm && p.dp == dp)?;
+            .find(|p| p.plugged && p.dm == dm && p.dp == dp)?;
         let volts = self.node_voltage(part.vbus) - self.node_voltage(part.gnd);
         let (id, grounded) = (part.id.clone(), part.gnd == 0);
         if !grounded {

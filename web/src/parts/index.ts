@@ -2,7 +2,7 @@ import { breadboardHalf } from "./breadboard";
 import { buzzerActive, buzzerPassive, led5mm, resistor, rgbLed, tactSwitch, tactSwitch6mm } from "./basic";
 import { nucleoF401re, nucleoSignal } from "./nucleo";
 import { dcMotor, ldr, potentiometer, servo, tempSensor } from "./analog";
-import { aht20, oledI2c, oledSpi, rtc, sdCard } from "./bus";
+import { aht20, oledI2c, oledSpi, rtc, sdCard, sdSocket } from "./bus";
 import { dht, neopixelMatrix, neopixelRing, neopixelStrip } from "./timing";
 import { ds18b20, keypad, lcdI2c, rotaryEncoder, sevenSegment, sevenSegment4, stepper, thermistor, ultrasonic } from "./more";
 import { irReceiver, max7219, mpu6050 } from "./tier6";
@@ -14,10 +14,11 @@ import { a4988, battery, bldcHall, bldcSensorless, bridge3ph, escBldc, l298n, st
 import { tftIli9341, tftSt7735 } from "./tft";
 import { max31855, max6675 } from "./thermocouple";
 import { TIER10 } from "./tier10";
+import { usbKeyboard, usbPc } from "./usb";
 import type { PartDef } from "./types";
 
 export const PARTS: PartDef[] = [nucleoF401re, breadboardHalf, led5mm, rgbLed, resistor, tactSwitch, buzzerActive, buzzerPassive,
-  potentiometer, ldr, tempSensor, servo, dcMotor, oledI2c, oledSpi, rtc, aht20, sdCard, neopixelStrip, neopixelRing, neopixelMatrix, dht,
+  potentiometer, ldr, tempSensor, servo, dcMotor, oledI2c, oledSpi, rtc, aht20, sdCard, sdSocket, usbPc, usbKeyboard, neopixelStrip, neopixelRing, neopixelMatrix, dht,
   sevenSegment, sevenSegment4, lcdI2c, keypad, rotaryEncoder, thermistor, ultrasonic, ds18b20, stepper,
   mpu6050, max7219, irReceiver, hc05, relay, hc595, hc165, tm1637, tm1637Keys, joystick, pir, bmp280, bme280,
   battery, stepperNema17, a4988, l298n, escBldc, bldcHall, bldcSensorless, bridge3ph, rfidRc522,

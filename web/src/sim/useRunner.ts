@@ -3,6 +3,7 @@ import type { DataPlaced, SwvData, SwvSettings } from "../run/swv";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
   BluetoothFrame,
+  UsbFrame,
   BreakpointSpec,
   DebugFile,
   DebugState,
@@ -42,6 +43,44 @@ export interface BtMessage {
 export interface BtChat {
   status: BluetoothFrame;
   messages: BtMessage[];
+}
+
+/** What is on the MCU's USB: its state and what the PC received. */
+export interface UsbTerminal {
+  status: UsbFrame;
+  text: string;
+  /** Bytes of a character not yet complete. */
+  rest: number[];
+}
+
+/** Fold one frame's USB reports into the terminals. */
+function mergeUsb(prev: Record<string, UsbTerminal>, frames: UsbFrame[]): Record<string, UsbTerminal> {
+  let changed = frames.length !== Object.keys(prev).length;
+  const next: Record<string, UsbTerminal> = {};
+  for (const f of frames) {
+    const old = prev[f.id];
+    const same = old && JSON.stringify({ ...old.status, received: [] }) === JSON.stringify({ ...f, received: [] });
+    if (same && f.received.length === 0) {
+      next[f.id] = old;
+      continue;
+    }
+    changed = true;
+    const bytes = [...(old?.rest ?? []), ...f.received];
+    // Keep the start of a UTF-8 character whose end is still to come.
+    let cut = bytes.length;
+    for (let i = 1; i <= Math.min(3, bytes.length); i++) {
+      const b = bytes[bytes.length - i];
+      if (b < 0x80) break;
+      if (b >= 0xc0) {
+        if (i < (b >= 0xf0 ? 4 : b >= 0xe0 ? 3 : 2)) cut = bytes.length - i;
+        break;
+      }
+    }
+    let text = old?.text ?? "";
+    for (const c of new TextDecoder().decode(new Uint8Array(bytes.slice(0, cut)))) text = c === "\b" ? text.slice(0, -1) : text + c;
+    next[f.id] = { status: { ...f, received: [] }, text: text.slice(-CONSOLE_LIMIT), rest: bytes.slice(cut) };
+  }
+  return changed ? next : prev;
 }
 
 /** Data passes between the MCU and the phone. */
@@ -142,6 +181,10 @@ export interface Runner {
   bluetoothSend(part: string, text: string): void;
   bluetoothConnect(part: string, on: boolean): void;
   clearBluetooth(part: string): void;
+  /** USB parts by id: the PC's view and its terminal, or the keyboard. */
+  usb: Record<string, UsbTerminal>;
+  usbSend(part: string, text: string): void;
+  clearUsb(part: string): void;
   readMemory(addr: number, len: number): void;
   /** The SD card in part `part` as a disk image (empty: no card). */
   sdImage(part: string): Promise<Uint8Array>;
@@ -252,6 +295,7 @@ export function useRunner(): Runner {
   const [consoleText, setConsole] = useState("");
   const [xmodem, setXmodem] = useState<XmodemTransfer | null>(null);
   const [bluetooth, setBluetooth] = useState<Record<string, BtChat>>({});
+  const [usb, setUsb] = useState<Record<string, UsbTerminal>>({});
   const bluetoothRef = useRef(bluetooth);
   bluetoothRef.current = bluetooth;
   const [memory, setMemory] = useState<{ addr: number; bytes: Uint8Array } | null>(null);
@@ -331,6 +375,7 @@ export function useRunner(): Runner {
       for (const m of msgs) xm = m.xmodem ?? xm;
       if (xm) setXmodem(xm);
       setBluetooth((b) => msgs.reduce((acc, m) => mergeBluetooth(acc, m.frame.bluetooth ?? []), b));
+      setUsb((u) => msgs.reduce((acc, m) => mergeUsb(acc, m.frame.usb ?? []), u));
       const c = cost.current;
       c.handler += performance.now() - t0;
       c.frames += msgs.length;
@@ -483,6 +528,8 @@ export function useRunner(): Runner {
       bluetoothConnect: (part: string, on: boolean) => send({ type: "bluetoothConnect", part, on }),
       clearBluetooth: (part: string) =>
         setBluetooth((b) => (b[part] ? { ...b, [part]: { ...b[part], messages: [] } } : b)),
+      usbSend: (part: string, text: string) => send({ type: "usb", part, text }),
+      clearUsb: (part: string) => setUsb((u) => (u[part] ? { ...u, [part]: { ...u[part], text: "" } } : u)),
       readMemory: (addr: number, len: number) => send({ type: "readMemory", addr, len }),
       sdImage: (part: string) =>
         new Promise<Uint8Array>((resolve) => {
@@ -534,7 +581,7 @@ export function useRunner(): Runner {
   }, [actions]);
 
   return {
-    ready, firmware, firmwareBytes, firmwareExample, loadError, running, speed, frame, console: consoleText, memory, bluetooth, xmodem,
+    ready, firmware, firmwareBytes, firmwareExample, loadError, running, speed, frame, console: consoleText, memory, bluetooth, usb, xmodem,
     debugFiles, breakpoints, pauseEvent, debugState, disasm, watch, assigned, watchpoints, swvPlaced, loadGen, ...actions,
   };
 }

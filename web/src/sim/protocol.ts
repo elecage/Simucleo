@@ -66,6 +66,30 @@ export interface BluetoothFrame {
   swapped: boolean;
 }
 
+/** A PC or a keyboard on the MCU's USB (`simucleo_nucleo::UsbStatus`). */
+export interface UsbFrame {
+  id: string;
+  keyboard: boolean;
+  /** Bytes the PC received in this frame. */
+  received: number[];
+  /** Movement of the board's mouse, and its buttons. */
+  mouse?: [number, number, number];
+  /** Text can be typed. */
+  ready: boolean;
+  /** What the PC says about the board. */
+  info?: {
+    state: "unplugged" | "enumerating" | "ready" | "failed";
+    /** The request that got no good answer. */
+    failedAt?: string;
+    vid: number;
+    pid: number;
+    manufacturer: string;
+    product: string;
+    serial: string;
+    class: "other" | "serial" | "keyboard" | "mouse" | "hid";
+  };
+}
+
 /** Level changes of a probed pin within one frame. */
 export interface ProbeFrame {
   name: string;
@@ -260,6 +284,8 @@ export interface SimFrame {
   rtos: RtosFrame | null;
   /** HC-05 modules in the circuit. */
   bluetooth: BluetoothFrame[];
+  /** USB parts in the circuit. */
+  usb: UsbFrame[];
   /** M37: flash sectors and the watchdog. */
   flash?: FlashFrame;
 }
@@ -292,6 +318,8 @@ export type ToWorker =
   /** M37: abort the XMODEM transfer (CAN CAN CAN). */
   | { type: "xmodemCancel" }
   | { type: "bluetooth"; part: string; text: string }
+  /** Into the PC's terminal, or on the keyboard. */
+  | { type: "usb"; part: string; text: string }
   | { type: "bluetoothConnect"; part: string; on: boolean }
   | { type: "readMemory"; addr: number; len: number }
   | { type: "sdImage"; part: string }

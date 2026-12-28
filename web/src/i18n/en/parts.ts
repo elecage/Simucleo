@@ -372,4 +372,18 @@ export const PARTS: Record<string, string> = {
   "온습도 센서 (DHT22/DHT11)": "Temperature & humidity sensor (DHT22/DHT11)",
   "단선 통신. MCU가 DATA를 Low로 잡았다 놓으면(DHT22 1 ms 이상, DHT11 18 ms 이상) 센서가 80 µs Low, 80 µs High 후 40비트(습도 16, 온도 16, 체크섬 8)를 보냅니다. 비트마다 50 µs Low 뒤 High가 약 27 µs면 0, 70 µs면 1. 모듈에 10 kΩ 풀업이 있습니다. 센서를 누르고 있으면 손가락 체온(약 {finger} °C)과 입김(습도 {breath} %)으로 값이 오르고, 떼면 원래대로 돌아옵니다.":
     "Single-wire protocol. When the MCU pulls DATA Low and releases it (DHT22 1 ms or more, DHT11 18 ms or more), the sensor answers with 80 µs Low, 80 µs High, then sends 40 bits (humidity 16, temperature 16, checksum 8). Each bit is 50 µs Low followed by High: about 27 µs means 0, 70 µs means 1. The module has a 10 kΩ pull-up. Hold the sensor down and your fingertip (about {finger} °C) and breath (humidity {breath} %) raise the readings; let go and they return.",
+  "장치 없음": "No device",
+  "장치 인식 중": "Setting up the device",
+  "장치 연결됨": "Device ready",
+  "인식 실패": "Device not recognized",
+  "케이블 뽑음": "Unplugged",
+  "USB 커넥터 (PC 연결)": "USB connector (to a PC)",
+  "MCU의 USB(OTG FS)를 PC에 연결하는 커넥터입니다. D−는 PA11, D+는 PA12, GND는 보드의 GND에 연결하세요. VBUS에서는 PC의 5V가 나오며, 펌웨어가 VBUS를 감지할 때만 PA9에 연결합니다. 보드가 ST-LINK로 전원을 받고 있으니 5V 핀에는 연결하지 마세요. PC는 장치를 인식한 뒤 시리얼 포트(CDC-ACM)와 키보드·마우스(HID)를 사용할 수 있고, PC 화면은 아래 'USB (PC)' 탭입니다. cable을 off로 바꾸면 케이블을 뽑습니다.": "A connector that takes the MCU's own USB (OTG FS) to a PC. Connect D− to PA11, D+ to PA12 and GND to the board's GND. VBUS carries the PC's 5 V; connect it to PA9 only when the firmware senses VBUS. The board is powered through the ST-LINK, so do not connect it to the 5V pin. Once the PC has recognized the device it can use a serial port (CDC-ACM) and a keyboard or mouse (HID); its screen is the 'USB (PC)' tab below. Set cable to off to unplug it.",
+  "VBUS (PC의 5V)": "VBUS (5 V from the PC)",
+  "VBUS (보드의 5V)": "VBUS (5 V from the board)",
+  "USB 키보드": "USB keyboard",
+  "보드를 USB 호스트로 쓸 때 연결하는 키보드입니다. D−는 PA11, D+는 PA12, VBUS는 5V, GND는 보드의 GND에 연결하세요. 풀스피드 HID 키보드(부트 프로토콜)로 동작하며, 펌웨어가 주소를 정하고 설정을 마친 뒤부터 누른 키를 보고합니다. 글자는 아래 'USB 키보드' 탭에서 입력합니다. 영문 자판이라 영문자·숫자·기호만 입력할 수 있습니다.": "A keyboard for the board as a USB host. Connect D− to PA11, D+ to PA12, VBUS to 5V and GND to the board's GND. It is a full-speed HID keyboard (boot protocol) and reports its keys once the firmware has given it an address and set it up. Type in the 'USB keyboard' tab below. It has a US layout, so it takes letters, digits and symbols only.",
+  "SD 카드 소켓 (SDIO)": "SD card socket (SDIO)",
+  "MCU의 SDIO에 직접 연결하는 SD 카드 소켓입니다. CLK는 PC12, CMD는 PD2, D0–D3은 PC8–PC11에 연결하세요. 데이터 선 네 개로 동시에 보내므로 SPI 방식의 SD 카드 모듈보다 훨씬 빠릅니다. 레귤레이터가 없으니 VCC는 3V3에 연결합니다. 카드 내용은 속성 창에서 디스크 이미지로 내려받거나 넣을 수 있습니다.": "An SD card socket wired straight to the MCU's SDIO. Connect CLK to PC12, CMD to PD2 and D0–D3 to PC8–PC11. It sends on four data lines at once, so it is much faster than an SD card module on SPI. It has no regulator: connect VCC to 3V3. The card's contents can be downloaded or loaded as a disk image in the properties panel.",
+  "SD 카드 소켓 {size} MB · SDIO": "SD card socket {size} MB · SDIO",
 };

@@ -129,4 +129,7 @@ export const DATA: Record<string, string> = {
   "모스 부호 연습기": "Morse code trainer",
   "메트로놈": "Metronome",
   "명령어로 부품 시험하기": "Command shell",
+  "SDIO SD 카드 — 4비트 버스의 속도": "SD card on SDIO — the speed of a 4-bit bus",
+  "USB 장치 — 보드가 PC의 시리얼 포트가 된다": "USB device — the board is a serial port of the PC",
+  "USB 호스트 — 키보드 읽기": "USB host — read a keyboard",
 };

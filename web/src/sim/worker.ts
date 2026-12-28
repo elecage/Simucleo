@@ -321,6 +321,10 @@ const handle = (e: MessageEvent<ToWorker>) => {
       sim.bluetoothSend(m.part, m.text);
       if (!running) sendFrame();
       break;
+    case "usb":
+      sim.usbSend(m.part, m.text);
+      if (!running) sendFrame();
+      break;
     case "bluetoothConnect":
       sim.bluetoothConnect(m.part, m.on);
       if (!running) sendFrame();

@@ -76,7 +76,7 @@ export const WARNINGS: Record<string, string> = {
   "클럭이 꺼진 {p}에 접근했습니다({bit|을/를} 먼저 설정하세요)": "{p} was accessed while its clock was off (set {bit} first)",
   "HCLK {mhz} MHz에는 플래시 웨이트 스테이트 {n}개가 필요한데 FLASH.ACR.LATENCY가 {l}입니다": "HCLK {mhz} MHz needs {n} flash wait states but FLASH.ACR.LATENCY is {l}",
   "MCO{n} 출력이 {mhz} MHz로 너무 빨라 시뮬레이션하지 못합니다. 프리스케일러나 더 느린 소스를 선택하세요": "MCO{n} runs at {mhz} MHz, too fast to be simulated: choose a prescaler or a slower source",
-  "I2S{n} 마스터 클럭이 {mhz} MHz로, 시뮬레이션하기에 너무 빠릅니다. 핀에는 파형이 나오지 않습니다": "The I2S{n} master clock runs at {mhz} MHz, too fast to be simulated: the pin shows no waveform",
+  "I2S{n} 마스터 클럭이 {mhz} MHz로, 시뮬레이션하기에 너무 빠릅니다. 핀에는 파형이 나오지 않습니다": "I2S_MCK{n} runs at {mhz} MHz, too fast to be simulated: choose a prescaler or a slower source",
   "I2S{n}에 클럭이 없습니다. I2SE를 켜기 전에 PLLI2S를 켜세요(RCC_CR의 PLLI2SON)": "I2S{n} has no clock: turn PLLI2S on (RCC_CR.PLLI2SON) before I2SE",
   "USART{n|이/가} 마지막 데이터 비트에 클럭을 내보내지 않습니다(CR2.LBCL = 0). CK에 연결된 부품이 바이트마다 한 비트를 놓칩니다": "USART{n} sends no clock pulse for the last data bit (CR2.LBCL is 0): the device on CK misses a bit of every byte",
   "백업 도메인(RTC, RCC_BDCR)에 쓴 값이 적용되지 않았습니다. PWR_CR.DBP가 0입니다(HAL_PWR_EnableBkUpAccess를 먼저 호출하세요)": "a write to the backup domain (RTC, RCC_BDCR) did nothing: PWR_CR.DBP is 0 (HAL_PWR_EnableBkUpAccess first)",
@@ -112,4 +112,9 @@ export const WARNINGS: Record<string, string> = {
   "DIVBYZERO: DIV_0_TRP가 설정된 상태에서 0으로 나눔": "DIVBYZERO: division by zero with DIV_0_TRP set",
   "FORCED: HardFault로 격상됨(해당 폴트의 핸들러가 꺼져 있음)": "FORCED: escalated to HardFault (the specific fault handler is disabled)",
   "VECTTBL: 벡터 테이블을 읽지 못함": "VECTTBL: vector table read failed",
+  "{user}에 48 MHz 클럭이 없습니다. PLL을 켜고 Q 출력(RCC_PLLCFGR의 PLLQ)을 설정하세요": "{user} has no 48 MHz clock: turn the PLL on and set its Q output (RCC_PLLCFGR.PLLQ)",
+  "SD: {id}의 CLK와 CMD가 서로 바뀌었습니다": "SD: CLK and CMD are swapped on {id}",
+  "{id}: SD 카드에는 3.3 V가 필요한데 {v} V입니다": "{id}: an SD card takes 3.3 V, not {v} V",
+  "USB: {id}의 D+와 D-가 서로 바뀌었습니다": "USB: D+ and D- are swapped on {id}",
+  "USB: {id}의 GND가 보드의 GND에 연결되지 않았습니다": "USB: GND of {id} is not connected to the board",
 };

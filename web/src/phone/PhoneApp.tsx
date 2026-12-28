@@ -35,7 +35,7 @@ import { drawingOf, pictureOf, saveProjectFile, slug } from "../run/ProjectMenu"
 import { useExamples } from "../run/RunControls";
 import { defaultScope, type ScopeSettings } from "../run/scopeSettings";
 import { XmodemSend, type SendFile, type UploadedFile } from "../run/XmodemSend";
-import { Console, Phone as BtPhone } from "../run/Terminals";
+import { Console, Phone as BtPhone, Usb, usbTabs } from "../run/Terminals";
 import { buildSchematic } from "../schematic/layout";
 import { SchematicView } from "../schematic/SchematicView";
 import { decodeShare, findFragment, type Received } from "../share/link";
@@ -1107,7 +1107,7 @@ const clearHash = async () => {
 };
 const NOTHING = defaultProject();
 const LIST_KEY = "phone.list";
-type Tab = "goals" | "lesson" | "wires" | "edit" | "operate" | "console" | "code" | "wave" | "debug" | "inside" | `bt:${string}`;
+type Tab = "goals" | "lesson" | "wires" | "edit" | "operate" | "console" | "code" | "wave" | "debug" | "inside" | `bt:${string}` | `usb:${string}`;
 
 interface BenchProps {
   runner: Runner;
@@ -1337,6 +1337,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
   const stoppedAt = !running && tab !== "debug" && /^(breakpoint|watchpoint)/.test(runner.pauseEvent.reason);
   const phones = Object.keys(runner.bluetooth).sort();
   const btPart = tab.startsWith("bt:") ? tab.slice(3) : null;
+  const usbPart = tab.startsWith("usb:") ? tab.slice(4) : null;
   const left = asks.filter((a) => !picks[a.wire.id]).length;
   const { firmware, firmwareExample, firmwareBytes } = runner;
   // The code is not what runs: changed since it was built, or never built and
@@ -1379,6 +1380,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
     ["operate", t("조작")],
     ["console", t("콘솔")],
     ...phones.map((id): [Tab, string] => [`bt:${id}`, phones.length > 1 ? t("블루투스 {id}", { id }) : t("블루투스")]),
+    ...usbTabs(runner),
     ...(opened.code ? [["code", t("코드")] as [Tab, string]] : []),
     ...(own && !opened.task ? [["goals", t("도전")] as [Tab, string]] : []),
     ...(lesson ? [] : [["edit", t("배선")] as [Tab, string]]),
@@ -1714,6 +1716,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
               </Console>
             )}
             {btPart && runner.bluetooth[btPart] && <BtPhone runner={runner} part={btPart} />}
+            {usbPart && runner.usb[usbPart] && <Usb runner={runner} part={usbPart} />}
           </div>
         )}
       </section>

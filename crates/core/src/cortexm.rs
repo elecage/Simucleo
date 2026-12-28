@@ -103,8 +103,30 @@ pub enum Fault {
     NoCoprocessor,
     Unaligned,
     DivByZero,
-    InstructionBus { addr: u32 },
-    PreciseBus { addr: u32 },
+    InstructionBus {
+        addr: u32,
+    },
+    PreciseBus {
+        addr: u32,
+    },
+    /// The MPU (or the memory map) does not let this code be executed.
+    InstructionAccess {
+        addr: u32,
+    },
+    /// The MPU does not allow this data access.
+    DataAccess {
+        addr: u32,
+    },
+    /// The MPU does not allow the unstacking of an exception return.
+    UnstackAccess,
+}
+
+/// What an access does, for the MPU's permissions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MpuAccess {
+    Read,
+    Write,
+    Execute,
 }
 
 impl Fault {
@@ -119,6 +141,9 @@ impl Fault {
             Fault::DivByZero => (exc::USAGE_FAULT, 1 << 25),
             Fault::InstructionBus { .. } => (exc::BUS_FAULT, 1 << 8),
             Fault::PreciseBus { .. } => (exc::BUS_FAULT, (1 << 9) | (1 << 15)),
+            Fault::UnstackAccess => (exc::MEM_MANAGE, 1 << 3),
+            Fault::InstructionAccess { .. } => (exc::MEM_MANAGE, 1 << 0),
+            Fault::DataAccess { .. } => (exc::MEM_MANAGE, (1 << 1) | (1 << 7)),
         }
     }
 }
@@ -236,7 +261,14 @@ pub struct CortexM {
     pub fpccr: u32,
     pub fpcar: u32,
     pub fpdscr: u32,
-    mpu: [u32; 8],
+    /// MPU_CTRL: ENABLE, HFNMIENA, PRIVDEFENA.
+    mpu_ctrl: u32,
+    /// MPU_RNR: the region that RBAR and RASR show.
+    mpu_rnr: u32,
+    /// (RBAR address, RASR) of the eight regions.
+    mpu_regions: [(u32, u32); 8],
+    /// MPU_CTRL.ENABLE: accesses must be checked ([`CortexM::mpu_allows`]).
+    pub mpu_on: bool,
 
     pub systick: SysTick,
 
@@ -313,7 +345,10 @@ impl CortexM {
             fpccr: 0xC000_0000, // ASPEN | LSPEN
             fpcar: 0,
             fpdscr: 0,
-            mpu: [0; 8],
+            mpu_ctrl: 0,
+            mpu_rnr: 0,
+            mpu_regions: [(0, 0); 8],
+            mpu_on: false,
             systick: SysTick {
                 clksource: false,
                 ..Default::default()
@@ -621,7 +656,7 @@ impl CortexM {
         let (class, bit) = fault.class();
         match fault {
             Fault::PreciseBus { addr } => self.bfar = addr,
-            Fault::InstructionBus { .. } => {}
+            Fault::DataAccess { addr } => self.mmfar = addr,
             _ => {}
         }
         self.cfsr |= bit;
@@ -654,6 +689,82 @@ impl CortexM {
         } else {
             self.escalate(regs)
         }
+    }
+
+    // ----------------------------------------------------------------- MPU
+
+    /// Whether the enabled MPU lets an access of `bytes` at `addr` through.
+    /// `negative`: the priority is that of NMI, HardFault or FAULTMASK, at
+    /// which the MPU only works with HFNMIENA.
+    pub fn mpu_allows(
+        &self,
+        addr: u32,
+        bytes: u32,
+        access: MpuAccess,
+        privileged: bool,
+        negative: bool,
+    ) -> bool {
+        let first = self.mpu_allows_byte(addr, access, privileged, negative);
+        let last = addr.wrapping_add(bytes - 1);
+        // (An unaligned access may reach into the next region.)
+        first
+            && (last >> 5 == addr >> 5 || self.mpu_allows_byte(last, access, privileged, negative))
+    }
+
+    fn mpu_allows_byte(
+        &self,
+        addr: u32,
+        access: MpuAccess,
+        privileged: bool,
+        negative: bool,
+    ) -> bool {
+        // The private peripheral bus has the default map, always.
+        if !self.mpu_on || addr >> 20 == 0xE00 || (negative && self.mpu_ctrl & 2 == 0) {
+            return access != MpuAccess::Execute || executable_by_default(addr);
+        }
+        // The matching region with the highest number decides.
+        for &(base, rasr) in self.mpu_regions.iter().rev() {
+            if rasr & 1 == 0 {
+                continue;
+            }
+            // SIZE n: 2^(n + 1) bytes, at least 32.
+            let bits = ((rasr >> 1) & 31).max(4) + 1;
+            let mask = if bits == 32 { 0 } else { u32::MAX << bits };
+            if addr & mask != base & mask {
+                continue;
+            }
+            // Eighths of a region of 256 bytes or more can be switched off.
+            if bits >= 8 && rasr >> 8 >> ((addr >> (bits - 3)) & 7) & 1 != 0 {
+                continue;
+            }
+            let (read, write) = match ((rasr >> 24) & 7, privileged) {
+                (1, true) | (2, true) | (3, _) => (true, true),
+                (2, false) | (5, true) | (6, _) | (7, _) => (true, false),
+                _ => (false, false),
+            };
+            return match access {
+                MpuAccess::Read => read,
+                MpuAccess::Write => write,
+                MpuAccess::Execute => read && rasr >> 28 & 1 == 0 && addr >> 29 != 7,
+            };
+        }
+        // No region: the default map, for privileged code with PRIVDEFENA.
+        privileged
+            && self.mpu_ctrl & 4 != 0
+            && (access != MpuAccess::Execute || executable_by_default(addr))
+    }
+
+    /// Whether the stack frame of an exception entry (written) or return
+    /// (read) passes the MPU.
+    fn mpu_allows_frame(&self, regs: &Registers, frame: u32, size: u32, access: MpuAccess) -> bool {
+        if !self.mpu_on {
+            return true;
+        }
+        let handler = regs.xpsr & psr::IPSR_MASK != 0;
+        let privileged = handler || regs.control & control::NPRIV == 0;
+        let negative = self.execution_priority(regs) < 0;
+        (0..size / 4)
+            .all(|i| self.mpu_allows(frame.wrapping_add(4 * i), 4, access, privileged, negative))
     }
 
     // ----------------------------------------------------- entry and return
@@ -691,10 +802,12 @@ impl CortexM {
             return_addr,
             stacked_xpsr,
         ];
-        let mut ok = words.iter().enumerate().all(|(i, w)| {
-            bus.write(frame + 4 * i as u32, AccessSize::Word, *w)
-                .is_ok()
-        });
+        let guarded = !self.mpu_allows_frame(regs, frame, frame_size, MpuAccess::Write);
+        let mut ok = !guarded
+            && words.iter().enumerate().all(|(i, w)| {
+                bus.write(frame + 4 * i as u32, AccessSize::Word, *w)
+                    .is_ok()
+            });
         if fpca && ok {
             for i in 0..16 {
                 ok &= bus
@@ -714,7 +827,17 @@ impl CortexM {
         }
 
         let mut number = number;
-        if !ok {
+        if guarded {
+            // The MPU stopped the stacking: MemManage MSTKERR.
+            self.cfsr |= 1 << 4;
+            let enabled = self.shcsr_enables & (1 << 16) != 0;
+            let exec = self.execution_priority(regs);
+            number = if enabled && self.group(self.raw_priority(exc::MEM_MANAGE)) < exec {
+                exc::MEM_MANAGE
+            } else {
+                self.escalate(regs)?
+            };
+        } else if !ok {
             // Stacking error: BusFault STKERR, escalated as usual.
             self.cfsr |= 1 << 12;
             number = self.escalate(regs).unwrap_or(exc::HARD_FAULT);
@@ -777,6 +900,15 @@ impl CortexM {
         let use_psp = exc_return & 0b0100 != 0;
         let fp_frame = exc_return & 0x10 == 0;
         let frame = if use_psp { regs.psp } else { regs.msp };
+        // (Unstacked with the privilege of the code returned to.)
+        let mut to = regs.clone();
+        if to_thread {
+            to.xpsr &= !psr::IPSR_MASK;
+        }
+        let bytes = if fp_frame { 0x68 } else { 0x20 };
+        if !self.mpu_allows_frame(&to, frame, bytes, MpuAccess::Read) {
+            return Err(Fault::UnstackAccess);
+        }
         let mut words = [0u32; 8];
         for (i, w) in words.iter_mut().enumerate() {
             *w = bus
@@ -984,7 +1116,17 @@ impl CortexM {
             0xE000_ED70 => 0x0131_0132,
             0xE000_ED88 => self.cpacr,
             0xE000_ED90 => 0x0000_0800, // MPU_TYPE: 8 regions
-            0xE000_ED94..=0xE000_EDB0 => self.mpu[((addr - 0xE000_ED94) / 4) as usize],
+            0xE000_ED94 => self.mpu_ctrl,
+            0xE000_ED98 => self.mpu_rnr,
+            // RBAR and RASR, and their aliases A1–A3.
+            0xE000_ED9C..=0xE000_EDB8 => {
+                let (base, rasr) = self.mpu_regions[self.mpu_rnr as usize];
+                if (addr - 0xE000_ED9C) & 4 == 0 {
+                    base | self.mpu_rnr
+                } else {
+                    rasr
+                }
+            }
             0xE000_EDF0 => 0,
             0xE000_EDFC => self.demcr,
             0xE000_EF34 => self.fpccr,
@@ -1117,9 +1259,21 @@ impl CortexM {
             0xE000_ED34 => self.mmfar = merge(self.mmfar),
             0xE000_ED38 => self.bfar = merge(self.bfar),
             0xE000_ED88 => self.cpacr = merge(self.cpacr) & (0xF << 20),
-            0xE000_ED94..=0xE000_EDB0 => {
-                let i = ((addr - 0xE000_ED94) / 4) as usize;
-                self.mpu[i] = merge(self.mpu[i]);
+            0xE000_ED94 => {
+                self.mpu_ctrl = merge(self.mpu_ctrl) & 7;
+                self.mpu_on = self.mpu_ctrl & 1 != 0;
+            }
+            0xE000_ED98 => self.mpu_rnr = merge(self.mpu_rnr) & 7,
+            0xE000_ED9C..=0xE000_EDB8 => {
+                if (addr - 0xE000_ED9C) & 4 == 0 {
+                    if v & 0x10 != 0 {
+                        self.mpu_rnr = v & 7; // VALID: REGION goes to RNR
+                    }
+                    self.mpu_regions[self.mpu_rnr as usize].0 = v & !0x1F;
+                } else {
+                    let r = &mut self.mpu_regions[self.mpu_rnr as usize].1;
+                    *r = merge(*r) & 0x173F_FF3F;
+                }
             }
             0xE000_EDF0 => {}
             0xE000_EDFC => {
@@ -1175,10 +1329,79 @@ pub fn sync_sp_banks(regs: &mut Registers) {
     }
 }
 
+/// The default memory map: no code from the peripheral, device and system
+/// regions.
+pub fn executable_by_default(addr: u32) -> bool {
+    !matches!(addr >> 29, 2 | 5 | 6 | 7)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::bus::Memory;
+
+    #[test]
+    fn mpu_regions_permissions_and_subregions() {
+        use MpuAccess::*;
+        let mut m = CortexM::new();
+        let set = |m: &mut CortexM, n: u32, base: u32, rasr: u32| {
+            m.write(0xE000_ED9C, AccessSize::Word, base | 0x10 | n)
+                .unwrap();
+            m.write(0xE000_EDA0, AccessSize::Word, rasr).unwrap();
+        };
+        // 0: 64 KB of RAM for all. 1: its first 32 bytes, nobody.
+        set(&mut m, 0, 0x2000_0000, 3 << 24 | 15 << 1 | 1);
+        set(&mut m, 1, 0x2000_0000, 4 << 1 | 1);
+        // 2: 256 bytes, privileged writes, all read, no code; eighth 1 off.
+        set(
+            &mut m,
+            2,
+            0x2000_1000,
+            1 << 28 | 2 << 24 | 1 << 9 | 7 << 1 | 1,
+        );
+        assert_eq!(m.read(0xE000_ED9C, AccessSize::Word).unwrap(), 0x2000_1002);
+        assert!(m.mpu_allows(0x2000_0000, 4, Write, false, false), "off");
+        m.write(0xE000_ED94, AccessSize::Word, 1).unwrap();
+        assert!(!m.mpu_allows(0x2000_0000, 4, Read, true, false));
+        assert!(m.mpu_allows(0x2000_0000, 4, Read, true, true), "HardFault");
+        assert!(m.mpu_allows(0x2000_0020, 4, Write, false, false));
+        assert!(
+            !m.mpu_allows(0x2000_001E, 4, Write, false, false),
+            "straddles"
+        );
+        assert!(m.mpu_allows(0x2000_1000, 4, Write, true, false));
+        assert!(m.mpu_allows(0x2000_1000, 4, Read, false, false));
+        assert!(!m.mpu_allows(0x2000_1000, 4, Write, false, false));
+        assert!(!m.mpu_allows(0x2000_1000, 2, Execute, true, false));
+        assert!(
+            m.mpu_allows(0x2000_1020, 4, Write, false, false),
+            "region 0"
+        );
+        // Outside: only privileged code with PRIVDEFENA.
+        assert!(!m.mpu_allows(0x4002_0000, 4, Read, true, false));
+        m.write(0xE000_ED94, AccessSize::Word, 5).unwrap();
+        assert!(m.mpu_allows(0x4002_0000, 4, Read, true, false));
+        assert!(!m.mpu_allows(0x4002_0000, 4, Read, false, false));
+        assert!(!m.mpu_allows(0x4002_0000, 2, Execute, true, false));
+    }
+
+    /// An interrupt whose frame would run into a guard region: MSTKERR.
+    #[test]
+    fn mpu_guard_below_the_stack_catches_the_stacking() {
+        let mut m = CortexM::new();
+        let mut bus = Ram(Memory::new(0x2000_0000, 0x1000, true));
+        m.vtor = 0x2000_0000;
+        m.write(0xE000_ED9C, AccessSize::Word, 0x2000_0800 | 0x10)
+            .unwrap();
+        m.write(0xE000_EDA0, AccessSize::Word, 4 << 1 | 1).unwrap();
+        m.write(0xE000_ED94, AccessSize::Word, 5).unwrap();
+        m.shcsr_enables = 1 << 16;
+        let mut regs = thread_regs(0x2000_0830);
+        m.exception_entry(&mut regs, &mut bus, exc::IRQ0 + 28, 0x0800_0100)
+            .unwrap();
+        assert_eq!(regs.xpsr & psr::IPSR_MASK, exc::MEM_MANAGE as u32);
+        assert_eq!(m.cfsr, 1 << 4);
+    }
 
     struct Ram(Memory);
     impl Bus for Ram {

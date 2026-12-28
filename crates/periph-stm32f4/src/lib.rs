@@ -95,6 +95,16 @@ pub enum Event {
     Rtc {
         gen: u32,
     },
+    /// An edge of the clock output MCO1 or MCO2.
+    Mco {
+        idx: u8,
+        gen: u32,
+    },
+    /// 16 bytes of a memory-to-memory DMA transfer are through.
+    Dma {
+        idx: u8,
+        gen: u32,
+    },
 }
 
 /// Something the firmware did that would misbehave on real hardware.
@@ -116,7 +126,27 @@ pub enum Warning {
     FlashWrite { fault: FlashFault },
     /// A write to the RTC or RCC_BDCR while PWR_CR.DBP protects them.
     BackupLocked,
+    /// A clock output (1 = MCO1) too fast for its edges to be shown: the
+    /// pin stays low here.
+    McoTooFast { output: u8, hz: u32 },
 }
+
+/// A clock output pin.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Mco {
+    /// Periods per core cycle.
+    rate: f64,
+    /// Someone sees the pin: its edges are run.
+    seen: bool,
+    level: bool,
+    gen: u32,
+    /// Where the edges are counted from, and how many there were.
+    start: Cycles,
+    edges: u64,
+}
+
+/// (port, pin) of MCO1 and MCO2 (AF0).
+const MCO_PINS: [(u8, u8); 2] = [(0, 8), (2, 9)];
 
 impl std::fmt::Display for Warning {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -128,6 +158,11 @@ impl std::fmt::Display for Warning {
                 f,
                 "HCLK {:.0} MHz needs {required} flash wait states but FLASH.ACR.LATENCY is {latency}",
                 *hclk as f64 / 1e6
+            ),
+            Warning::McoTooFast { output, hz } => write!(
+                f,
+                "MCO{output} runs at {:.1} MHz, too fast to be simulated: choose a prescaler or a slower source",
+                *hz as f64 / 1e6
             ),
             Warning::BackupLocked => write!(
                 f,
@@ -553,6 +588,7 @@ pub struct Stm32f401Bus {
     /// A DMA transfer is being made (its register accesses must not start
     /// another round).
     dma_busy: bool,
+    mco: [Mco; 2],
     /// TIM1, TIM2, TIM3, TIM4, TIM5, TIM9, TIM10, TIM11.
     pub timers: [Timer; 8],
     /// Firmware read a register whose value changes with time alone (a
@@ -619,6 +655,7 @@ impl Stm32f401Bus {
             spi: SPIS.map(|c| Spi::new(c.name, c.irq)),
             dma: [Dma::new(0), Dma::new(1)],
             dma_busy: false,
+            mco: Default::default(),
             timers: TIMERS.map(Timer::new),
             time_read: false,
             levels: [0; 8],
@@ -822,6 +859,13 @@ impl Stm32f401Bus {
                 }
             }
         }
+        for (m, (port, pin)) in self.mco.iter().zip(MCO_PINS) {
+            let g = &self.gpio[port as usize];
+            if g.mode(pin) == gpio::PinMode::Alternate && g.af(pin) == 0 {
+                want[port as usize].0 |= 1 << pin;
+                want[port as usize].1 |= (m.level as u16) << pin;
+            }
+        }
         for (port, (driven, out)) in want.into_iter().enumerate() {
             let g = &self.gpio[port];
             if g.af_driven == driven && g.af_out & driven == out {
@@ -847,6 +891,75 @@ impl Stm32f401Bus {
         self.update_break_input(time);
         self.update_trigger_levels(time);
         self.circuit_update(time);
+    }
+
+    /// The clock outputs' source, pin or audience may have changed.
+    fn update_mco(&mut self) {
+        for (i, (port, pin)) in MCO_PINS.into_iter().enumerate() {
+            let g = &self.gpio[port as usize];
+            let routed = g.mode(pin) == gpio::PinMode::Alternate && g.af(pin) == 0;
+            let seen =
+                routed && (self.probed((port, pin)) || self.circuit_pins.contains(&(port, pin)));
+            let hz = if routed && !self.stopped {
+                self.rcc.mco_hz(i)
+            } else {
+                0.0
+            };
+            let hclk = self.clocks.hclk as f64;
+            let slow = hz * 4.0 <= hclk;
+            if seen && !slow {
+                self.warnings.insert(Warning::McoTooFast {
+                    output: i as u8 + 1,
+                    hz: hz as u32,
+                });
+            }
+            let run = seen && slow && hz > 0.0;
+            let m = &mut self.mco[i];
+            let rate = if run { hz / hclk } else { 0.0 };
+            if m.rate == rate && m.seen == run {
+                continue;
+            }
+            *m = Mco {
+                rate,
+                seen: run,
+                level: m.level && run,
+                gen: m.gen.wrapping_add(1),
+                start: self.now,
+                edges: 0,
+            };
+            self.schedule_mco(i);
+            self.apply_af(self.now);
+        }
+    }
+
+    fn schedule_mco(&mut self, i: usize) {
+        let m = &self.mco[i];
+        if m.seen {
+            let after = (m.edges + 1) as f64 / (2.0 * m.rate);
+            let (at, gen) = (m.start + after.round() as Cycles, m.gen);
+            self.sched.schedule_at(at, Event::Mco { idx: i as u8, gen });
+        }
+    }
+
+    fn mco_edge(&mut self, i: usize, at: Cycles) {
+        let m = &mut self.mco[i];
+        m.level = !m.level;
+        m.edges += 1;
+        let level = m.level;
+        self.schedule_mco(i);
+        // (Shorter than `apply_af`, which looks at every output.)
+        let (port, pin) = MCO_PINS[i];
+        let g = &mut self.gpio[port as usize];
+        g.af_out = g.af_out & !(1 << pin) | (level as u16) << pin;
+        let level = g.driven(pin);
+        self.pin_events.push(PinEvent {
+            time: at,
+            port,
+            pin,
+            level,
+        });
+        self.refresh_port(port as usize, at);
+        self.circuit_update(at);
     }
 
     /// TIM1's break input follows its pin (PA6 or PB12 in AF1).
@@ -970,6 +1083,7 @@ impl Stm32f401Bus {
             }
         }
         self.circuit_pins = pins;
+        self.update_mco();
         self.circuit_update_forced(self.now);
     }
 
@@ -1085,6 +1199,7 @@ impl Stm32f401Bus {
     /// its TX or RX can be routed to (call after changing `probe_mask`; the
     /// routing is looked up when the frames are taken).
     pub fn sync_wire_logging(&mut self) {
+        self.update_mco();
         for i in 0..self.usart.len() {
             let on = USART_PINS
                 .iter()
@@ -1364,6 +1479,12 @@ impl Stm32f401Bus {
             t.reset(now);
         }
         self.regs.clear();
+        for m in &mut self.mco {
+            *m = Mco {
+                gen: m.gen.wrapping_add(1),
+                ..Default::default()
+            };
+        }
         self.update_timer_gates();
         self.update_adc_gate();
         self.sync_levels();
@@ -1432,6 +1553,7 @@ impl Stm32f401Bus {
         }
         self.update_timer_gates();
         self.update_adc_gate();
+        self.update_mco();
         self.retime_wwdg(self.now);
     }
 
@@ -1641,6 +1763,17 @@ impl Stm32f401Bus {
                         }
                     }
                 }
+                Event::Mco { idx, gen } => {
+                    if self.mco[idx as usize].gen == gen {
+                        self.mco_edge(idx as usize, at);
+                    }
+                }
+                Event::Dma { idx, gen } => {
+                    let d = idx as usize;
+                    if self.dma[d].gen == gen {
+                        self.copy_step(d, at);
+                    }
+                }
                 Event::Rtc { gen } => {
                     if self.rtc.gen == gen {
                         self.update_rtc(at);
@@ -1716,55 +1849,24 @@ impl Stm32f401Bus {
             return;
         }
         self.dma_busy = true;
-        // A runaway (memory-to-memory of 65535 items, a peripheral that
-        // keeps requesting) is bounded per round.
+        // A runaway (a peripheral that keeps requesting) is bounded per round.
         for _ in 0..200_000 {
             let mut moved = false;
             for d in 0..2 {
                 for i in 0..8 {
-                    if !self.dma[d].streams[i].enabled() {
-                        continue;
+                    if self.dma[d].streams[i].stopped {
+                        self.dma_with(d, i, |s, port| s.flush(port));
                     }
-                    let reqs = self.dma[d].requests(i);
-                    let m2m = self.dma[d].streams[i].dir() == 2;
-                    if !m2m && !reqs.iter().any(|&r| self.dma_request_active(r)) {
-                        continue;
+                    if self.dma[d].streams[i].wants_data() {
+                        self.dma_with(d, i, |s, port| s.refill(port).map(|()| 0));
                     }
-                    let t = self.dma[d].next_transfer(i);
-                    let size = match t.bytes {
-                        1 => AccessSize::Byte,
-                        2 => AccessSize::Half,
-                        _ => AccessSize::Word,
-                    };
-                    let ok = match self.read_inner(t.src, size) {
-                        Ok(v) => self.write_inner(t.dst, size, v).is_ok(),
-                        Err(_) => false,
-                    };
-                    let last = self.dma[d].streams[i].ndtr == 1;
-                    // Timer requests are events: one transfer serves one.
-                    for r in reqs {
-                        match r {
-                            Request::Adc1 if last => self.adc.dma_last(),
-                            Request::SpiTx(n) if last => self.spi[n as usize].dma_tx_end(),
-                            Request::TimUp(tm) => self.timers[tm as usize].dma_req &= !1,
-                            Request::TimCh(tm, c) => self.timers[tm as usize].dma_req &= !(2 << c),
-                            Request::TimTrig(tm) => {
-                                self.timers[tm as usize].dma_req &= !timer::DMA_TRIG
-                            }
-                            Request::TimCom(tm) => {
-                                self.timers[tm as usize].dma_req &= !timer::DMA_COM
-                            }
-                            _ => {}
-                        }
-                    }
-                    self.dma[d].advance(i, ok);
-                    if self.dma[d].streams[i].ndtr == 1 {
-                        for r in self.dma[d].requests(i) {
-                            if let Request::I2cRx(n) = r {
-                                self.i2c[n as usize].dma_next_is_last();
-                            }
-                        }
-                    }
+                }
+                let next = self.dma[d].arbitrate(|i| {
+                    self.dma[d].streams[i].dir() != 2
+                        && self.dma[d].requests(i).any(|r| self.dma_request_active(r))
+                });
+                if let Some(i) = next {
+                    self.dma_serve(d, i);
                     moved = true;
                 }
             }
@@ -1772,7 +1874,91 @@ impl Stm32f401Bus {
                 break;
             }
         }
+        for d in 0..2 {
+            self.schedule_copy(d, self.now);
+        }
         self.dma_busy = false;
+    }
+
+    /// Let stream `i` use the bus.
+    fn dma_with(
+        &mut self,
+        d: usize,
+        i: usize,
+        f: impl FnOnce(&mut dma::Stream, &mut dyn dma::Port) -> Option<u32>,
+    ) {
+        struct Port<'a>(&'a mut Stm32f401Bus);
+        fn size(bytes: u32) -> AccessSize {
+            match bytes {
+                1 => AccessSize::Byte,
+                2 => AccessSize::Half,
+                _ => AccessSize::Word,
+            }
+        }
+        impl dma::Port for Port<'_> {
+            fn read(&mut self, addr: u32, bytes: u32) -> Option<u32> {
+                self.0.read_inner(addr, size(bytes)).ok()
+            }
+            fn write(&mut self, addr: u32, bytes: u32, value: u32) -> Option<()> {
+                self.0.write_inner(addr, size(bytes), value).ok()
+            }
+        }
+        let mut s = self.dma[d].streams[i].clone();
+        let flags = f(&mut s, &mut Port(self));
+        self.dma[d].served(i, s, flags);
+    }
+
+    /// Serve the active request of stream `i`.
+    fn dma_serve(&mut self, d: usize, i: usize) {
+        let block = self.dma[d].streams[i].ndtr;
+        self.dma_with(d, i, |s, port| s.serve(port));
+        let left = self.dma[d].streams[i].ndtr;
+        let last = left == 0 || left >= block;
+        // Timer requests are events: one transfer serves one.
+        for r in self.dma[d].requests(i) {
+            match r {
+                Request::Adc1 if last => self.adc.dma_last(),
+                Request::SpiTx(n) if last => self.spi[n as usize].dma_tx_end(),
+                Request::TimUp(tm) => self.timers[tm as usize].dma_req &= !1,
+                Request::TimCh(tm, c) => self.timers[tm as usize].dma_req &= !(2 << c),
+                Request::TimTrig(tm) => self.timers[tm as usize].dma_req &= !timer::DMA_TRIG,
+                Request::TimCom(tm) => self.timers[tm as usize].dma_req &= !timer::DMA_COM,
+                Request::I2cRx(n) if left == 1 => self.i2c[n as usize].dma_next_is_last(),
+                _ => {}
+            }
+        }
+    }
+
+    /// Schedule the next 16 bytes of a memory-to-memory transfer.
+    fn schedule_copy(&mut self, d: usize, now: Cycles) {
+        if self.dma[d].copying {
+            return;
+        }
+        let copy = |i: usize| self.dma[d].streams[i].dir() == 2;
+        if let Some(i) = self.dma[d].arbitrate(copy) {
+            let at = now + self.dma[d].streams[i].copy_cycles();
+            let gen = self.dma[d].gen;
+            self.dma[d].copying = true;
+            let idx = d as u8;
+            self.sched.schedule_at(at, Event::Dma { idx, gen });
+        }
+    }
+
+    fn copy_step(&mut self, d: usize, at: Cycles) {
+        self.dma[d].copying = false;
+        let next = self.dma[d].arbitrate(|i| self.dma[d].streams[i].dir() == 2);
+        if let Some(i) = next {
+            self.dma_with(d, i, |s, port| {
+                let mut flags = 0;
+                let items = 16 / s.item();
+                let end = s.ndtr.saturating_sub(items);
+                while flags & dma::TCIF == 0 && s.ndtr > end {
+                    flags |= s.serve(port)?;
+                }
+                Some(flags)
+            });
+        }
+        self.schedule_copy(d, at);
     }
 
     /// Characters typed into the terminal attached to a USART (0 = USART1,
@@ -2173,6 +2359,7 @@ impl Stm32f401Bus {
             }
             self.gpio[port].write(off, value, lanes, self.now, &mut self.pin_events);
             if matches!(off, 0x00 | 0x20 | 0x24) {
+                self.update_mco();
                 self.apply_af(self.now);
             }
             self.refresh_port(port, self.now);
@@ -2206,6 +2393,9 @@ impl Stm32f401Bus {
                 }
                 if matches!(off, 0x00 | 0x08 | 0x70 | 0x74) {
                     self.retime_rtc(self.now);
+                }
+                if matches!(off, 0x00 | 0x04 | 0x08 | 0x70 | 0x84) {
+                    self.update_mco();
                 }
                 if off == 0x40 {
                     self.retime_wwdg(self.now);
@@ -2842,6 +3032,81 @@ mod tests {
         bus.write(map::RCC_BASE + 0x10, AccessSize::Word, 1)
             .unwrap(); // GPIOARST
         assert_eq!(bus.read_u32(map::GPIOA_BASE).unwrap(), 0xA800_0000);
+    }
+
+    #[test]
+    fn mco_puts_a_clock_on_its_pin_when_someone_looks() {
+        let mut bus = Stm32f401Bus::new();
+        bus.write(map::RCC_BASE + 0x30, AccessSize::Word, 1)
+            .unwrap();
+        // HSI (16 MHz, also HCLK) on PA8, not divided: too fast to show.
+        bus.write(map::GPIOA_BASE, AccessSize::Word, 0xA802_0000)
+            .unwrap();
+        assert_eq!(bus.next_deadline(), None, "nobody looks");
+        bus.probe_mask[0] = 1 << 8;
+        bus.sync_wire_logging();
+        let hz = 16_000_000;
+        assert!(bus
+            .warnings
+            .contains(&Warning::McoTooFast { output: 1, hz }));
+        // Divided by 5: 3.2 MHz, 5 cycles a period.
+        bus.write(map::RCC_BASE + 0x08, AccessSize::Word, 7 << 24)
+            .unwrap();
+        bus.pin_events.clear();
+        bus.run_events(50);
+        let rises = |b: &Stm32f401Bus| {
+            let up = |e: &&PinEvent| e.level == Some(true);
+            b.pin_events.iter().filter(up).count()
+        };
+        assert_eq!(rises(&bus), 10);
+        // LSE: nothing before it runs, then 32.768 kHz.
+        bus.write(map::RCC_BASE + 0x08, AccessSize::Word, 1 << 21)
+            .unwrap();
+        bus.pin_events.clear();
+        bus.now = 1000;
+        bus.run_events(1000);
+        assert_eq!(rises(&bus), 0);
+        bus.write(map::RCC_BASE + 0x40, AccessSize::Word, 1 << 28)
+            .unwrap();
+        bus.write(map::PWR_BASE, AccessSize::Word, 1 << 8).unwrap();
+        bus.write(map::RCC_BASE + 0x70, AccessSize::Word, 1)
+            .unwrap();
+        bus.pin_events.clear();
+        bus.run_events(1000 + 1_600_000);
+        assert_eq!(rises(&bus), 3277);
+    }
+
+    #[test]
+    fn a_memory_to_memory_transfer_takes_its_bus_cycles() {
+        let mut bus = Stm32f401Bus::new();
+        bus.write(map::RCC_BASE + 0x30, AccessSize::Word, 1 << 22)
+            .unwrap();
+        for i in 0..64 {
+            bus.write(0x2000_0000 + 4 * i, AccessSize::Word, i * 3)
+                .unwrap();
+        }
+        // DMA2 stream 1: 64 words, both pointers incremented, FIFO.
+        let s1 = 0x4002_6400 + 0x10 + 0x18;
+        for (reg, v) in [
+            (0x04, 64),
+            (0x08, 0x2000_0000),
+            (0x0C, 0x2000_1000),
+            (0x14, 0x27),
+            (0x00, 2 << 13 | 2 << 11 | 1 << 10 | 1 << 9 | 2 << 6 | 1),
+        ] {
+            bus.write(s1 + reg, AccessSize::Word, v).unwrap();
+        }
+        assert!(bus.dma[1].streams[1].enabled(), "on its way");
+        while let Some(at) = bus.next_deadline().filter(|&at| at < 16 * 24) {
+            bus.run_events(at);
+        }
+        assert_eq!(bus.dma[1].streams[1].ndtr, 4);
+        bus.run_events(16 * 24);
+        assert!(!bus.dma[1].streams[1].enabled());
+        assert_ne!(bus.dma[1].flags(1) & dma::TCIF, 0);
+        for i in 0..64 {
+            assert_eq!(bus.read_u32(0x2000_1000 + 4 * i).unwrap(), i * 3);
+        }
     }
 
     #[test]

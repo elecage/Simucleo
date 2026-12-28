@@ -644,6 +644,8 @@ impl ArmV7M {
             if !p && !w {
                 return Err(Fault::UndefInstr.into());
             }
+            // P 1, U 1, W 0: LDRT, STRT and their kin.
+            self.unpriv = p && u && !w;
             let imm = hw2 & 0xFF;
             let base = self.reg(rn);
             let off = if u {

@@ -17,7 +17,9 @@ mod thumb32;
 use std::collections::BTreeSet;
 
 use simucleo_core::bus::{AccessSize, Bus, BusError};
-use simucleo_core::cortexm::{control, exc, psr, CortexM, Fault, Lockup};
+use simucleo_core::cortexm::{
+    control, exc, executable_by_default, psr, CortexM, Fault, Lockup, MpuAccess,
+};
 use simucleo_core::cpu::{CpuBackend, Registers, RunResult, StopReason, Watchpoint};
 use simucleo_core::Cycles;
 
@@ -29,6 +31,8 @@ const EXCEPTION_ENTRY_CYCLES: u64 = 12;
 pub(crate) enum Trap {
     Fault(Fault),
     Unimplemented(u32),
+    /// BKPT: halt for the debugger.
+    Halt,
 }
 
 impl From<Fault> for Trap {
@@ -80,12 +84,16 @@ pub struct ArmV7M {
     breakpoints: BTreeSet<u32>,
     /// Breakpoint address we stopped at; it is skipped once on resume.
     resume_from_bp: Option<u32>,
+    /// The instruction is where the core halted: a BKPT there does nothing.
+    past_bkpt: bool,
     watchpoints: Vec<Watchpoint>,
     /// A data access that hit a watchpoint: (address, write). The core
     /// stops once the instruction is done.
     watch_hit: Option<(u32, bool)>,
 
     // Per-instruction scratch.
+    /// LDRT, STRT and their kin: the access is an unprivileged one.
+    unpriv: bool,
     next_pc: u32,
     cyc: u64,
     it_written: bool,
@@ -309,7 +317,11 @@ impl ArmV7M {
     #[inline]
     pub(crate) fn read(&mut self, ctx: &mut Ctx, addr: u32, size: AccessSize) -> Result<u32, Trap> {
         self.cyc += 1;
+        if ctx.sys.mpu_on {
+            self.check_mpu(ctx, addr, size.bytes(), MpuAccess::Read)?;
+        }
         if addr >= 0xE000_0000 {
+            self.check_system_space(ctx, addr, false)?;
             return Ok(ctx.sys.read(addr, size).unwrap_or(0));
         }
         if addr >= 0x4000_0000 {
@@ -328,6 +340,39 @@ impl ArmV7M {
         Ok(v)
     }
 
+    /// Priority of NMI, HardFault or FAULTMASK: the MPU may be off there.
+    fn negative_priority(&self) -> bool {
+        matches!(self.ipsr, 2 | 3) || self.faultmask != 0
+    }
+
+    fn check_mpu(&self, ctx: &Ctx, addr: u32, bytes: u32, access: MpuAccess) -> Exec {
+        let privileged = self.privileged() && !self.unpriv;
+        if ctx
+            .sys
+            .mpu_allows(addr, bytes, access, privileged, self.negative_priority())
+        {
+            return Ok(());
+        }
+        Err(Trap::Fault(if access == MpuAccess::Execute {
+            Fault::InstructionAccess { addr }
+        } else {
+            Fault::DataAccess { addr }
+        }))
+    }
+
+    /// The system control space is for privileged code (else a BusFault),
+    /// except STIR with CCR.USERSETMPEND.
+    #[inline]
+    fn check_system_space(&self, ctx: &Ctx, addr: u32, write: bool) -> Exec {
+        if self.privileged() && !self.unpriv || addr >> 12 != 0xE000E {
+            return Ok(());
+        }
+        if write && addr == 0xE000_EF00 && ctx.sys.ccr & 2 != 0 {
+            return Ok(());
+        }
+        Err(Trap::Fault(Fault::PreciseBus { addr }))
+    }
+
     /// Note a data access that hits a watchpoint (the first one counts).
     fn check_watch(&mut self, addr: u32, size: AccessSize, write: bool) {
         if self.watch_hit.is_none()
@@ -344,7 +389,11 @@ impl ArmV7M {
     pub(crate) fn write(&mut self, ctx: &mut Ctx, addr: u32, size: AccessSize, value: u32) -> Exec {
         self.cyc += 1;
         self.stores += 1;
+        if ctx.sys.mpu_on {
+            self.check_mpu(ctx, addr, size.bytes(), MpuAccess::Write)?;
+        }
         if addr >= 0xE000_0000 {
+            self.check_system_space(ctx, addr, true)?;
             return ctx
                 .sys
                 .write(addr, size, value)
@@ -405,6 +454,11 @@ impl ArmV7M {
     }
 
     fn fetch16(&mut self, ctx: &mut Ctx, addr: u32) -> Result<u32, Trap> {
+        if ctx.sys.mpu_on {
+            self.check_mpu(ctx, addr, 2, MpuAccess::Execute)?;
+        } else if addr >= 0x4000_0000 && !executable_by_default(addr) {
+            return Err(Trap::Fault(Fault::InstructionAccess { addr }));
+        }
         ctx.bus
             .read(addr, AccessSize::Half)
             .map_err(|_| Trap::Fault(Fault::InstructionBus { addr }))
@@ -428,6 +482,7 @@ impl ArmV7M {
         self.next_pc = pc.wrapping_add(if wide { 4 } else { 2 });
         self.cyc = 1;
         self.it_written = false;
+        self.unpriv = false;
 
         let in_it = self.in_it_block();
         if !in_it || self.cond_passed((self.it >> 4) as u32) {
@@ -658,7 +713,7 @@ impl CpuBackend for ArmV7M {
                 self.resume_from_bp = Some(self.pc);
                 return result(&ctx, StopReason::Breakpoint(self.pc));
             }
-            self.resume_from_bp = None;
+            self.past_bkpt = self.resume_from_bp.take() == Some(self.pc);
 
             ctx.bus.set_time(ctx.sys.cycles);
             ctx.sys.trace.pc = Some(self.pc);
@@ -721,6 +776,12 @@ impl CpuBackend for ArmV7M {
                         return result(&ctx, StopReason::Lockup { pc: self.pc });
                     }
                     ctx.sys.advance(EXCEPTION_ENTRY_CYCLES);
+                }
+                Err(Trap::Halt) => {
+                    // As with the ST-LINK attached: the core halts on the
+                    // instruction; running on goes past it.
+                    self.resume_from_bp = Some(self.pc);
+                    return result(&ctx, StopReason::Breakpoint(self.pc));
                 }
                 Err(Trap::Unimplemented(opcode)) => {
                     return result(
@@ -790,4 +851,114 @@ impl CpuBackend for ArmV7M {
 /// Exception number names for diagnostics.
 pub fn exception_name(n: u16) -> String {
     exc::name(n)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use simucleo_core::bus::Memory;
+
+    struct Ram(Memory);
+    impl Bus for Ram {
+        fn read(&mut self, a: u32, s: AccessSize) -> Result<u32, BusError> {
+            self.0.read(a, s)
+        }
+        fn write(&mut self, a: u32, s: AccessSize, v: u32) -> Result<(), BusError> {
+            self.0.write(a, s, v)
+        }
+    }
+
+    /// RAM at 0 with the vector table (every handler is `b .` at 0x200),
+    /// `code` at 0x100, SP 0x1000.
+    fn machine(code: &[u16]) -> (ArmV7M, Ram, CortexM) {
+        let mut bus = Ram(Memory::new(0, 0x2000, true));
+        bus.write(0, AccessSize::Word, 0x1000).unwrap();
+        bus.write(4, AccessSize::Word, 0x101).unwrap();
+        for n in 2..16 {
+            bus.write(4 * n, AccessSize::Word, 0x201).unwrap();
+        }
+        bus.write(0x200, AccessSize::Half, 0xE7FE).unwrap();
+        for (i, h) in code.iter().enumerate() {
+            bus.write(0x100 + 2 * i as u32, AccessSize::Half, *h as u32)
+                .unwrap();
+        }
+        let (mut cpu, mut sys) = (ArmV7M::new(), CortexM::new());
+        cpu.reset(&mut bus, &mut sys).unwrap();
+        sys.vtor = 0;
+        (cpu, bus, sys)
+    }
+
+    #[test]
+    fn bkpt_halts_and_running_on_goes_past_it() {
+        // bkpt 0; movs r0, #7; bkpt 1; b .
+        let (mut cpu, mut bus, mut sys) = machine(&[0xBE00, 0x2007, 0xBE01, 0xE7FE]);
+        let r = cpu.run(&mut bus, &mut sys, 100);
+        assert_eq!(r.stop, StopReason::Breakpoint(0x100));
+        let r = cpu.run(&mut bus, &mut sys, 100);
+        assert_eq!(r.stop, StopReason::Breakpoint(0x104));
+        assert_eq!(cpu.r[0], 7);
+    }
+
+    #[test]
+    fn vmov_scalar_reaches_both_halves_of_a_double_register() {
+        // vmov.32 d1[1], r0; vmov.32 d1[0], r1; vmov.32 r2, d1[1]; bkpt
+        let (mut cpu, mut bus, mut sys) =
+            machine(&[0xEE21, 0x0B10, 0xEE01, 0x1B10, 0xEE31, 0x2B10, 0xBE00]);
+        sys.cpacr = 0xF << 20;
+        (cpu.r[0], cpu.r[1]) = (0x1234_5678, 0x9ABC_DEF0);
+        cpu.run(&mut bus, &mut sys, 100);
+        assert_eq!(cpu.s[2..4], [0x9ABC_DEF0, 0x1234_5678]);
+        assert_eq!(cpu.r[2], 0x1234_5678);
+    }
+
+    /// Region 0: the first 4 KB for all; region 1: 0x1000–0x1FFF read-only
+    /// for unprivileged code and not executable.
+    fn guarded(code: &[u16]) -> (ArmV7M, Ram, CortexM) {
+        let (cpu, bus, mut sys) = machine(code);
+        for (a, v) in [
+            (0xE000_ED9C, 0x10),
+            (0xE000_EDA0, 3 << 24 | 11 << 1 | 1),
+            (0xE000_ED9C, 0x1011),
+            (0xE000_EDA0, 1 << 28 | 2 << 24 | 11 << 1 | 1),
+            (0xE000_ED94, 1),
+        ] {
+            sys.write(a, AccessSize::Word, v).unwrap();
+        }
+        sys.shcsr_enables = 1 << 16;
+        (cpu, bus, sys)
+    }
+
+    #[test]
+    fn the_mpu_stops_unprivileged_stores_and_code_in_data() {
+        // str r1, [r0]; strt r1, [r0]
+        let code = [0x6001, 0xF840, 0x1E00];
+        let (mut cpu, mut bus, mut sys) = guarded(&code);
+        (cpu.r[0], cpu.r[1]) = (0x1100, 0x55);
+        cpu.run(&mut bus, &mut sys, 60);
+        assert_eq!(bus.read(0x1100, AccessSize::Word), Ok(0x55), "privileged");
+        assert_eq!(cpu.ipsr, exc::MEM_MANAGE, "STRT is not");
+        assert_eq!((sys.cfsr, sys.mmfar), (0x82, 0x1100));
+        // The same store by unprivileged code.
+        let (mut cpu, mut bus, mut sys) = guarded(&code);
+        cpu.write_control(control::NPRIV);
+        cpu.r[0] = 0x1100;
+        cpu.run(&mut bus, &mut sys, 60);
+        assert_eq!((cpu.ipsr, sys.cfsr), (exc::MEM_MANAGE, 0x82));
+        // bx r0, into the region that is not executable.
+        let (mut cpu, mut bus, mut sys) = guarded(&[0x4700]);
+        cpu.r[0] = 0x1101;
+        cpu.run(&mut bus, &mut sys, 60);
+        assert_eq!((cpu.ipsr, sys.cfsr), (exc::MEM_MANAGE, 1));
+    }
+
+    #[test]
+    fn unprivileged_code_cannot_reach_the_system_control_space() {
+        // ldr r1, [r0]
+        let (mut cpu, mut bus, mut sys) = machine(&[0x6801]);
+        cpu.write_control(control::NPRIV);
+        cpu.r[0] = 0xE000_E010;
+        cpu.run(&mut bus, &mut sys, 60);
+        assert_eq!(cpu.ipsr, exc::HARD_FAULT);
+        assert_eq!((sys.cfsr, sys.bfar), (0x8200, 0xE000_E010));
+    }
 }

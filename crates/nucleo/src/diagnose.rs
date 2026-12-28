@@ -20,6 +20,8 @@ pub struct FaultInfo {
     pub cfsr: u32,
     pub hfsr: u32,
     pub bfar: Option<u32>,
+    /// The address the MPU did not let the code access.
+    pub mmfar: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -155,6 +157,7 @@ impl Nucleo {
             cfsr,
             hfsr,
             bfar: (cfsr & (1 << 15) != 0).then_some(self.sys.bfar),
+            mmfar: (cfsr & (1 << 7) != 0).then_some(self.sys.mmfar),
         }
     }
 }
@@ -185,6 +188,9 @@ impl std::fmt::Display for Diagnosis {
                 }
                 if let Some(a) = i.bfar {
                     write!(f, "\n  bus fault address: {a:#010x}")?;
+                }
+                if let Some(a) = i.mmfar {
+                    write!(f, "\n  address the MPU protects: {a:#010x}")?;
                 }
                 Ok(())
             }

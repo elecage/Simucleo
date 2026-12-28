@@ -401,8 +401,12 @@ impl ArmV7M {
                 self.pop_list(ctx, list)
             }
             0b1110000..=0b1110111 => {
-                // BKPT: treat as a debug halt request -> fault (no debugger attached)
-                Err(Trap::Unimplemented(hw))
+                // BKPT: a debug halt request.
+                if self.past_bkpt {
+                    Ok(())
+                } else {
+                    Err(Trap::Halt)
+                }
             }
             0b1111000..=0b1111111 => {
                 let mask = hw & 0xF;

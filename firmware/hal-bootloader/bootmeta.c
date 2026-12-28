@@ -127,8 +127,9 @@ int flash_erase_sector(uint32_t sector)
   {
     return -1;
   }
-  /* An erase takes 250 ms (16 KB) to 1.1 s (128 KB): sleep until the
-   * end-of-operation interrupt instead of polling BSY. */
+  /* An erase takes 250 ms (16 KB) to 1.1 s (128 KB). This code runs from
+   * flash, so the core stands still meanwhile; the end-of-operation
+   * interrupt tells when it is done. */
   while (erase_state == 1)
   {
     __WFI();

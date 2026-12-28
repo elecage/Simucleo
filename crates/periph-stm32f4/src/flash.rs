@@ -8,8 +8,9 @@
 //! Erase and programming take their typical time (STM32F401 datasheet,
 //! 2.7–3.6 V): BSY is set meanwhile. Programming only clears bits (it ANDs
 //! the new value into the cells), as on the chip; the erase sets them back
-//! to 1. Not modelled: read stalls while BSY, the x64 parallelism (needs
-//! Vpp), OTP area, read protection effects, PCROP.
+//! to 1. Code in flash waits meanwhile (`Nucleo::run`); code in RAM runs
+//! on. Not modelled: code in RAM waiting for data it reads from flash, the
+//! x64 parallelism (needs Vpp), OTP area, read protection effects, PCROP.
 
 use simucleo_core::bus::{AccessSize, Memory};
 use simucleo_core::Cycles;

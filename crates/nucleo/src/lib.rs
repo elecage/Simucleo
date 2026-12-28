@@ -427,6 +427,15 @@ impl Nucleo {
                 }
                 continue;
             }
+            if self.bus.flash_if.busy() && self.runs_from_flash() {
+                // The flash cannot be read while it is erased or programmed:
+                // the core waits for its next instruction.
+                let target = self.bus.next_deadline().map_or(end, |d| d.min(end));
+                self.sys.advance(target.saturating_sub(now));
+                self.after_step();
+                sleeping = false;
+                continue;
+            }
             let until = self
                 .bus
                 .next_deadline()
@@ -472,6 +481,12 @@ impl Nucleo {
                 }
             }
         }
+    }
+
+    /// Whether the next instruction comes from flash (or its alias at 0).
+    fn runs_from_flash(&self) -> bool {
+        let pc = self.cpu.registers().r[15];
+        (pc.wrapping_sub(0x0800_0000)) < 0x0008_0000 || pc < 0x0008_0000
     }
 
     /// Process due peripheral events and forward interrupt lines.

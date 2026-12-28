@@ -124,7 +124,7 @@ export interface VisualState {
   matrix?: MatrixView;
   /** Relay: COM is on NO (else on NC). */
   closed?: boolean;
-  /** 74HC595 registers. */
+  /** 74HC595 and 74HC165 registers. */
   register?: ShiftView;
   /** TM1637 digits. */
   digits?: DigitsView;
@@ -185,13 +185,13 @@ export interface TftView {
   colmod: number;
 }
 
-/** What a 74HC595 holds (`simucleo_circuit::sim::ShiftView`). */
+/** What a 74HC595 or 74HC165 holds (`simucleo_circuit::sim::ShiftView`). */
 export interface ShiftView {
   /** Shift register, bit n = stage n. */
   shift: number;
-  /** Storage register on Q0–Q7 (bit n = Qn). */
+  /** Storage register on Q0–Q7 (bit n = Qn); 74HC165: the levels on D0–D7. */
   latch: number;
-  /** OE is low: the outputs drive (else high impedance). */
+  /** OE is low: the outputs drive (else high impedance); 74HC165: the clock shifts. */
   enabled: boolean;
 }
 

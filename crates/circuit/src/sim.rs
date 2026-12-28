@@ -41,7 +41,7 @@ use crate::tier10::{
     soil_volts, Bh1750, Eeprom, GearMotor, Hx711, Ina219, Pca9685, Process, ProcessKind, Robot,
     HX711_VMIN, INA219_SHUNT, RIG_VMIN,
 };
-use crate::tier8::{Bmp280, Hc595, Pir, Tm1637, PIR_VMIN};
+use crate::tier8::{Bmp280, Hc165, Hc595, Pir, Tm1637, PIR_VMIN};
 use crate::tier9::{
     l298n_bridge, BipolarStepper, CoilDrive, Esc, EscState, HallBldc, PhaseBridge, PhaseDrive,
     StepDriver, BLDC_R, STEPPER_COIL_R, STEPPER_RATED,
@@ -308,7 +308,7 @@ pub struct PartVisual {
     /// Relay: COM is on NO (else on NC).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub closed: Option<bool>,
-    /// 74HC595: its shift and storage registers.
+    /// 74HC595, 74HC165: the shift register and the outputs or inputs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub register: Option<ShiftView>,
     /// TM1637: the digits it shows.
@@ -393,18 +393,20 @@ pub struct MotorView {
     pub shoot_through: bool,
 }
 
-/// What a 74HC595 holds.
+/// What a 74HC595 or a 74HC165 holds.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
 pub struct ShiftView {
     /// Shift register, bit n = stage n.
     pub shift: u8,
-    /// Storage register (Q0 = bit 0), driven while `enabled`.
+    /// Storage register (Q0 = bit 0), driven while `enabled`; 74HC165: the
+    /// levels on D0–D7.
     pub latch: u8,
-    /// OE is low: Q0–Q7 drive their levels (else high impedance).
+    /// OE is low: Q0–Q7 drive their levels (else high impedance); 74HC165:
+    /// PL is high and CE low, so that the clock shifts.
     pub enabled: bool,
 }
 
-/// What a TM1637 4-digit display shows.
+/// What a TM1637 display module shows.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
 pub struct DigitsView {
     /// Segment byte per digit, left first (bit 0 = a … bit 6 = g, bit 7
@@ -583,6 +585,9 @@ pub struct CircuitSim {
     /// 74HC595 shift registers, TM1637 displays and PIR sensors.
     shift_parts: Vec<ShiftPart>,
     tm_parts: Vec<TmPart>,
+    /// 74HC165 shift registers and the sensors with CSB and SDO.
+    load_parts: Vec<LoadPart>,
+    baro_parts: Vec<BaroPart>,
     pir_parts: Vec<PirPart>,
     /// M40: parts with a simulated mechanism or process behind them, and
     /// current monitors.
@@ -693,6 +698,31 @@ struct ShiftPart {
     q7s: usize,
 }
 
+/// A 74HC165: supply, inputs and the serial output Q7.
+#[derive(Debug, Clone)]
+struct LoadPart {
+    id: String,
+    vcc: usize,
+    gnd: usize,
+    /// D0–D7.
+    d: [usize; 8],
+    pl: usize,
+    cp: usize,
+    ce: usize,
+    ds: usize,
+    q7: usize,
+}
+
+/// A BMP280 or BME280 module: supply, the interface select and SDO.
+#[derive(Debug, Clone)]
+struct BaroPart {
+    id: String,
+    vcc: usize,
+    gnd: usize,
+    csb: usize,
+    sdo: usize,
+}
+
 /// A TM1637 display module (10 kΩ pull-ups on CLK and DIO).
 #[derive(Debug, Clone)]
 struct TmPart {
@@ -701,6 +731,8 @@ struct TmPart {
     gnd: usize,
     clk: usize,
     dio: usize,
+    /// It has 16 keys (their labels are `"id:1"` … `"id:16"`).
+    keyed: bool,
 }
 
 /// A PIR motion sensor's supply.
@@ -866,6 +898,7 @@ const DRIVER_VDD_MIN: f64 = 3.0;
 
 /// Lowest supply of a 74HC595 (2–6 V) and of a TM1637 module.
 const HC595_VMIN: f64 = 2.0;
+const HC165_VMIN: f64 = 2.0;
 const TM1637_VMIN: f64 = 3.0;
 
 /// Lowest supply of an HC-05 board (3.6–6 V).
@@ -1025,6 +1058,8 @@ impl CircuitSim {
             relay_parts: Vec::new(),
             shift_parts: Vec::new(),
             tm_parts: Vec::new(),
+            load_parts: Vec::new(),
+            baro_parts: Vec::new(),
             pir_parts: Vec::new(),
             rig_parts: Vec::new(),
             meter_parts: Vec::new(),
@@ -1106,7 +1141,8 @@ impl CircuitSim {
                 Device::Shift(x) => *x = Hc595::default(),
                 Device::Tm(x) => **x = Tm1637::new(),
                 Device::Pir(x) => *x = Pir::new(x.retrigger, x.delay, x.warmup),
-                Device::Baro(x) => **x = Bmp280::new(x.address, x.temp, x.pressure),
+                Device::Load(x) => *x = Hc165::default(),
+                Device::Baro(x) => x.power_cycle(),
                 // The shaft stays where it is; the clock starts again.
                 Device::Bldc(x) => x.rebase(0.0),
                 Device::Rfid(r) => r.power_cycle(),
@@ -1484,6 +1520,8 @@ impl CircuitSim {
         let mut relay_parts = Vec::new();
         let mut shift_parts = Vec::new();
         let mut tm_parts = Vec::new();
+        let mut load_parts = Vec::new();
+        let mut baro_parts = Vec::new();
         let mut pir_parts = Vec::new();
         let mut rig_parts: Vec<RigPart> = Vec::new();
         let mut meter_parts: Vec<MeterPart> = Vec::new();
@@ -2495,9 +2533,42 @@ impl CircuitSim {
                             .insert(p.id.clone(), Device::Shift(Hc595::default()));
                     }
                 }
-                "tm1637" => {
-                    // 4-digit module: 10 kΩ pull-ups on CLK and DIO; the
-                    // chip pulls DIO low for each ACK.
+                "hc165" => {
+                    // 74HC165 in DIP-16: Q7 and Q7N are push-pull outputs
+                    // (device outputs 0 and 1).
+                    let vis = add_visual(&p.id, VisualKind::Sensor, 1);
+                    let pin = |n: &str| PinRef::new(&p.id, n);
+                    let (vcc, gnd) = (node(pin("VCC"), &mut map), node(pin("GND"), &mut map));
+                    elements.push(Element::Sense {
+                        a: vcc,
+                        b: gnd,
+                        threshold: HC165_VMIN,
+                        visual: vis,
+                        channel: 0,
+                    });
+                    let q7 = node(pin("Q7"), &mut map);
+                    dev_outputs.push((p.id.clone(), q7, 0));
+                    dev_outputs.push((p.id.clone(), node(pin("Q7N"), &mut map), 1));
+                    load_parts.push(LoadPart {
+                        id: p.id.clone(),
+                        vcc,
+                        gnd,
+                        d: std::array::from_fn(|i| node(pin(&format!("D{i}")), &mut map)),
+                        pl: node(pin("PL"), &mut map),
+                        cp: node(pin("CP"), &mut map),
+                        ce: node(pin("CE"), &mut map),
+                        ds: node(pin("DS"), &mut map),
+                        q7,
+                    });
+                    if !matches!(self.devices.get(&p.id), Some(Device::Load(_))) {
+                        self.devices
+                            .insert(p.id.clone(), Device::Load(Hc165::default()));
+                    }
+                }
+                "tm1637" | "tm1637-keys" => {
+                    // Display module (4 digits, or 6 with 16 keys): 10 kΩ
+                    // pull-ups on CLK and DIO; the chip pulls DIO low for
+                    // each ACK.
                     let vis = add_visual(&p.id, VisualKind::Sensor, 1);
                     let pin = |n: &str| PinRef::new(&p.id, n);
                     let (vcc, gnd) = (node(pin("VCC"), &mut map), node(pin("GND"), &mut map));
@@ -2523,6 +2594,7 @@ impl CircuitSim {
                         gnd,
                         clk,
                         dio,
+                        keyed: p.kind == "tm1637-keys",
                     });
                     if !matches!(self.devices.get(&p.id), Some(Device::Tm(_))) {
                         self.devices
@@ -3089,7 +3161,7 @@ impl CircuitSim {
                     }
                 }
                 "oled-ssd1306" | "rtc-ds3231" | "aht20" | "lcd-i2c" | "mpu6050" | "bmp280"
-                | "bh1750" | "ina219" | "eeprom-24c32" | "pca9685" => {
+                | "bme280" | "bh1750" | "ina219" | "eeprom-24c32" | "pca9685" => {
                     // Breakout module: the chip plus 4.7 kΩ pull-ups from
                     // its VCC to SCL and SDA.
                     let vis = add_visual(&p.id, VisualKind::Sensor, 1);
@@ -3157,6 +3229,35 @@ impl CircuitSim {
                             dev_outputs.push((p.id.clone(), n, ch));
                         }
                     }
+                    if let "bmp280" | "bme280" = p.kind.as_str() {
+                        // CSB pulled up (I2C); SDO pulled to the address
+                        // that the module is made for. A low CSB makes SCL,
+                        // SDA and SDO the lines SCK, SDI and SDO of SPI.
+                        let (csb, sdo) = (node(pin("CSB"), &mut map), node(pin("SDO"), &mut map));
+                        let high = prop_str(p, "address", "0x76") == "0x77";
+                        for (a, b) in [(vcc, csb), (if high { vcc } else { gnd }, sdo)] {
+                            elements.push(Element::Resistor { a, b, r: 10_000.0 });
+                        }
+                        baro_parts.push(BaroPart {
+                            id: p.id.clone(),
+                            vcc,
+                            gnd,
+                            csb,
+                            sdo,
+                        });
+                        spi_parts.push(SpiPart {
+                            id: p.id.clone(),
+                            vcc,
+                            gnd,
+                            sck: scl,
+                            mosi: sda,
+                            miso: Some(sdo),
+                            cs: csb,
+                            dc: None,
+                            res: None,
+                            vmin: MODULE_VMIN,
+                        });
+                    }
                     let fresh = match p.kind.as_str() {
                         "oled-ssd1306" => {
                             let addr = if prop_str(p, "address", "0x3C") == "0x3D" {
@@ -3184,15 +3285,9 @@ impl CircuitSim {
                             };
                             Device::Imu(Box::new(Mpu6050::new(addr)))
                         }
-                        "bmp280" => {
-                            // SDO high: 0x77.
-                            let addr = if prop_str(p, "address", "0x76") == "0x77" {
-                                0x77
-                            } else {
-                                0x76
-                            };
-                            Device::Baro(Box::new(Bmp280::new(addr, temp, 101_325.0)))
-                        }
+                        // (SDO decides the address: `observe_baros`.)
+                        "bmp280" => Device::Baro(Box::new(Bmp280::new(0x76, temp, 101_325.0))),
+                        "bme280" => Device::Baro(Box::new(Bmp280::bme(0x76, temp, 101_325.0))),
                         "bh1750" => Device::Light(Bh1750::new(address(0x23), 0.0)),
                         "ina219" => Device::Meter(Ina219::new(address(0x40))),
                         "eeprom-24c32" => Device::Eeprom(Box::new(Eeprom::new(address(0x57)))),
@@ -3201,7 +3296,10 @@ impl CircuitSim {
                     };
                     let keep = self.devices.get(&p.id).is_some_and(|d| {
                         std::mem::discriminant(d) == std::mem::discriminant(&fresh)
-                            && d.address() == fresh.address()
+                            && match (d, &fresh) {
+                                (Device::Baro(d), Device::Baro(f)) => d.bme == f.bme,
+                                _ => d.address() == fresh.address(),
+                            }
                     });
                     if !keep {
                         self.devices.insert(p.id.clone(), fresh);
@@ -3224,6 +3322,9 @@ impl CircuitSim {
                             m.extra = ["ax", "ay", "az"].map(|k| prop_f64(p, k, 0.0));
                         }
                         Some(Device::Baro(b)) => {
+                            // Measurements so far were taken before the change.
+                            b.finish(now_s);
+                            b.humidity = prop_f64(p, "humidity", 50.0);
                             b.temp = temp;
                             b.pressure = prop_f64(p, "pressure", 1013.25) * 100.0;
                         }
@@ -3293,6 +3394,7 @@ impl CircuitSim {
             .chain(relay_parts.iter().map(|b: &RelayPart| b.id.as_str()))
             .chain(shift_parts.iter().map(|b: &ShiftPart| b.id.as_str()))
             .chain(tm_parts.iter().map(|b: &TmPart| b.id.as_str()))
+            .chain(load_parts.iter().map(|b: &LoadPart| b.id.as_str()))
             .chain(pir_parts.iter().map(|b: &PirPart| b.id.as_str()))
             .chain(rig_parts.iter().map(|b: &RigPart| b.id.as_str()))
             .chain(bldc_parts.iter().map(|b: &BldcPart| b.id.as_str()))
@@ -3317,6 +3419,8 @@ impl CircuitSim {
         self.relay_parts = relay_parts;
         self.shift_parts = shift_parts;
         self.tm_parts = tm_parts;
+        self.load_parts = load_parts;
+        self.baro_parts = baro_parts;
         self.pir_parts = pir_parts;
         self.rig_parts = rig_parts;
         self.meter_parts = meter_parts;
@@ -4003,6 +4107,8 @@ impl CircuitSim {
         self.observe_can(&sol);
         self.observe_relays(now_s, &sol);
         self.observe_shift_registers(&sol);
+        self.observe_load_registers(&sol);
+        self.observe_baros(&sol);
         self.observe_tm1637(now_s, &sol);
         self.observe_pirs(now_s, &sol);
         self.observe_imus(&sol);
@@ -4395,6 +4501,71 @@ impl CircuitSim {
         }
     }
 
+    /// 74HC165s take D0–D7 while PL is low and shift on CP rising edges.
+    fn observe_load_registers(&mut self, sol: &Solution) {
+        let high = |n: usize| sol.driven[n] && sol.v[n] > VDD / 2.0;
+        // An MCU pin is a connection, also before the firmware drives it.
+        let open = |n: usize| !sol.driven[n] && !self.mcu.iter().any(|&(_, m)| m == n);
+        // (Every chip samples DS as it was before this edge, as above.)
+        for part in &self.load_parts {
+            let Some(Device::Load(x)) = self.devices.get_mut(&part.id) else {
+                continue;
+            };
+            if sol.v[part.vcc] - sol.v[part.gnd] < HC165_VMIN {
+                *x = Hc165::default();
+                continue;
+            }
+            let floating: Vec<String> = (0..8)
+                .filter(|&i| open(part.d[i]))
+                .map(|i| format!("D{i}"))
+                .collect();
+            if !floating.is_empty() {
+                self.warnings.insert(format!(
+                    "{}: {} not connected — a CMOS input that floats reads anything; tie it to GND or VCC, and give a button a 10 kΩ pull-up or pull-down",
+                    part.id,
+                    floating.join(", ")
+                ));
+            }
+            if open(part.ce) {
+                self.warnings.insert(format!(
+                    "{}: CE is not connected — the clock may be inhibited; tie CE (CLK INH) to GND",
+                    part.id
+                ));
+            }
+            if open(part.pl) {
+                self.warnings.insert(format!(
+                    "{}: PL is not connected — the register never loads its inputs; drive PL (SH/LD) from a GPIO: low loads, high shifts",
+                    part.id
+                ));
+            }
+            let mut inputs = 0;
+            for (i, &n) in part.d.iter().enumerate() {
+                inputs |= (high(n) as u8) << i;
+            }
+            let pl = !sol.driven[part.pl] || high(part.pl);
+            let ce = !sol.driven[part.ce] || high(part.ce);
+            x.pins(inputs, pl, high(part.cp), ce, high(part.ds));
+        }
+    }
+
+    /// BMP280 and BME280 modules: SDO is the last bit of the I2C address,
+    /// and a low CSB turns the chip to SPI.
+    fn observe_baros(&mut self, sol: &Solution) {
+        for part in &self.baro_parts {
+            let Some(Device::Baro(b)) = self.devices.get_mut(&part.id) else {
+                continue;
+            };
+            if sol.v[part.vcc] - sol.v[part.gnd] < MODULE_VMIN {
+                if b.spi || b.ctrl_meas != 0 {
+                    b.power_cycle();
+                }
+                continue;
+            }
+            b.address = 0x76 | (sol.v[part.sdo] > VDD / 2.0) as u8;
+            b.select(sol.v[part.csb] < 0.3 * VDD);
+        }
+    }
+
     /// TM1637 modules watch CLK and DIO; their warnings are the firmware's.
     fn observe_tm1637(&mut self, now: f64, sol: &Solution) {
         for part in &self.tm_parts {
@@ -4406,6 +4577,17 @@ impl CircuitSim {
                     **x = Tm1637::new();
                 }
                 continue;
+            }
+            x.keyed = part.keyed;
+            if part.keyed {
+                // (One key at a time: the first of several.)
+                x.key = self
+                    .pressed
+                    .iter()
+                    .filter_map(|p| p.split_once(':'))
+                    .filter(|(id, _)| *id == part.id)
+                    .filter_map(|(_, k)| k.parse().ok())
+                    .min();
             }
             let high = |n: usize| sol.v[n] > VDD / 2.0;
             x.pins(now, high(part.clk), high(part.dio));
@@ -5097,9 +5279,16 @@ impl CircuitSim {
                                 enabled: x.enabled,
                             });
                         }
+                        Some(Device::Load(x)) => {
+                            v.register = Some(ShiftView {
+                                shift: x.shift,
+                                latch: x.inputs,
+                                enabled: !x.loading && x.enabled,
+                            });
+                        }
                         Some(Device::Tm(x)) => {
                             v.digits = Some(DigitsView {
-                                segments: x.ram[..4].to_vec(),
+                                segments: x.ram[..if x.keyed { 6 } else { 4 }].to_vec(),
                                 brightness: x.brightness(),
                                 on: powered_now && x.on(),
                             });
@@ -5185,7 +5374,7 @@ impl CircuitSim {
                             // Without its supply it forgets everything but
                             // its address and what it measures.
                             if !powered_now {
-                                **b = Bmp280::new(b.address, b.temp, b.pressure);
+                                b.power_cycle();
                             }
                             v.text = Some(
                                 match b.ctrl_meas & 3 {
@@ -5420,9 +5609,16 @@ impl CircuitSim {
     }
 
     /// One byte of a receive-only SPI master (RXONLY: SCK and MISO, MOSI
-    /// not driven): only the thermocouple modules take part.
-    pub fn spi_rx(&mut self, _time: Cycles, sck: (u8, u8), miso: Option<(u8, u8)>) -> u8 {
-        let (reply, drivers) = self.spi_thermocouples(sck, miso);
+    /// not driven): the thermocouple modules and 74HC165s take part.
+    pub fn spi_rx(&mut self, time: Cycles, sck: (u8, u8), miso: Option<(u8, u8)>) -> u8 {
+        let (mut reply, mut drivers) = self.spi_thermocouples(sck, miso);
+        if let Some(sent) = self.spi_load_registers(sck, None, miso) {
+            if let Some((r, id)) = sent {
+                reply &= r;
+                drivers.push(id);
+            }
+            self.settle(time);
+        }
         if drivers.len() > 1 {
             self.warnings.insert(format!(
                 "SPI: {} are selected at once and both drive MISO",
@@ -5690,13 +5886,30 @@ impl CircuitSim {
             ));
         }
         let now = self.seconds_at(time);
+        // (A sensor that a low CSB turned to SPI is deaf here.)
+        for b in &self.bus_parts {
+            if b.scl == cn && b.sda == dn {
+                if let Some(Device::Baro(x)) = self.devices.get(&b.id) {
+                    if x.spi && x.address == addr {
+                        self.warnings.insert(format!(
+                            "{}: CSB went low, so the sensor uses SPI until it is powered off and does not answer on I2C; tie CSB to VCC",
+                            b.id
+                        ));
+                    }
+                }
+            }
+        }
         let target = self
             .bus_parts
             .iter()
             .filter(|b| b.scl == cn && b.sda == dn)
             .filter(|b| self.node_voltage(b.vcc) - self.node_voltage(b.gnd) >= MODULE_VMIN)
             .map(|b| b.id.clone())
-            .find(|id| self.devices.get(id).is_some_and(|d| d.address() == addr));
+            .find(|id| {
+                self.devices
+                    .get(id)
+                    .is_some_and(|d| d.address() == addr && !matches!(d, Device::Baro(b) if b.spi))
+            });
         let Some(id) = target else {
             return false;
         };
@@ -5763,8 +5976,16 @@ impl CircuitSim {
     ) -> u8 {
         // Thermocouple modules need SCK only (they have no data input).
         let (mut reply, mut drivers) = self.spi_thermocouples(sck, miso);
+        let shifted = self.spi_load_registers(sck, Some((mosi, out)), miso);
+        if let Some((r, id)) = shifted.clone().flatten() {
+            reply &= r;
+            drivers.push(id);
+        }
         let (Some(kn), Some(mn)) = (self.mcu_node(sck), self.mcu_node(mosi)) else {
             // No device without SCK and MOSI, but a loopback needs no SCK.
+            if shifted.is_some() {
+                self.settle(time);
+            }
             return if drivers.is_empty() {
                 self.spi_wired_miso(mosi, miso, out)
             } else {
@@ -5814,6 +6035,19 @@ impl CircuitSim {
                         _ => {}
                     }
                 }
+                Some(Device::Baro(b)) => {
+                    let r = b.exchange(out, now_s);
+                    if let Some(w) = b.warning.take() {
+                        self.warnings.insert(format!("{}: {w}", part.id));
+                    }
+                    match (r, part.miso, miso_n) {
+                        (Some(r), Some(a), Some(b)) if a == b => {
+                            reply &= r;
+                            drivers.push(part.id.clone());
+                        }
+                        _ => {}
+                    }
+                }
                 Some(Device::Tft(t)) => {
                     let r = t.byte(now_s, dc_high, out);
                     if let Some(w) = t.warning.take() {
@@ -5857,11 +6091,81 @@ impl CircuitSim {
         self.spi_shift_registers(kn, mn, out);
         // A 74HC595 whose STCP is on SCK latched: its outputs changed with
         // no pin edge, so solve again with the MCU's pins as they are.
+        self.settle(time);
+        reply
+    }
+
+    /// Solve again with the MCU's pins as they are: a device's outputs
+    /// changed with no pin edge.
+    fn settle(&mut self, time: Cycles) {
         if let Some(d) = self.drives.clone() {
             let mcu = self.mcu.len();
             self.update_inner(time, &d[..mcu]);
         }
-        reply
+    }
+
+    /// Eight clocks of the hardware SPI on `sck` for the 74HC165s whose CP it
+    /// is (they have no chip select). A chip whose DS is on another one's Q7
+    /// takes the bit that leaves it, one on MOSI (`out`) the byte sent.
+    /// `None`: there is no such chip; else what the one on `miso` sent.
+    #[allow(clippy::type_complexity)]
+    fn spi_load_registers(
+        &mut self,
+        sck: (u8, u8),
+        out: Option<((u8, u8), u8)>,
+        miso: Option<(u8, u8)>,
+    ) -> Option<Option<(u8, String)>> {
+        if self.load_parts.is_empty() {
+            return None;
+        }
+        let kn = self.mcu_node(sck)?;
+        let parts: Vec<LoadPart> = self
+            .load_parts
+            .iter()
+            .filter(|p| p.cp == kn)
+            .filter(|p| self.node_voltage(p.vcc) - self.node_voltage(p.gnd) >= HC165_VMIN)
+            .cloned()
+            .collect();
+        if parts.is_empty() {
+            return None;
+        }
+        let miso_n = miso.and_then(|p| self.mcu_node(p));
+        let mosi = out.and_then(|(p, b)| Some((self.mcu_node(p)?, b)));
+        let (_, cpol, cpha) = self
+            .spi_clocks
+            .get(&sck)
+            .copied()
+            .unwrap_or((1e6, false, false));
+        // CPOL 0, CPHA 1: the rising edge that shifts comes before the
+        // falling one that samples, so D7 has already gone.
+        let late = !cpol && cpha;
+        let mut reply = None;
+        for i in (0..8).rev() {
+            let q7: Vec<bool> = parts
+                .iter()
+                .map(|p| matches!(self.devices.get(&p.id), Some(Device::Load(x)) if x.q7()))
+                .collect();
+            let ds: Vec<bool> = parts
+                .iter()
+                .map(|p| match (parts.iter().position(|o| o.q7 == p.ds), mosi) {
+                    (Some(k), _) => q7[k],
+                    (_, Some((n, b))) if n == p.ds => b >> i & 1 != 0,
+                    _ => self.node_voltage(p.ds) > VDD / 2.0,
+                })
+                .collect();
+            for (k, p) in parts.iter().enumerate() {
+                let Some(Device::Load(x)) = self.devices.get_mut(&p.id) else {
+                    continue;
+                };
+                x.clock(ds[k]);
+                if miso_n == Some(p.q7) {
+                    let bit = if late { x.q7() } else { q7[k] };
+                    let r = reply.get_or_insert((0, p.id.clone()));
+                    r.0 = r.0 << 1 | bit as u8;
+                }
+            }
+        }
+        Some(reply)
     }
 
     /// What MISO brings when no device drives it: MOSI's own bits if the two
@@ -8183,6 +8487,165 @@ mod tests {
             "{:?}",
             s.warnings
         );
+    }
+
+    #[test]
+    fn bme280_answers_on_spi_once_csb_goes_low() {
+        let mut s = sim(
+            vec![part(
+                "bme",
+                "bme280",
+                &[("humidity", "40"), ("address", "0x76")],
+            )],
+            vec![
+                wire(("bme", "VCC"), ("mcu", "3V3")),
+                wire(("bme", "GND"), ("mcu", "GND")),
+                wire(("bme", "SCL"), ("mcu", "PB13")),
+                wire(("bme", "SDA"), ("mcu", "PB15")),
+                wire(("bme", "SDO"), ("mcu", "PB14")),
+                wire(("bme", "CSB"), ("mcu", "PB12")),
+            ],
+        );
+        // (Not on D13: LD2 would hold an I2C line down.)
+        let (sck, mosi, csb) = ((1, 13), (1, 15), (1, 12));
+        let miso = Some((1, 14));
+        let cs = |s: &mut CircuitSim, t, high| {
+            pins(
+                s,
+                t,
+                &[(sck, Some(false)), (mosi, Some(false)), (csb, Some(high))],
+            );
+        };
+        cs(&mut s, 0, true);
+        // Not selected: SDO floats on its pull-down.
+        assert_eq!(s.spi(5, sck, mosi, miso, 0xD0), 0);
+        cs(&mut s, 10, false);
+        s.spi(20, sck, mosi, miso, 0xD0);
+        assert_eq!(s.spi(30, sck, mosi, miso, 0), 0x60);
+        cs(&mut s, 40, true);
+        assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+        // I2C on the same lines no longer reaches it.
+        pins(&mut s, 50, &[(csb, Some(true))]);
+        assert!(!s.i2c_start(60, sck, mosi, 0x76, false));
+        assert!(
+            s.warnings.iter().any(|w| w.contains("CSB went low")),
+            "{:?}",
+            s.warnings
+        );
+    }
+
+    #[test]
+    fn bmp280_takes_its_address_from_sdo() {
+        let mut s = sim(
+            vec![part("baro", "bmp280", &[])],
+            vec![
+                wire(("baro", "VCC"), ("mcu", "3V3")),
+                wire(("baro", "GND"), ("mcu", "GND")),
+                wire(("baro", "SCL"), ("mcu", "PB8")),
+                wire(("baro", "SDA"), ("mcu", "PB9")),
+                wire(("baro", "SDO"), ("mcu", "3V3")),
+            ],
+        );
+        settle(&mut s);
+        assert!(!s.i2c_start(0, (1, 8), (1, 9), 0x76, false));
+        assert!(s.i2c_start(0, (1, 8), (1, 9), 0x77, false));
+    }
+
+    /// Two 74HC165s: `a` nearest the MCU (Q7 on PA6), `b` feeding its DS;
+    /// CP on PA5, PL on PB6; the inputs at `high` tied to 3V3, others to GND.
+    fn hc165_circuit(high: [u8; 2]) -> CircuitSim {
+        let mut wires = vec![
+            wire(("a", "Q7"), ("mcu", "PA6")),
+            wire(("b", "Q7"), ("a", "DS")),
+            wire(("b", "DS"), ("mcu", "GND")),
+        ];
+        for (id, v) in ["a", "b"].into_iter().zip(high) {
+            for (pin, to) in [
+                ("VCC", "3V3"),
+                ("GND", "GND"),
+                ("CE", "GND"),
+                ("CP", "PA5"),
+                ("PL", "PB6"),
+            ] {
+                wires.push(wire((id, pin), ("mcu", to)));
+            }
+            for i in 0..8 {
+                let to = if v >> i & 1 != 0 { "3V3" } else { "GND" };
+                wires.push(wire((id, &format!("D{i}")), ("mcu", to)));
+            }
+        }
+        wires.push(wire(("probe", "1"), ("mcu", "PA7")));
+        sim(
+            vec![
+                part("a", "hc165", &[]),
+                part("b", "hc165", &[]),
+                part("probe", "resistor", &[]),
+            ],
+            wires,
+        )
+    }
+
+    #[test]
+    fn hc165_chain_reads_by_bit_banging_and_by_spi() {
+        let miso = Some((0, 6));
+        let mut s = hc165_circuit([0xB2, 0x4D]);
+        let mut t = 0;
+        let mut put = |s: &mut CircuitSim, clk, pl| {
+            t += 100;
+            pins(
+                s,
+                t,
+                &[(SCK, Some(clk)), (MOSI, Some(false)), (LATCH, Some(pl))],
+            );
+            s.mcu_voltage(0, 6).is_some_and(|v| v > VDD / 2.0)
+        };
+        put(&mut s, false, true);
+        put(&mut s, false, false);
+        let mut level = put(&mut s, false, true);
+        let mut v = 0u16;
+        for _ in 0..16 {
+            v = v << 1 | level as u16;
+            put(&mut s, true, true);
+            level = put(&mut s, false, true);
+        }
+        assert_eq!(v, 0xB24D);
+        // Hardware SPI, mode 0: the same bytes.
+        put(&mut s, false, false);
+        put(&mut s, false, true);
+        assert_eq!(s.spi(9000, SCK, MOSI, miso, 0), 0xB2);
+        assert_eq!(s.spi(9010, SCK, MOSI, miso, 0), 0x4D);
+        assert_eq!(s.spi(9020, SCK, MOSI, miso, 0), 0, "DS of the far one");
+        // Mode 1 samples after the shift: one bit late.
+        put(&mut s, false, false);
+        put(&mut s, false, true);
+        s.spi_clock(SCK, 1e6, false, true);
+        assert_eq!(s.spi(9500, SCK, MOSI, miso, 0), 0xB2 << 1);
+        // A receive-only master.
+        put(&mut s, false, false);
+        put(&mut s, false, true);
+        s.spi_clock(SCK, 1e6, false, false);
+        assert_eq!(s.spi_rx(9600, SCK, miso), 0xB2);
+        assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+        let v = s.end_frame(10_000, 0.01);
+        let reg = visual(&v, "a").register.clone().unwrap();
+        assert_eq!((reg.latch, reg.shift, reg.enabled), (0xB2, 0x4D, true));
+    }
+
+    #[test]
+    fn hc165_names_the_inputs_that_float() {
+        let mut s = sim(
+            vec![part("sr", "hc165", &[])],
+            vec![
+                wire(("sr", "VCC"), ("mcu", "3V3")),
+                wire(("sr", "GND"), ("mcu", "GND")),
+                wire(("sr", "D0"), ("mcu", "GND")),
+                wire(("sr", "Q7"), ("mcu", "PA6")),
+            ],
+        );
+        settle(&mut s);
+        let w = s.warnings.iter().cloned().collect::<Vec<_>>().join("\n");
+        assert!(w.contains("sr: D1, D2, D3, D4, D5, D6, D7 not connected"));
+        assert!(w.contains("CE is not connected") && w.contains("PL is not connected"));
     }
 
     #[test]

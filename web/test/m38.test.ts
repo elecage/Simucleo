@@ -55,7 +55,7 @@ const circuits = allCircuits() as [string, string, Project][];
 export const SEATED = [
   "led-5mm", "rgb-led", "resistor", "tact-switch", "potentiometer", "ldr", "temp-sensor", "thermistor",
   "ds18b20", "buzzer-passive", "buzzer-active", "hc595", "seven-segment", "seven-segment-4", "dht",
-  "bmp280", "aht20", "rtc-ds3231", "hc-sr04", "mpu6050", "rotary-encoder", "sd-card",
+  "bmp280", "bme280", "hc165", "aht20", "rtc-ds3231", "hc-sr04", "mpu6050", "rotary-encoder", "sd-card",
 ];
 
 const isBB = (kind: string) => kind.startsWith("breadboard");

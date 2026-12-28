@@ -1174,12 +1174,14 @@ impl Stm32f401Bus {
     }
 
     /// A receive-only master's pins: SCK and, if routed, its data input
-    /// (MISO, or MOSI on one line).
+    /// (MISO, or MOSI on one line). A full-duplex master whose MOSI has no
+    /// pin only receives, too: it clocks SCK and reads MISO all the same.
     fn spi_rx_pins(&self, i: usize) -> Option<SpiRxPins> {
-        if !self.spi[i].rx_only() {
+        let c = &SPIS[i];
+        let no_mosi = !self.spi[i].one_line() && self.routed(c.mosi).is_none();
+        if !self.spi[i].rx_only() && !no_mosi {
             return None;
         }
-        let c = &SPIS[i];
         let input = if self.spi[i].one_line() {
             c.mosi
         } else {

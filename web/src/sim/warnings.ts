@@ -68,14 +68,20 @@ const CIRCUIT: [string, string][] = [
   // TM1637
   ["{id}: TM1637: unknown command {cmd} — sent MSB first? Reversed it is {rev}: the TM1637 takes bits LSB first", t("{id}: TM1637에 없는 명령 {cmd}입니다. MSB부터 보냈나요? 뒤집으면 {rev}입니다. TM1637은 LSB부터 받습니다")],
   ["{id}: TM1637: unknown command {cmd} (data 0x40/0x44, address 0xC0–0xC3, display 0x80–0x8F)", t("{id}: TM1637에 없는 명령 {cmd}입니다(데이터 0x40/0x44, 주소 0xC0–0xC3, 표시 0x80–0x8F)")],
-  ["{id}: TM1637: command {cmd} reads the keys — key scan is not simulated (DIO stays high)", t("{id}: TM1637 명령 {cmd|은/는} 키를 읽습니다. 키 스캔은 시뮬레이션하지 않아 DIO가 High로 남습니다")],
+  ["{id}: TM1637: command {cmd} reads the keys — this module has none (it always reads 0xFF)", t("{id}: TM1637 명령 {cmd|은/는} 키를 읽습니다. 이 모듈에는 키가 없어 늘 0xFF가 읽힙니다")],
   ["{id}: TM1637: data byte {b} without an address command (0xC0–0xC5) before it in this transfer", t("{id}: TM1637 데이터 {b} 앞에 주소 명령(0xC0–0xC5)이 없습니다")],
   ["{id}: TM1637: CLK high for only {us} µs — keep each half period at least 2 µs (≤ 250 kHz)", t("{id}: TM1637의 CLK가 {us} µs만 High였습니다. 반 주기를 2 µs 이상으로 유지하세요(250 kHz 이하)")],
   ["{id}: TM1637: CLK low for only {us} µs — keep each half period at least 2 µs (≤ 250 kHz)", t("{id}: TM1637의 CLK가 {us} µs만 Low였습니다. 반 주기를 2 µs 이상으로 유지하세요(250 kHz 이하)")],
   ["{id}: TM1637: START in the middle of a byte — DIO changed while CLK was high (change DIO only while CLK is low)", t("{id}: TM1637 바이트 중간에 START가 나왔습니다. CLK가 High일 때 DIO가 바뀌었으니 DIO는 CLK가 Low일 때만 바꾸세요")],
   ["{id}: TM1637: STOP in the middle of a byte — DIO changed while CLK was high (change DIO only while CLK is low)", t("{id}: TM1637 바이트 중간에 STOP이 나왔습니다. CLK가 High일 때 DIO가 바뀌었으니 DIO는 CLK가 Low일 때만 바꾸세요")],
   // Sensors and displays on a bus
-  ["{id}: BMP280: data read before any measurement — ctrl_meas (0xF4) is in sleep mode; set forced (01) or normal (11) mode", t("{id}: BMP280이 측정하기 전에 데이터를 읽었습니다. ctrl_meas(0xF4)가 슬립 모드이니 forced(01)나 normal(11) 모드로 설정하세요")],
+  ["{id}: {name}: data read before any measurement — ctrl_meas (0xF4) is in sleep mode; set forced (01) or normal (11) mode", t("{id}: {name|이/가} 측정하기 전에 데이터를 읽었습니다. ctrl_meas(0xF4)가 슬립 모드이니 forced(01)나 normal(11) 모드로 설정하세요")],
+  ["{id}: {name}: config (0xF5) written in normal mode — the chip may ignore it; write it in sleep mode, before ctrl_meas (0xF4)", t("{id}: {name|이/가} 연속(normal) 모드일 때 config(0xF5)를 썼습니다. 칩이 무시할 수 있으니 슬립 모드에서, ctrl_meas(0xF4)보다 먼저 쓰세요")],
+  ["{id}: CSB went low, so the sensor uses SPI until it is powered off and does not answer on I2C; tie CSB to VCC", t("{id}: CSB가 Low가 되어 센서가 전원을 끌 때까지 SPI로 동작하고 I2C에는 응답하지 않습니다. CSB를 VCC에 연결하세요")],
+  // 74HC165
+  ["{id}: {pins} not connected — a CMOS input that floats reads anything; tie it to GND or VCC, and give a button a 10 kΩ pull-up or pull-down", t("{id}: {pins} 핀이 연결되지 않았습니다. 플로팅된 CMOS 입력은 값이 정해지지 않으니 GND나 VCC에 연결하고, 버튼에는 10 kΩ 풀업이나 풀다운을 다세요")],
+  ["{id}: CE is not connected — the clock may be inhibited; tie CE (CLK INH) to GND", t("{id}: CE가 연결되지 않아 클럭이 막힐 수 있습니다. CE(CLK INH)를 GND에 연결하세요")],
+  ["{id}: PL is not connected — the register never loads its inputs; drive PL (SH/LD) from a GPIO: low loads, high shifts", t("{id}: PL이 연결되지 않아 입력을 읽어 들이지 못합니다. PL(SH/LD)을 GPIO로 구동하세요. Low면 읽어 들이고 High면 시프트합니다")],
   ["{id}: read {ms} ms after power-up — a conversion takes {conv} ms and pulling CS low stops it, so the previous result is read again", t("{id}: 전원이 켜지고 {ms} ms 만에 읽었습니다. 변환에는 {conv} ms가 걸리고 CS를 Low로 내리면 변환이 멈춰, 이전 결과를 다시 읽게 됩니다")],
   ["{id}: read {ms} ms after CS went high — a conversion takes {conv} ms and pulling CS low stops it, so the previous result is read again", t("{id}: CS가 High가 되고 {ms} ms 만에 읽었습니다. 변환에는 {conv} ms가 걸리고 CS를 Low로 내리면 변환이 멈춰, 이전 결과를 다시 읽게 됩니다")],
   ["{id}: SCK {mhz} MHz is faster than the {name}'s {max} MHz — SO changes after each falling edge too late for the MCU to sample it, the bits are read one place off", t("{id}: SCK {mhz} MHz는 {name}의 최대 {max} MHz보다 빠릅니다. SO가 늦게 바뀌어 비트가 한 자리씩 밀려 읽힙니다")],

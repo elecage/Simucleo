@@ -6,7 +6,7 @@
 use std::collections::{HashMap, VecDeque};
 
 use crate::tier10::{Bh1750, Eeprom, GearMotor, Hx711, Ina219, Pca9685, Process, Robot};
-use crate::tier8::{Bmp280, Hc595, Pir, Tm1637};
+use crate::tier8::{Bmp280, Hc165, Hc595, Pir, Tm1637};
 
 /// Simulated seconds since power-up, given to devices that keep time.
 pub type Seconds = f64;
@@ -2769,6 +2769,7 @@ pub enum Device {
     Relay(Relay),
     Shift(Hc595),
     Tm(Box<Tm1637>),
+    Load(Hc165),
     Pir(Pir),
     Baro(Box<Bmp280>),
     /// M21: a BLDC whose hall sensors are open-collector outputs.
@@ -2850,7 +2851,9 @@ impl Device {
                 0..=7 => (x.powered && x.enabled).then_some(x.latch >> index & 1 != 0),
                 _ => x.powered.then_some(x.q7s()),
             },
-            Device::Tm(x) => x.ack.then_some(false),
+            Device::Tm(x) => x.low().then_some(false),
+            // Q7 and its complement.
+            Device::Load(x) => Some(x.q7() == (index == 0)),
             Device::Pir(p) => p.powered().then_some(p.out),
             Device::Bldc(b) => b.hall_output(index),
             Device::Rfid(r) => r.irq_pin(),

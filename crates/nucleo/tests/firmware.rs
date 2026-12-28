@@ -4777,3 +4777,170 @@ fn sensor_interrupt_pins_wake_the_mcu() {
     assert!(!text.contains("alarm at"), "{text}");
     assert!(text.contains("25 samples"), "{text}");
 }
+
+#[test]
+#[ignore = "needs arm-none-eabi-gcc build of firmware/hal-bme280"]
+fn bme280_over_spi_reads_humidity_and_filters_pressure() {
+    let n = "nucleo";
+    let signals = m19_signals();
+    let mut circuit = m19_circuit(
+        serde_json::json!([{"id": "bme", "kind": "bme280",
+            "props": {"temp": 23.4, "humidity": 45.5, "pressure": 1000}}]),
+        &[
+            ((n, "3V3"), ("bme", "VCC")),
+            (("bme", "GND"), (n, "GND")),
+            ((n, "D13"), ("bme", "SCL")),
+            ((n, "D11"), ("bme", "SDA")),
+            ((n, "D12"), ("bme", "SDO")),
+            ((n, "D10"), ("bme", "CSB")),
+        ],
+    );
+    let mut board = Nucleo::new();
+    board
+        .load_elf(&hal_firmware("hal-bme280", "hal-bme280"))
+        .unwrap();
+    board.set_circuit(&circuit, &simucleo_nucleo::BusCatalog::default(), &signals);
+    board.run_for_ns(500e6);
+    let text = console_text(&mut board);
+    assert!(text.contains("chip id 0x60 (BME280)"), "{text}");
+    assert!(
+        text.contains("T 23.40 C  H 45.5 %  P 1000.00 hPa"),
+        "{text}"
+    );
+    // The last pressure printed.
+    let pressure = |text: &str| -> f64 {
+        let r = text.rsplit("  P ").next().unwrap();
+        r.split(' ').next().unwrap().parse().expect(text)
+    };
+    // Filter off: a step is there at once.
+    set_part_props(
+        &mut board,
+        &mut circuit,
+        "bme",
+        serde_json::json!({"pressure": 1016}),
+        &signals,
+    );
+    board.run_for_ns(450e6);
+    assert!((pressure(&console_text(&mut board)) - 1016.0).abs() < 0.05);
+    // Filter 16: about 1/16 of the way per measurement (about 85 ms each).
+    board.set_user_button(true);
+    board.run_for_ns(50e6);
+    board.set_user_button(false);
+    board.run_for_ns(400e6);
+    assert!(console_text(&mut board).contains("filter 16"));
+    set_part_props(
+        &mut board,
+        &mut circuit,
+        "bme",
+        serde_json::json!({"pressure": 1000}),
+        &signals,
+    );
+    board.run_for_ns(600e6);
+    let p = pressure(&console_text(&mut board));
+    assert!((1008.0..1013.0).contains(&p), "{p}");
+    board.run_for_ns(12e9);
+    let p = pressure(&console_text(&mut board));
+    assert!((p - 1000.0).abs() < 0.05, "{p}");
+    let v = part_visual(&board.circuit_frame(1.0), "bme");
+    assert_eq!(v.text.as_deref(), Some("normal"));
+}
+
+#[test]
+#[ignore = "needs arm-none-eabi-gcc build of firmware/hal-tm1637-keys"]
+fn tm1637_keys_type_a_number_into_its_display() {
+    let n = "nucleo";
+    let circuit = m19_circuit(
+        serde_json::json!([{"id": "tm", "kind": "tm1637-keys"}]),
+        &[
+            ((n, "3V3"), ("tm", "VCC")),
+            (("tm", "GND"), (n, "GND")),
+            ((n, "D2"), ("tm", "CLK")),
+            ((n, "D3"), ("tm", "DIO")),
+        ],
+    );
+    let mut board = Nucleo::new();
+    board
+        .load_elf(&hal_firmware("hal-tm1637-keys", "hal-tm1637-keys"))
+        .unwrap();
+    board.set_circuit(
+        &circuit,
+        &simucleo_nucleo::BusCatalog::default(),
+        &m19_signals(),
+    );
+    board.run_for_ns(50e6);
+    let mut text = String::new();
+    for key in ["4", "10", "9", "16", "11"] {
+        board.press(&format!("tm:{key}"), true);
+        board.run_for_ns(60e6);
+        board.press(&format!("tm:{key}"), false);
+        board.run_for_ns(60e6);
+        text += &console_text(&mut board);
+    }
+    assert!(!text.contains("no ACK"), "{text}");
+    assert!(
+        text.contains("key 4  4\r\nkey 10  40\r\nkey 9  409\r\nkey 16  409\r\nkey 11  40\r\n"),
+        "{text}"
+    );
+    let d = part_visual(&board.circuit_frame(1.0), "tm").digits.unwrap();
+    assert_eq!(d.segments, [0, 0, 0, 0, 0x66, 0x3F]);
+    assert!(d.on);
+}
+
+#[test]
+#[ignore = "needs arm-none-eabi-gcc build of firmware/hal-shift-input"]
+fn hc165_on_spi_reads_buttons_and_the_board_number() {
+    let n = "nucleo";
+    let mut parts = vec![serde_json::json!({"id": "sr", "kind": "hc165"})];
+    let mut wires: Vec<WireEnds> = vec![
+        ((n, "3V3"), ("sr", "VCC")),
+        (("sr", "GND"), (n, "GND")),
+        (("sr", "CE"), (n, "GND")),
+        (("sr", "DS"), (n, "GND")),
+        ((n, "D13"), ("sr", "CP")),
+        ((n, "D12"), ("sr", "Q7")),
+        ((n, "D10"), ("sr", "PL")),
+        ((n, "3V3"), ("sr", "D4")),
+        ((n, "GND"), ("sr", "D5")),
+        ((n, "3V3"), ("sr", "D6")),
+        ((n, "GND"), ("sr", "D7")),
+    ];
+    for (b, r, d) in [
+        ("b0", "r0", "D0"),
+        ("b1", "r1", "D1"),
+        ("b2", "r2", "D2"),
+        ("b3", "r3", "D3"),
+    ] {
+        parts.push(serde_json::json!({"id": b, "kind": "tact-switch"}));
+        parts.push(serde_json::json!({"id": r, "kind": "resistor", "props": {"ohms": "10k"}}));
+        wires.push(((n, "3V3"), (r, "1")));
+        wires.push(((r, "2"), ("sr", d)));
+        wires.push(((b, "1a"), ("sr", d)));
+        wires.push(((b, "2a"), (n, "GND")));
+    }
+    let circuit = m19_circuit(parts.into(), &wires);
+    let mut board = Nucleo::new();
+    board
+        .load_elf(&hal_firmware("hal-shift-input", "hal-shift-input"))
+        .unwrap();
+    board.set_circuit(&circuit, &breadboard_catalog(), &m19_signals());
+    board.run_for_ns(50e6);
+    let text = console_text(&mut board);
+    assert!(text.contains("board number 5"), "{text}");
+    board.press("b2", true);
+    board.run_for_ns(50e6);
+    let text = console_text(&mut board);
+    assert!(
+        text.contains("button 2 pressed\r\nD7-D0 01011011  0x5B"),
+        "{text}"
+    );
+    board.press("b2", false);
+    board.run_for_ns(50e6);
+    let text = console_text(&mut board);
+    assert!(text.contains("button 2 released"), "{text}");
+    let reg = part_visual(&board.circuit_frame(1.0), "sr")
+        .register
+        .unwrap();
+    assert_eq!(reg.latch, 0x5F);
+    // (Nor a warning about pins the firmware had not set up yet.)
+    assert_eq!(board.circuit_warnings(), Vec::<String>::new());
+}

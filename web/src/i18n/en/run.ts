@@ -27,6 +27,8 @@ export const RUN: Record<string, string> = {
   "쓰기": "write",
   "데이터 명령: {rw}, {mode}": "data command: {rw}, {mode}",
   "키 읽기": "read keys",
+  "키 {n}(K{row}·SG{seg})": "key {n} (K{row}·SG{seg})",
+  "누른 키 없음": "no key pressed",
   "고정 주소": "fixed address",
   "주소 자동 증가": "auto-increment address",
   "표시 켜기, 밝기 {n}": "display on, brightness {n}",

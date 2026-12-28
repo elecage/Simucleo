@@ -896,6 +896,69 @@ fn spi_sd_logger_formats_the_card_and_appends_csv_lines() {
     assert!(!text.contains("logging to LOG.CSV (0 bytes)"), "{text}");
 }
 
+#[test]
+#[ignore = "needs arm-none-eabi-gcc build of firmware/hal-sdio-fatfs"]
+fn an_sd_card_on_the_sd_bus_carries_a_file_system() {
+    use simucleo_nucleo::{BusCatalog, Circuit};
+    let lines = [
+        ("PC12", "CLK"),
+        ("PD2", "CMD"),
+        ("PC8", "D0"),
+        ("PC9", "D1"),
+        ("PC10", "D2"),
+        ("PC11", "D3"),
+    ];
+    let signals = lines.map(|(p, _)| (p.to_string(), p.to_string())).into();
+    let circuit = |lines: &[(&str, &str)]| -> Circuit {
+        let wires: Vec<_> = lines
+            .iter()
+            .copied()
+            .chain([("3V3", "VCC"), ("GND", "GND")])
+            .map(|(a, b)| serde_json::json!({"a": {"part": "nucleo", "pin": a}, "b": {"part": "sd", "pin": b}}))
+            .collect();
+        serde_json::from_value(serde_json::json!({
+            "parts": [
+                {"id": "nucleo", "kind": "nucleo-f401re"},
+                {"id": "sd", "kind": "sd-socket", "props": {"size": 32}}
+            ],
+            "wires": wires
+        }))
+        .unwrap()
+    };
+    let elf = hal_firmware("hal-sdio-fatfs", "hal-sdio-fatfs");
+    let run = |c: &Circuit, board: &mut Nucleo| {
+        board.load_elf(&elf).unwrap();
+        board.set_circuit(c, &BusCatalog::default(), &signals);
+        board.run_for_ns(1500e6);
+        console_text(board)
+    };
+    let mut board = Nucleo::new();
+    let text = run(&circuit(&lines), &mut board);
+    assert!(text.contains("card: SDHC, 32 MiB"), "{text}");
+    assert!(text.contains("blank card: formatting... done"), "{text}");
+    assert!(text.contains("compared: 0 wrong words"), "{text}");
+    let speed = |what: &str| -> u32 {
+        let line = text.lines().find(|l| l.starts_with(what)).unwrap();
+        let kib = line.split(", ").nth(1).unwrap();
+        kib.split(' ').next().unwrap().parse().unwrap()
+    };
+    // 24 MHz on four lines is 12 MB/s at most.
+    assert!((3000..11_700).contains(&speed("read")), "{text}");
+    assert!((800..11_700).contains(&speed("write")), "{text}");
+    assert!(board.bus.warnings.is_empty(), "{:?}", board.bus.warnings);
+    assert!(board.circuit_warnings().is_empty());
+    let image = board.sd_image("sd").unwrap();
+    assert!(String::from_utf8_lossy(&image).contains("SPEED   BIN"));
+
+    // Without D3 the card is found, but blocks do not come through.
+    let text = run(&circuit(&lines[..5]), &mut Nucleo::new());
+    assert!(text.contains("card: SDHC"), "{text}");
+    assert!(text.contains("mount failed"), "{text}");
+    // Without CMD there is no card.
+    let text = run(&circuit(&lines[2..]), &mut Nucleo::new());
+    assert!(text.contains("no card"), "{text}");
+}
+
 // ------------------------------------- timer slave modes, TRGO, ETR
 
 #[test]

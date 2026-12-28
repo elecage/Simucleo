@@ -316,10 +316,10 @@ L["examples/hal-shift-input"] = (c) => {
   c.bb("bb2", 78, 4);
   // The 74HC165 straddles the channel: VCC…Q7 in row e, PL…GND in row f.
   c.seat("sr", "VCC", "bb1:e2");
-  // Each button's upper legs with its pull-up; the lower legs to ground.
-  for (const [i, bb, col] of [[0, "bb1", 13], [1, "bb1", 21], [2, "bb2", 3], [3, "bb2", 12]]) {
+  // Each button with its pull-up beside it: the real 6 mm switch needs the columns under it.
+  for (const [i, bb, col] of [[0, "bb1", 11], [1, "bb1", 21], [2, "bb2", 3], [3, "bb2", 13]]) {
     button(c, `sw${i}`, col, bb);
-    c.seat(`r${i}`, "1", `${bb}:c${col + 3}`);
+    c.seat(`r${i}`, "1", `${bb}:c${col + 4}`);
   }
   c.rails({ "bb1:tp": "3V3", "bb1:tn": "GND_P1", "bb1:bp": "3V3", "bb1:bn": "GND_P1", "bb2:tp": "3V3", "bb2:bn": "GND_P1" });
 };

@@ -46,6 +46,8 @@ export const REAL: Record<string, RealPart> = {
   aht20: { end: "pins", note: I2C },
   "sd-card": { end: "pins", note: t("모듈에 따라 5V로만 켜지는 것이 있습니다. 카드는 FAT32로 포맷하세요.") },
   "sd-socket": { end: "pins", note: t("레귤레이터가 없는 소켓이라 3.3V에 연결합니다. 24 MHz 신호이니 선을 10 cm 이내로 짧게 쓰고, CMD와 D0–D3에 47 kΩ 풀업이 없는 제품이면 핀의 내부 풀업을 켜세요.") },
+  "i2s-amp": { end: "pins", mA: 300, note: t("스피커는 따로 준비합니다(4 Ω이나 8 Ω, 3 W). 스피커의 두 선은 앰프의 +와 −에만 연결하고 GND에는 연결하지 마세요. 처음에는 소리를 작게 만들어 시험하세요.") },
+  "i2s-mic": { end: "pins", note: t("핀 머리를 납땜해야 하는 제품이 많습니다. 납땜할 때 가운데의 작은 소리 구멍을 막지 마세요."), only3v3: t("INMP441은 5V에 연결하면 고장납니다.") },
   "usb-pc": { end: "pins", note: t("USB 커넥터 브레이크아웃 보드를 고르세요. ST-LINK로 전원을 받는 동안 VBUS를 보드의 5V에 연결하지 마세요. D−와 D+ 선은 짧게, 나란히 연결합니다.") },
   "usb-keyboard": { end: "pins", note: t("USB-A 암 커넥터 브레이크아웃 보드에 키보드를 꽂습니다. 값싼 키보드는 로스피드인 것이 많아 이 코드로는 읽지 못합니다.") },
   "neopixel-strip": { end: "bare", mA: 20, turn: t("화살표가 시작하는 DIN 쪽에 신호를 이으세요. DOUT 쪽에 이으면 켜지지 않습니다.") },

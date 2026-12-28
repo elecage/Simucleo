@@ -7,6 +7,7 @@
 //! pin drives.
 
 pub mod devices;
+pub mod i2s;
 pub mod mcp2515;
 pub mod models;
 pub mod netlist;

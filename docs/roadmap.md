@@ -64,13 +64,14 @@
 레퍼런스 매뉴얼(RM0368)의 블록 중 레지스터만 있거나 일부만 동작하던 것을 채웠다.
 - [x] **CPU와 시스템**: MPU, BKPT에서 정지, DMA의 FIFO·버스트·더블 버퍼·흐름 제어, MCO1·MCO2 출력, 플래시 지우기·쓰기 중 CPU 정지
 - [x] **USART**: CTS/RTS, 동기 모드(CK), IrDA, LIN, 스마트카드, 단선 모드, 멀티프로세서
-- [x] **I2C**: 10비트 주소, 중재 상실, SMBus(ALERT, 타임아웃), PEC. **SPI**: TI 형식. **I2S**: 마스터·슬레이브, 전이중(I2Sxext), MCK
+- [x] **I2C**: 10비트 주소, 중재 상실, SMBus(ALERT, 타임아웃), PEC. **SPI**: TI 형식. **I2S**: 마스터·슬레이브, 전이중(I2Sxext), MCK. 부품 `i2s-amp`,
+  `i2s-mic`, 예제 `hal-i2s-speaker`, `hal-i2s-mic`
 - [x] **RTC**: PC13 출력(알람, 512 Hz·1 Hz), 거친 보정, 탬퍼 필터. **GPIO**: LCKR 잠금
 - [x] **SDIO**: 1·4비트 버스, DMA, CRC·타임아웃 오류. 부품 `sd-socket`, 예제 `hal-sdio-fatfs`
 - [x] **USB OTG FS**: 장치 모드(가상 PC가 열거하고 CDC 시리얼 포트와 HID 키보드·마우스를 사용)와 호스트 모드(USB 키보드). 부품 `usb-pc`,
   `usb-keyboard`, 예제 `hal-usb-cdc`, `hal-usb-host-keyboard`
 - 한계: 명령과 버스의 사이클 수는 근사값이다. USB의 ID 핀과 역할 전환(HNP·SRP), 로스피드, 원격 깨우기, 불완전 아이소크로너스 전송과 SDIO의 MMC
-  스트림·SDIO 카드 인터럽트·CE-ATA는 없다. I2S의 상대가 될 앰프·마이크 부품도 아직 없다
+  스트림·SDIO 카드 인터럽트·CE-ATA는 없다
 
 ### 타이머 필터·홀 인터페이스, ADC 트리거, RTC, 저전력, 워치독 ✅
 

@@ -24,7 +24,7 @@ import { PwaStatus, UpdateBanner } from "./PwaUi";
 import { PerfStatus } from "./run/PerfUi";
 import { usePerfLite } from "./sim/perfStore";
 import { useSdPersistence } from "./sim/sdStore";
-import { unlockAudio, useBuzzerAudio } from "./sim/audio";
+import { unlockAudio, useCircuitAudio } from "./sim/audio";
 import { warningText } from "./sim/warnings";
 import { partAction, partVisuals } from "./sim/partState";
 import { PROP_LABEL, propApplies, PropField } from "./editor/PropField";
@@ -492,7 +492,7 @@ export function App() {
   const boardId = project.parts.find((p) => p.kind === "nucleo-f401re")?.id;
   const visuals = useMemo(() => partVisuals(runner.frame, boardId), [runner.frame, boardId]);
   const [sound, setSound] = useState(false);
-  useBuzzerAudio(visuals, project.parts, sound && runner.running);
+  useCircuitAudio(visuals, project.parts, sound && runner.running);
 
   const { press, reset, setWiring, ready, rotate } = runner;
   const onPartAction = useMemo(() => partAction({ press, reset, rotate }), [press, reset, rotate]);
@@ -769,7 +769,7 @@ export function App() {
         >
           {t("📝 실습")}
         </button>
-        <label className="sound-toggle" title={t("부저 소리 (브라우저 정책상 클릭으로 켜야 합니다)")}>
+        <label className="sound-toggle" title={t("부저와 스피커 소리 (브라우저 정책상 클릭으로 켜야 합니다)")}>
           <input
             type="checkbox"
             checked={sound}

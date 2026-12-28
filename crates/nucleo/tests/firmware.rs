@@ -5092,3 +5092,101 @@ fn a_usb_host_reads_a_keyboard() {
     assert!(!board.usb().remove(0).ready);
     assert_eq!(console_text(&mut board), "USB host: plug in a keyboard\r\n");
 }
+
+/// The board with an I2S part `x` of `kind`; `wires` as (board, part).
+fn i2s_board(
+    firmware: &str,
+    kind: &str,
+    props: serde_json::Value,
+    wires: &[(&str, &str)],
+) -> Nucleo {
+    use simucleo_nucleo::{BusCatalog, Circuit};
+    let circuit: Circuit = serde_json::from_value(serde_json::json!({
+        "parts": [
+            {"id": "nucleo", "kind": "nucleo-f401re"},
+            {"id": "x", "kind": kind, "props": props}
+        ],
+        "wires": wires
+            .iter()
+            .map(|(a, b)| serde_json::json!({"a": {"part": "nucleo", "pin": a}, "b": {"part": "x", "pin": b}}))
+            .collect::<Vec<_>>()
+    }))
+    .unwrap();
+    let signals = ["PA4", "PB3", "PB5", "PB9", "PB10", "PC3"]
+        .map(|p| (p.to_string(), p.to_string()))
+        .into();
+    let mut board = Nucleo::new();
+    board.load_elf(&hal_firmware(firmware, firmware)).unwrap();
+    board.set_circuit(&circuit, &BusCatalog::default(), &signals);
+    board
+}
+
+#[test]
+#[ignore = "needs firmware built with arm-none-eabi-gcc"]
+fn an_i2s_amplifier_plays_the_melody() {
+    let wires = [
+        ("5V", "VIN"),
+        ("GND", "GND"),
+        ("PB3", "BCLK"),
+        ("PA4", "LRC"),
+        ("PB5", "DIN"),
+    ];
+    let mut board = i2s_board("hal-i2s-speaker", "i2s-amp", serde_json::json!({}), &wires);
+    board.run_for_ns(50e6);
+    board.sounds();
+    board.run_for_ns(200e6);
+    let (id, rate, pcm) = board.sounds().remove(0);
+    assert_eq!(id, "x");
+    assert!((rate - 48_000.0).abs() < 1.0, "{rate}");
+    assert!((9_590..=9_610).contains(&pcm.len()), "{}", pcm.len());
+    let rises = pcm.windows(2).filter(|w| w[0] < 0 && w[1] >= 0).count();
+    assert!((103..=106).contains(&rises), "523 Hz: {rises} in 0.2 s");
+    board.run_for_ns(3000e6);
+    let log = console_text(&mut board);
+    assert!(log.contains("note 7: 784 Hz (late: 0)"), "{log}");
+    // B1 stops it: silence.
+    board.set_user_button(true);
+    board.run_for_ns(500e6);
+    board.sounds();
+    board.run_for_ns(100e6);
+    let (_, _, pcm) = board.sounds().remove(0);
+    assert!(pcm.iter().all(|s| s.abs() < 100), "{:?}", pcm.iter().max());
+    assert!(board.bus.warnings.is_empty(), "{:?}", board.bus.warnings);
+    assert!(
+        board.circuit_warnings().is_empty(),
+        "{:?}",
+        board.circuit_warnings()
+    );
+}
+
+#[test]
+#[ignore = "needs firmware built with arm-none-eabi-gcc"]
+fn an_i2s_microphone_tells_loudness_and_pitch() {
+    let wires = [
+        ("3V3", "VDD"),
+        ("GND", "GND"),
+        ("GND", "L/R"),
+        ("PB10", "SCK"),
+        ("PB9", "WS"),
+        ("PC3", "SD"),
+    ];
+    let props = serde_json::json!({"freq": 1000, "level": 80});
+    let mut board = i2s_board("hal-i2s-mic", "i2s-mic", props, &wires);
+    board.run_for_ns(1300e6);
+    let log = console_text(&mut board);
+    assert!(log.contains(" 80 dB  1000 Hz ##########\r\n"), "{log}");
+    assert!(board.pin('A', 5));
+    assert!(board.bus.warnings.is_empty(), "{:?}", board.bus.warnings);
+    assert!(
+        board.circuit_warnings().is_empty(),
+        "{:?}",
+        board.circuit_warnings()
+    );
+    // The other channel: silence.
+    let wires = wires.map(|w| if w.1 == "L/R" { ("3V3", "L/R") } else { w });
+    let props = serde_json::json!({"freq": 1000, "level": 80});
+    let mut board = i2s_board("hal-i2s-mic", "i2s-mic", props, &wires);
+    board.run_for_ns(600e6);
+    let log = console_text(&mut board);
+    assert!(log.contains("  0 dB     0 Hz \r\n"), "{log}");
+}

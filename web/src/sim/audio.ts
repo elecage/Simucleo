@@ -1,9 +1,11 @@
-// Buzzer sound with Web Audio: one square-wave oscillator per sounding buzzer.
+// Sound with Web Audio. I2S speakers play the samples the firmware sent;
+// for buzzers there is one square-wave oscillator per sounding buzzer.
 // A passive buzzer plays the frequency the firmware drives it at; an active
 // buzzer has its own oscillator (about 2.3 kHz) and only needs power.
 import { useEffect, useRef } from "react";
 import type { PlacedPart } from "../editor/model";
 import type { VisualState } from "../parts/types";
+import type { SoundFrame } from "./protocol";
 
 const ACTIVE_HZ = 2300;
 const VOLUME = 0.06;
@@ -21,6 +23,41 @@ interface Voice {
   gain: GainNode;
 }
 
+/** The sound toggle is on and the simulation runs. */
+let sounding = false;
+/** When each speaker's queue ends, in the audio context's time. */
+const queued = new Map<string, number>();
+/** Loudest a speaker gets (5.5 V on it). */
+const SPEAKER = 0.6;
+
+/**
+ * Queue what the I2S speakers played in these frames. `speed` is simulated
+ * over real time: a slow simulation sounds like a tape played slowly, so
+ * that the sound has no holes.
+ */
+export function playSounds(sounds: SoundFrame[], speed: number): void {
+  if (!sounding || !ctx) return;
+  const rate = speed > 0.9 && speed < 1.1 ? 1 : Math.min(4, Math.max(0.05, speed));
+  for (const s of sounds) {
+    const bytes = Uint8Array.from(atob(s.pcm), (c) => c.charCodeAt(0));
+    const pcm = new Int16Array(bytes.buffer);
+    if (!pcm.length || s.rate < 8000 || s.rate > 96_000) continue;
+    const now = ctx.currentTime;
+    const end = queued.get(s.id) ?? 0;
+    if (end > now + 0.5) continue; // too far ahead: leave some out
+    // (Behind: start anew, with a margin for the frames' jitter.)
+    const start = end < now ? now + 0.08 : end;
+    const buffer = ctx.createBuffer(1, pcm.length, s.rate);
+    buffer.copyToChannel(Float32Array.from(pcm, (v) => (v / 32768) * SPEAKER), 0);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.playbackRate.value = rate;
+    source.connect(ctx.destination);
+    source.start(start);
+    queued.set(s.id, start + buffer.duration / rate);
+  }
+}
+
 /** A short tick, as a relay's armature makes when it moves. */
 function click(audio: AudioContext) {
   const t = audio.currentTime;
@@ -35,9 +72,16 @@ function click(audio: AudioContext) {
   osc.stop(t + 0.03);
 }
 
-export function useBuzzerAudio(visuals: Record<string, VisualState>, parts: PlacedPart[], enabled: boolean): void {
+export function useCircuitAudio(visuals: Record<string, VisualState>, parts: PlacedPart[], enabled: boolean): void {
   const voices = useRef(new Map<string, Voice>());
   const relays = useRef(new Map<string, boolean>());
+
+  useEffect(() => {
+    sounding = enabled;
+    return () => {
+      sounding = false;
+    };
+  }, [enabled]);
 
   // Relays click when their contacts change over.
   useEffect(() => {

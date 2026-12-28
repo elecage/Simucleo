@@ -52,7 +52,7 @@ import { got } from "../share/replies";
 import type { Reply } from "../share/reply";
 import { stateOf, type Task, type TaskGoal, type TaskWork } from "../share/task";
 import { ShareDialog } from "../share/ShareDialog";
-import { unlockAudio, useBuzzerAudio } from "../sim/audio";
+import { unlockAudio, useCircuitAudio } from "../sim/audio";
 import { warningText } from "../sim/warnings";
 import { partAction, partVisuals } from "../sim/partState";
 import { formatRatio } from "../sim/perf";
@@ -1191,7 +1191,7 @@ function Bench({ runner, opened, project, examples, error, setProject, setPicks,
 
   const board = project.parts.find((p) => p.kind === "nucleo-f401re");
   const visuals = useMemo(() => partVisuals(runner.frame, board?.id), [runner.frame, board?.id]);
-  useBuzzerAudio(visuals, project.parts, sound && runner.running);
+  useCircuitAudio(visuals, project.parts, sound && runner.running);
   const { press, reset, rotate, running, pause, run } = runner;
   const onAction = useMemo(() => partAction({ press, reset, rotate }), [press, reset, rotate]);
   const onPropChange = (id: string, key: string, value: number) =>

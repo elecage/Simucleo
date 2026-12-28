@@ -38,6 +38,8 @@ const EXAMPLES = [
   ["hal-i2c-interrupts", "hal-i2c-interrupts.elf", "HAL: DS3231 alarm on SQW and MPU-6050 data-ready INT with its FIFO; the MCU sleeps until a pin calls"],
   ["hal-spi-sd-logger", "hal-spi-sd-logger.elf", "HAL: SD card (SPI, FatFs) logs time-stamped temperature/humidity to LOG.CSV; SPI OLED; B1 prints the file"],
   ["hal-sdio-fatfs", "hal-sdio-fatfs.elf", "HAL: SD card on the 4-bit SD bus (SDIO at 24 MHz, DMA2, FatFs) — writes and reads 128 KiB and prints the speed; B1 measures again"],
+  ["hal-i2s-speaker", "hal-i2s-speaker.elf", "HAL: a melody over I2S (48 kHz, circular DMA) on a MAX98357A amplifier; B1 starts and stops it"],
+  ["hal-i2s-mic", "hal-i2s-mic.elf", "HAL: an I2S microphone (INMP441, 16 kHz, DMA) — prints the loudness in dB and the pitch"],
   ["hal-usb-cdc", "hal-usb-cdc.elf", "HAL: the MCU's USB as a device — a serial port (CDC-ACM) written on HAL_PCD; type led on, led off or time in the USB (PC) tab, B1 sends a line"],
   ["hal-usb-host-keyboard", "hal-usb-host-keyboard.elf", "HAL: the MCU as a USB host — enumerates a keyboard and prints what is typed in the USB keyboard tab"],
   ["hal-neopixel-dma", "hal-neopixel-dma.elf", "HAL: a rainbow on a 12-LED NeoPixel ring — TIM3 PWM at 800 kHz with DMA feeding the duty values; B1 changes brightness"],

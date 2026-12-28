@@ -31,8 +31,8 @@ const KEYS = ["tact-switch", "touch-ttp223", "keypad-4x4", "reed-switch", "joyst
 /** The outputs of KEYS that are a voltage between Low and High. */
 const VOLTS = ["VRx", "VRy"];
 const MOVERS = ["servo", "dc-motor", "stepper-28byj48", "stepper-nema17", "motor-encoder", "relay", "fan-5v", "solenoid-lock", "esc-bldc", "bldc", "bldc-hall", "robot-car"];
-const SOUND = ["buzzer-active", "buzzer-passive"];
-const SENSORS = ["ldr", "temp-sensor", "aht20", "dht", "thermistor", "hc-sr04", "ds18b20", "mpu6050", "bmp280", "bme280", "bh1750", "ina219", "hx711", "soil-moisture", "gas-mq2", "flame-sensor", "sound-sensor", "water-sensor", "ir-obstacle", "pir", "max6675", "max31855", "rtc-ds3231", "potentiometer", "rfid-rc522"];
+const SOUND = ["buzzer-active", "buzzer-passive", "i2s-amp"];
+const SENSORS = ["ldr", "temp-sensor", "aht20", "dht", "thermistor", "hc-sr04", "ds18b20", "mpu6050", "bmp280", "bme280", "bh1750", "ina219", "hx711", "soil-moisture", "gas-mq2", "flame-sensor", "sound-sensor", "i2s-mic", "water-sensor", "ir-obstacle", "pir", "max6675", "max31855", "rtc-ds3231", "potentiometer", "rfid-rc522"];
 const I2C = ["lcd-i2c", "oled-ssd1306", "aht20", "mpu6050", "bmp280", "bme280", "bh1750", "ina219", "rtc-ds3231", "eeprom-24c32", "pca9685"];
 
 /** What to do to it, and what is to be seen. */

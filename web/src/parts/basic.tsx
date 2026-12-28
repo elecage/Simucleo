@@ -217,7 +217,7 @@ export const rgbLed: PartDef = {
 };
 
 /** Sound waves next to a buzzer that is sounding. */
-const Waves = ({ x, y }: { x: number; y: number }) => (
+export const Waves = ({ x, y }: { x: number; y: number }) => (
   <g className="sound-waves">
     {[1, 2, 3].map((i) => (
       <path key={i} d={`M ${x + i * 3} ${y - i * 3} Q ${x + i * 5} ${y} ${x + i * 3} ${y + i * 3}`} />

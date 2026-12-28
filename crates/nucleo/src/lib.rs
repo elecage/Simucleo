@@ -26,15 +26,15 @@ use simucleo_periph_stm32f4::gpio::{PinDrive, PinMode};
 use simucleo_periph_stm32f4::i2c::{I2cOp, I2cReply};
 use simucleo_periph_stm32f4::sdio::{SdLines, SdReply};
 
-use simucleo_periph_stm32f4::{ExternalCircuit, Stm32f401Bus};
+use simucleo_periph_stm32f4::{ExternalCircuit, I2sLines, Stm32f401Bus};
 use thiserror::Error;
 
 pub use diagnose::{Diagnosis, FaultInfo};
 pub use rtos::{RtosSnapshot, TaskInfo, TaskState};
 use simucleo_circuit::devices::{Device, SdAnswer};
 pub use simucleo_circuit::netlist::{BusCatalog, Circuit};
-use simucleo_circuit::sim::SdPins;
 pub use simucleo_circuit::sim::{CircuitSim, Drive, MotorView, PartVisual, UartLink};
+use simucleo_circuit::sim::{I2sBus, SdPins};
 use simucleo_circuit::usb::{UsbClass, UsbInfo};
 use simucleo_core::usb::{Answer, Lines, Token};
 pub use simucleo_periph_stm32f4::flash::{FlashActivity, SECTORS as FLASH_SECTORS};
@@ -192,6 +192,16 @@ impl ExternalCircuit for CircuitLink {
         self.0.borrow_mut().usb_token(lines, token)
     }
 
+    fn i2s(&mut self, time: Cycles, lines: I2sLines, sd: (u8, u8), sample: i32) {
+        self.0
+            .borrow_mut()
+            .i2s_play(time, &i2s_bus(&lines), sd, sample)
+    }
+
+    fn i2s_in(&mut self, time: Cycles, lines: I2sLines, sd: (u8, u8)) -> Option<i32> {
+        self.0.borrow_mut().i2s_hear(time, &i2s_bus(&lines), sd)
+    }
+
     fn spi_clock(&mut self, sck: (u8, u8), hz: f64, cpol: bool, cpha: bool) {
         self.0.borrow_mut().spi_clock(sck, hz, cpol, cpha)
     }
@@ -217,6 +227,17 @@ pub struct UsbStatus {
     pub mouse: Option<(i32, i32, u8)>,
     /// The keyboard is set up by our host.
     pub ready: bool,
+}
+
+fn i2s_bus(l: &I2sLines) -> I2sBus {
+    I2sBus {
+        ck: l.ck,
+        ws: l.ws,
+        right: l.right,
+        rate: l.rate,
+        bits: l.bits,
+        early: l.early,
+    }
 }
 
 fn sd_pins(l: &SdLines) -> SdPins {
@@ -741,6 +762,12 @@ impl Nucleo {
                 _ => None,
             })
             .collect()
+    }
+
+    /// What the I2S speakers played since the last call: part, samples per
+    /// second, samples.
+    pub fn sounds(&mut self) -> Vec<(String, f64, Vec<i16>)> {
+        self.circuit.borrow_mut().sounds()
     }
 
     /// Type into the terminal of the PC, or on the keyboard, of part `id`.

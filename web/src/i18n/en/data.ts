@@ -130,6 +130,8 @@ export const DATA: Record<string, string> = {
   "메트로놈": "Metronome",
   "명령어로 부품 시험하기": "Command shell",
   "SDIO SD 카드 — 4비트 버스의 속도": "SD card on SDIO — the speed of a 4-bit bus",
+  "I2S 스피커 — 멜로디 재생": "I2S speaker — play a melody",
+  "I2S 마이크 — 소리 크기와 주파수": "I2S microphone — loudness and pitch",
   "USB 장치 — 보드가 PC의 시리얼 포트가 된다": "USB device — the board is a serial port of the PC",
   "USB 호스트 — 키보드 읽기": "USB host — read a keyboard",
 };

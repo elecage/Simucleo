@@ -82,7 +82,7 @@ function BarView({ bar, value, unit, held }: { bar: Bar; value: number; unit: st
 }
 
 /** A module whose measured quantity is a slider under its drawing. */
-function sliderModule(o: {
+export function sliderModule(o: {
   kind: string;
   name: string;
   category: PartDef["category"];

@@ -37,7 +37,7 @@ use dma::{Dma, Request};
 use exti::Exti;
 use flash::{FlashFault, FlashIf};
 use gpio::{Gpio, PinDrive, PinEvent};
-use i2c::{I2c, I2cBus, I2cOp, I2cReply};
+use i2c::{Contest, I2c, I2cBus, I2cOp, I2cReply};
 use iwdg::Iwdg;
 use rcc::{Clocks, Rcc, ResetCause};
 use regmap::RegisterFile;
@@ -314,18 +314,36 @@ struct CircuitI2c<'a> {
     /// The chip's own other controllers on these lines (index, state); put
     /// back after the operation.
     slaves: Vec<(usize, I2c)>,
+    /// Those among them that, as masters, sent the same, and the answer.
+    same: Vec<(usize, I2cReply)>,
 }
+
+/// A step of an I2C controller that may use the bus.
+type I2cStep<'a> = &'a mut dyn FnMut(&mut I2c, &Clocks, &mut Scheduler<Event>, &mut dyn I2cBus);
 
 impl I2cBus for CircuitI2c<'_> {
     fn transfer(&mut self, op: I2cOp) -> I2cReply {
+        let mut same = Vec::new();
+        for (i, c) in self.slaves.iter_mut().filter(|(_, c)| c.master()) {
+            // The other master keeps the bus after this one's STOP.
+            if op == I2cOp::Stop {
+                return I2cReply::Ack(true);
+            }
+            match c.contend(op) {
+                Contest::Wait => return I2cReply::Stretch,
+                Contest::Wins => return I2cReply::Lost,
+                Contest::Loses => c.lose(),
+                Contest::Same => same.push(*i),
+            }
+        }
         self.stopped |= op == I2cOp::Stop;
         let mut reply = None;
         // A repeated START may leave one of them for another device.
-        for (_, s) in &mut self.slaves {
+        for (_, s) in self.slaves.iter_mut().filter(|(_, c)| !c.master()) {
             let r = s.as_slave(op);
             reply = reply.or(r);
             if op == I2cOp::Stop {
-                s.bus_idle();
+                s.bus_idle(self.time);
             }
         }
         if reply == Some(I2cReply::Stretch) {
@@ -349,6 +367,7 @@ impl I2cBus for CircuitI2c<'_> {
             **last = ev.end();
             log.push(ev);
         }
+        self.same.extend(same.into_iter().map(|i| (i, reply)));
         reply
     }
 }
@@ -537,6 +556,9 @@ pub const USART_PINS: [(usize, u8, u8, u8, bool); 10] = [
 pub const USART_CTS: [(usize, u8, u8, u8); 2] = [(0, 0, 11, 7), (1, 0, 0, 7)];
 pub const USART_RTS: [(usize, u8, u8, u8); 2] = [(0, 0, 12, 7), (1, 0, 1, 7)];
 pub const USART_CK: [(usize, u8, u8, u8); 3] = [(0, 0, 8, 7), (1, 0, 4, 7), (2, 2, 8, 8)];
+
+/// The SMBus alert pins of I2C1–3.
+const I2C_SMBA: [(u8, u8, u8); 3] = [(1, 5, 4), (1, 12, 4), (0, 9, 4)];
 
 const GPIO_ENABLE_BITS: [&str; 8] = [
     "RCC.AHB1ENR.GPIOAEN",
@@ -888,6 +910,15 @@ impl Stm32f401Bus {
                 }
             }
         }
+        for (i, &(port, pin, _)) in I2C_SMBA.iter().enumerate() {
+            if let (Some(level), true) = (
+                self.i2c[i].alert_line(),
+                self.routed(&I2C_SMBA[i..=i]).is_some(),
+            ) {
+                want[port as usize].0 |= 1 << pin;
+                want[port as usize].1 |= (level as u16) << pin;
+            }
+        }
         // NSS held low by an enabled SPI master (SSOE).
         for (i, pins) in SPI_NSS.iter().enumerate() {
             if self.spi[i].drives_nss() {
@@ -1211,6 +1242,16 @@ impl Stm32f401Bus {
         if port == 0 && changed & (1 << 0 | 1 << 11) != 0 {
             self.update_cts(time);
         }
+        for i in 0..I2C_SMBA.len() {
+            let (p, pin, _) = I2C_SMBA[i];
+            if p as usize == port
+                && changed & 1 << pin != 0
+                && !self.gpio[port].level(pin)
+                && self.routed(&I2C_SMBA[i..=i]).is_some()
+            {
+                self.i2c[i].alerted();
+            }
+        }
         for &(p, pin, af, ti) in timer::ETR_PINS {
             let g = &self.gpio[port];
             if p as usize == port
@@ -1307,9 +1348,47 @@ impl Stm32f401Bus {
             .collect()
     }
 
-    fn i2c_slaves_back(&mut self, slaves: Vec<(usize, I2c)>) {
-        for (i, s) in slaves {
-            self.i2c[i] = s;
+    /// Whether another controller of the chip is master on the lines of
+    /// `i` (since long enough for `i` to have noticed its START).
+    fn i2c_blocked(&self, i: usize) -> bool {
+        !self.i2c[i].master()
+            && self.i2c.iter().any(|c| c.master())
+            && self.i2c_slaves(i, self.i2c_pins(i)).iter().any(|(_, c)| {
+                let half_bit = c.byte_cycles(&self.clocks) / 18;
+                c.master() && self.now > c.started + half_bit
+            })
+    }
+
+    /// Run a step of I2C `i` that may use the bus.
+    fn with_i2c(&mut self, i: usize, now: Cycles, step: I2cStep) {
+        let (clocks, pins) = (self.clocks, self.i2c_pins(i));
+        let period = self.i2c_log_period(i, pins);
+        let mut bus = CircuitI2c {
+            slaves: self.i2c_slaves(i, pins),
+            circuit: self.circuit.as_mut(),
+            pins,
+            time: now,
+            log: period.map(|p| (&mut self.wire_events, p, &mut self.i2c_wire_end[i])),
+            stopped: false,
+            same: Vec::new(),
+        };
+        step(&mut self.i2c[i], &clocks, &mut self.sched, &mut bus);
+        let (stopped, slaves, same) = (bus.stopped, bus.slaves, bus.same);
+        for (j, c) in slaves {
+            self.i2c[j] = c;
+        }
+        if stopped {
+            self.circuit_update(now);
+        }
+        // A master that sent the same bits got the same answer.
+        for (j, reply) in same {
+            let mut echo = i2c::Echo { reply, stop: false };
+            self.i2c[j].event(now, &clocks, &mut self.sched, j as u8, &mut echo);
+            if echo.stop {
+                self.with_i2c(j, now, &mut |_, _, _, bus| {
+                    bus.transfer(I2cOp::Stop);
+                });
+            }
         }
     }
 
@@ -1851,24 +1930,9 @@ impl Stm32f401Bus {
                 Event::I2c { idx, gen } => {
                     let i = idx as usize;
                     if self.i2c[i].gen == gen {
-                        let pins = self.i2c_pins(i);
-                        let period = self.i2c_log_period(i, pins);
-                        let slaves = self.i2c_slaves(i, pins);
-                        let mut bus = CircuitI2c {
-                            circuit: self.circuit.as_mut(),
-                            pins,
-                            time: at,
-                            log: period
-                                .map(|p| (&mut self.wire_events, p, &mut self.i2c_wire_end[i])),
-                            stopped: false,
-                            slaves,
-                        };
-                        self.i2c[i].event(at, &clocks, &mut self.sched, idx, &mut bus);
-                        let (stopped, slaves) = (bus.stopped, bus.slaves);
-                        self.i2c_slaves_back(slaves);
-                        if stopped {
-                            self.circuit_update(at);
-                        }
+                        self.with_i2c(i, at, &mut |c, clocks, sched, bus| {
+                            c.event(at, clocks, sched, idx, bus)
+                        });
                     }
                 }
                 Event::Spi { idx, gen } => {
@@ -2488,24 +2552,12 @@ impl Stm32f401Bus {
             if self.gated(0x40, c.enable_bit, c.name, c.enable_name) {
                 return 0;
             }
+            self.i2c[i].blocked = self.i2c_blocked(i);
             let v = self.i2c[i].read(off);
-            let (now, clocks, pins) = (self.now, self.clocks, self.i2c_pins(i));
-            let period = self.i2c_log_period(i, pins);
-            let slaves = self.i2c_slaves(i, pins);
-            let mut bus = CircuitI2c {
-                circuit: self.circuit.as_mut(),
-                pins,
-                time: now,
-                log: period.map(|p| (&mut self.wire_events, p, &mut self.i2c_wire_end[i])),
-                stopped: false,
-                slaves,
-            };
-            self.i2c[i].after_read(off, now, &clocks, &mut self.sched, i as u8, &mut bus);
-            let (stopped, slaves) = (bus.stopped, bus.slaves);
-            self.i2c_slaves_back(slaves);
-            if stopped {
-                self.circuit_update(now);
-            }
+            let now = self.now;
+            self.with_i2c(i, now, &mut |c, clocks, sched, bus| {
+                c.after_read(off, now, clocks, sched, i as u8, bus)
+            });
             return v;
         }
         if let Some(i) = SPIS.iter().position(|c| c.base == a & !0x3FF) {
@@ -2672,31 +2724,13 @@ impl Stm32f401Bus {
         if let Some(i) = I2CS.iter().position(|c| c.base == a & !0x3FF) {
             let c = &I2CS[i];
             if !self.gated(0x40, c.enable_bit, c.name, c.enable_name) {
-                let (now, clocks, pins) = (self.now, self.clocks, self.i2c_pins(i));
-                let period = self.i2c_log_period(i, pins);
-                let slaves = self.i2c_slaves(i, pins);
-                let mut bus = CircuitI2c {
-                    circuit: self.circuit.as_mut(),
-                    pins,
-                    time: now,
-                    log: period.map(|p| (&mut self.wire_events, p, &mut self.i2c_wire_end[i])),
-                    stopped: false,
-                    slaves,
-                };
-                self.i2c[i].write(
-                    off,
-                    value,
-                    lanes,
-                    now,
-                    &clocks,
-                    &mut self.sched,
-                    i as u8,
-                    &mut bus,
-                );
-                let (stopped, slaves) = (bus.stopped, bus.slaves);
-                self.i2c_slaves_back(slaves);
-                if stopped {
-                    self.circuit_update(now);
+                self.i2c[i].blocked = self.i2c_blocked(i);
+                let now = self.now;
+                self.with_i2c(i, now, &mut |c, clocks, sched, bus| {
+                    c.write(off, value, lanes, now, clocks, sched, i as u8, bus)
+                });
+                if off == 0 {
+                    self.apply_af(now); // SMBA
                 }
             }
             return;
@@ -3650,10 +3684,12 @@ mod tests {
         );
     }
 
+    type Wire = ((u8, u8), (u8, u8));
+
     /// Wires between MCU pins, and a device on a synchronous USART's CK
     /// that answers with the byte before.
     struct Jumpers {
-        wires: Vec<((u8, u8), (u8, u8))>,
+        wires: Vec<Wire>,
         clocked: std::rc::Rc<std::cell::RefCell<Vec<u8>>>,
     }
 
@@ -3677,6 +3713,9 @@ mod tests {
         fn connected(&self, a: (u8, u8), b: (u8, u8)) -> bool {
             self.wires.contains(&(a, b)) || self.wires.contains(&(b, a))
         }
+        fn voltage(&self, _: u8, _: u8) -> Option<f64> {
+            Some(3.3) // pull-ups
+        }
         fn spi(&mut self, _: Cycles, _: (u8, u8), _: (u8, u8), _: Option<(u8, u8)>, out: u8) -> u8 {
             let mut c = self.clocked.borrow_mut();
             let last = c.last().copied().unwrap_or(0);
@@ -3690,9 +3729,7 @@ mod tests {
 
     /// USART1 on PA9/PA10, its CTS on PA11 and CK on PA8, USART6 on
     /// PC6/PC7, PC8 an output; both at 115200 baud from 16 MHz.
-    fn two_usarts(
-        wires: &[((u8, u8), (u8, u8))],
-    ) -> (Stm32f401Bus, std::rc::Rc<std::cell::RefCell<Vec<u8>>>) {
+    fn two_usarts(wires: &[Wire]) -> (Stm32f401Bus, std::rc::Rc<std::cell::RefCell<Vec<u8>>>) {
         let mut bus = Stm32f401Bus::new();
         for (a, v) in [
             (map::RCC_BASE + 0x30, 0b101),
@@ -3864,6 +3901,179 @@ mod tests {
         frames(&mut bus, 1.6);
         assert_ne!(bus.usart[0].sr & usart::FE, 0, "NACK");
         assert_eq!(bus.usart[2].sr & usart::RXNE, 0);
+    }
+
+    const I1: u32 = 0x4000_5400;
+    const I3: u32 = 0x4000_5C00;
+
+    /// I2C1 on PB8/PB9 and I2C3 on PA8/PC9, on one pulled-up bus at
+    /// 100 kHz from 16 MHz; both enabled with ACK.
+    fn two_i2cs() -> Stm32f401Bus {
+        let mut bus = Stm32f401Bus::new();
+        for (a, v) in [
+            (map::RCC_BASE + 0x30, 0b111),
+            (map::RCC_BASE + 0x40, 1 << 21 | 1 << 23),
+            (0x4002_0400, 0b1010 << 16 | 0x280),
+            (0x4002_0404, 0b11 << 8),
+            (0x4002_0424, 0x44),
+            (0x4002_0000, 0xA800_0000 | 0b10 << 16),
+            (0x4002_0024, 0x4),
+            (0x4002_0800, 0b10 << 18),
+            (0x4002_0824, 0x40),
+        ] {
+            put(&mut bus, a, v);
+        }
+        bus.set_circuit(Some(Box::new(Jumpers {
+            wires: vec![((1, 8), (0, 8)), ((1, 9), (2, 9))],
+            clocked: std::rc::Rc::default(),
+        })));
+        for i in [I1, I3] {
+            put(&mut bus, i + 0x1C, 80);
+            put(&mut bus, i, 1 << 10 | 1);
+        }
+        bus
+    }
+
+    fn look(bus: &Stm32f401Bus, a: u32) -> u32 {
+        bus.peek(a, AccessSize::Word).unwrap()
+    }
+
+    fn on(bus: &mut Stm32f401Bus, a: u32, bits: u32) {
+        let v = look(bus, a);
+        put(bus, a, v | bits);
+    }
+
+    /// Wait for an SR1 flag of an I2C.
+    fn flag(bus: &mut Stm32f401Bus, i: u32, bit: u32) {
+        for _ in 0..200 {
+            if bus.read_u32(i + 0x14).unwrap() & bit != 0 {
+                return;
+            }
+            frames(bus, 0.1);
+        }
+        panic!("{i:#x}: flag {bit:#x}, SR1 {:#x}", look(bus, i + 0x14));
+    }
+
+    fn start(bus: &mut Stm32f401Bus, i: u32, address: u32) {
+        on(bus, i, 1 << 8);
+        flag(bus, i, i2c::SB);
+        put(bus, i + 0x10, address);
+    }
+
+    fn addressed(bus: &mut Stm32f401Bus, i: u32) -> u32 {
+        flag(bus, i, i2c::ADDR);
+        bus.read_u32(i + 0x18).unwrap()
+    }
+
+    #[test]
+    fn i2c_ten_bit_address_writes_and_reads() {
+        let mut bus = two_i2cs();
+        put(&mut bus, I3 + 0x08, 1 << 15 | 1 << 14 | 0x2A5);
+        start(&mut bus, I1, 0xF4); // header of 0x2A5
+        flag(&mut bus, I1, i2c::ADD10);
+        put(&mut bus, I1 + 0x10, 0xA5);
+        addressed(&mut bus, I1);
+        addressed(&mut bus, I3);
+        put(&mut bus, I1 + 0x10, 0x77);
+        flag(&mut bus, I3, i2c::RXNE);
+        assert_eq!(bus.read_u32(I3 + 0x10).unwrap(), 0x77);
+        flag(&mut bus, I1, i2c::BTF);
+        // A repeated START with the header alone turns it round.
+        start(&mut bus, I1, 0xF5);
+        put(&mut bus, I1, 1); // one byte: NACK it
+        addressed(&mut bus, I3);
+        put(&mut bus, I3 + 0x10, 0x5C);
+        addressed(&mut bus, I1);
+        on(&mut bus, I1, 1 << 9);
+        flag(&mut bus, I1, i2c::RXNE);
+        assert_eq!(bus.read_u32(I1 + 0x10).unwrap(), 0x5C);
+        // Another 10-bit address with the same header.
+        start(&mut bus, I1, 0xF4);
+        flag(&mut bus, I1, i2c::ADD10);
+        put(&mut bus, I1 + 0x10, 0xA6);
+        flag(&mut bus, I1, i2c::AF);
+    }
+
+    #[test]
+    fn i2c_masters_wait_for_the_bus_and_arbitrate() {
+        let mut bus = two_i2cs();
+        put(&mut bus, I3 + 0x08, 1 << 14 | 0x42 << 1);
+        // Both START at once; nobody at 0x10, and 0x10 is lower than 0x42.
+        on(&mut bus, I1, 1 << 8);
+        on(&mut bus, I3, 1 << 8);
+        for (i, a) in [(I1, 0x42), (I3, 0x10)] {
+            flag(&mut bus, i, i2c::SB);
+            put(&mut bus, i + 0x10, a << 1);
+        }
+        flag(&mut bus, I1, i2c::ARLO);
+        assert_eq!(bus.read_u32(I1 + 0x18).unwrap() & 3, 2, "BUSY, not MSL");
+        // A START now waits until the winner's STOP.
+        put(&mut bus, I1 + 0x14, !i2c::ARLO);
+        on(&mut bus, I1, 1 << 8);
+        flag(&mut bus, I3, i2c::AF);
+        assert_eq!(look(&bus, I1 + 0x14) & i2c::SB, 0);
+        on(&mut bus, I3, 1 << 9);
+        flag(&mut bus, I1, i2c::SB);
+        put(&mut bus, I1 + 0x10, 0x42 << 1);
+        addressed(&mut bus, I3);
+        addressed(&mut bus, I1);
+        on(&mut bus, I1, 1 << 9);
+        // The same address from both: they go on together.
+        frames(&mut bus, 1.0);
+        put(&mut bus, I3 + 0x14, 0);
+        on(&mut bus, I1, 1 << 8);
+        on(&mut bus, I3, 1 << 8);
+        for i in [I1, I3] {
+            flag(&mut bus, i, i2c::SB);
+            put(&mut bus, i + 0x10, 0x20);
+        }
+        flag(&mut bus, I1, i2c::AF);
+        flag(&mut bus, I3, i2c::AF);
+        assert_eq!(look(&bus, I1 + 0x14) & i2c::ARLO, 0);
+    }
+
+    #[test]
+    fn smbus_checks_packets_alerts_and_limits_stretching() {
+        let mut bus = two_i2cs();
+        let pec = 1 << 5;
+        put(&mut bus, I3 + 0x08, 1 << 14 | 0x42 << 1);
+        put(&mut bus, I1, 1 << 10 | pec | 1 << 3 | 1 << 1 | 1); // host
+        put(&mut bus, I3, 1 << 10 | pec | 1 << 1 | 1); // device
+        start(&mut bus, I1, 0x84);
+        addressed(&mut bus, I3);
+        addressed(&mut bus, I1);
+        put(&mut bus, I1 + 0x10, 0x31);
+        on(&mut bus, I1, 1 << 12); // then the PEC
+        flag(&mut bus, I3, i2c::RXNE);
+        assert_eq!(bus.read_u32(I3 + 0x10).unwrap(), 0x31);
+        on(&mut bus, I3, 1 << 12); // the next byte is it
+        flag(&mut bus, I3, i2c::RXNE);
+        // CRC-8 of 84 31.
+        assert_eq!(bus.read_u32(I3 + 0x10).unwrap(), 0x75);
+        assert_eq!(look(&bus, I3 + 0x14) & i2c::PECERR, 0);
+        flag(&mut bus, I1, i2c::BTF);
+        on(&mut bus, I1, 1 << 9);
+        frames(&mut bus, 1.0);
+        // The alert line (PA9 to PB5) and the response address.
+        put(&mut bus, 0x4002_0404, 0b11 << 8 | 1 << 5);
+        put(&mut bus, 0x4002_0400, 0b1010 << 16 | 0x280 | 0b10 << 10);
+        put(&mut bus, 0x4002_0000, 0xA800_0000 | 0b1010 << 16);
+        put(&mut bus, 0x4002_0024, 0x44);
+        put(&mut bus, 0x4002_0420, 4 << 20);
+        bus.set_external(1, 5, Some(true));
+        on(&mut bus, I3, 1 << 13);
+        assert_eq!(bus.gpio[0].driven(9), Some(false));
+        bus.set_external(1, 5, Some(false));
+        flag(&mut bus, I1, i2c::SMBALERT);
+        start(&mut bus, I1, 0x0C << 1 | 1);
+        addressed(&mut bus, I3);
+        addressed(&mut bus, I1);
+        // The device never writes DR: after 25 ms the host gives up.
+        frames(&mut bus, 270.0);
+        assert_eq!(look(&bus, I1 + 0x14) & i2c::TIMEOUT, 0);
+        frames(&mut bus, 30.0);
+        assert_ne!(look(&bus, I1 + 0x14) & i2c::TIMEOUT, 0);
+        assert_eq!(bus.read_u32(I1 + 0x18).unwrap() & 1, 0);
     }
 
     #[test]

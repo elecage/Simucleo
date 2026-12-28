@@ -290,7 +290,7 @@ impl WireEvent {
                     I2cOp::Read { ack: a } => {
                         let b = match reply {
                             I2cReply::Byte(b) => b,
-                            I2cReply::Ack(_) | I2cReply::Stretch => 0xFF,
+                            _ => 0xFF,
                         };
                         byte(&mut o, b, !a);
                     }

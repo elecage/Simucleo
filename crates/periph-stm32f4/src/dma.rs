@@ -47,6 +47,7 @@ pub enum Request {
     UsartTx(u8),
     UsartRx(u8),
     SpiTx(u8),
+    Sdio,
     SpiRx(u8),
     /// I2C index 0–2.
     I2cTx(u8),
@@ -128,6 +129,8 @@ const DMA2_MAP: &[(u8, u8, Request)] = &[
     (0, 3, SpiRx(0)),
     (2, 3, SpiRx(0)),
     (3, 3, SpiTx(0)),
+    (3, 4, Sdio),
+    (6, 4, Sdio),
     (5, 3, SpiTx(0)),
     (0, 4, SpiRx(3)),
     (1, 4, SpiTx(3)),

@@ -32,7 +32,7 @@ use std::rc::Rc;
 
 use crate::devices::{
     ds18b20_rom, Aht20, CharLcd, Device, Dht, Ds18b20, Ds3231, Encoder, Hc05, IrRemote, Max7219,
-    Mpu6050, NeoPixel, Relay, SdCard, Sonar, Ssd1306,
+    Mpu6050, NeoPixel, Relay, SdAnswer, SdCard, Sonar, Ssd1306,
 };
 
 use crate::tft::{Tft, TftConfig};
@@ -565,6 +565,7 @@ pub struct CircuitSim {
     /// Their state (display RAM, clock, …), by part id.
     devices: HashMap<String, Device>,
     spi_parts: Vec<SpiPart>,
+    sd_parts: Vec<SdPart>,
     /// Thermocouple modules (M35), read over SPI or bit-banged.
     tc_parts: Vec<TcPart>,
     /// SCK rate (Hz) and mode (CPOL, CPHA) of hardware SPI, by SCK pin.
@@ -936,6 +937,27 @@ struct SpiPart {
     vmin: f64,
 }
 
+/// A card on an SD bus.
+#[derive(Debug, Clone)]
+struct SdPart {
+    id: String,
+    vcc: usize,
+    gnd: usize,
+    ck: usize,
+    cmd: usize,
+    data: [usize; 4],
+}
+
+/// The MCU pins of an SD bus, the data lines in use and the clock (Hz).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SdPins {
+    pub ck: (u8, u8),
+    pub cmd: (u8, u8),
+    pub data: [Option<(u8, u8)>; 4],
+    pub width: u8,
+    pub hz: f64,
+}
+
 /// A colour TFT module (M35): its serial lines as nets (bit-banged or
 /// SPI), RESET and the backlight pin.
 #[derive(Debug, Clone)]
@@ -987,6 +1009,8 @@ const SEGMENTS: [&str; 8] = ["a", "b", "c", "d", "e", "f", "g", "dp"];
 const I2C_HIGH: f64 = 0.7 * VDD;
 /// Lowest supply a bus module works from.
 const MODULE_VMIN: f64 = 2.0;
+/// Supply an SD card needs.
+const SD_VMIN: f64 = 2.7;
 /// Lowest VCC of a TFT module (its regulator and the controller's 2.8 V
 /// minimum).
 const TFT_VMIN: f64 = 2.8;
@@ -1048,6 +1072,7 @@ impl CircuitSim {
             can: CanNet::default(),
             can_probes: Vec::new(),
             spi_parts: Vec::new(),
+            sd_parts: Vec::new(),
             tc_parts: Vec::new(),
             spi_clocks: HashMap::new(),
             wire_parts: Vec::new(),
@@ -1510,6 +1535,7 @@ impl CircuitSim {
         let mut bad_values: Vec<String> = Vec::new();
         let mut bus_parts = Vec::new();
         let mut spi_parts = Vec::new();
+        let mut sd_parts = Vec::new();
         let mut tc_parts = Vec::new();
         let mut can_parts: Vec<CanPart> = Vec::new();
         let mut wire_parts = Vec::new();
@@ -3118,6 +3144,43 @@ impl CircuitSim {
                         }
                     }
                 }
+                "sd-socket" => {
+                    // A socket on the SD bus: 3.3 V, 10 kΩ pull-ups on CMD
+                    // and the data lines.
+                    let vis = add_visual(&p.id, VisualKind::Sensor, 1);
+                    let mut pin = |n: &str| node(PinRef::new(&p.id, n), &mut map);
+                    let (vcc, gnd) = (pin("VCC"), pin("GND"));
+                    let (ck, cmd) = (pin("CLK"), pin("CMD"));
+                    let data = ["D0", "D1", "D2", "D3"].map(&mut pin);
+                    elements.push(Element::Sense {
+                        a: vcc,
+                        b: gnd,
+                        threshold: SD_VMIN,
+                        visual: vis,
+                        channel: 0,
+                    });
+                    for line in data.into_iter().chain([cmd]) {
+                        elements.push(Element::Resistor {
+                            a: vcc,
+                            b: line,
+                            r: 10_000.0,
+                        });
+                    }
+                    sd_parts.push(SdPart {
+                        id: p.id.clone(),
+                        vcc,
+                        gnd,
+                        ck,
+                        cmd,
+                        data,
+                    });
+                    let size = prop_f64(p, "size", 32.0).clamp(1.0, 2048.0) as u32;
+                    let keep = matches!(self.devices.get(&p.id), Some(Device::Sd(sd)) if sd.nominal_mb == size);
+                    if !keep {
+                        let card = Device::Sd(Box::new(SdCard::new(size)));
+                        self.devices.insert(p.id.clone(), card);
+                    }
+                }
                 "oled-ssd1306-spi" | "sd-card" => {
                     let vis = add_visual(&p.id, VisualKind::Sensor, 1);
                     let pin = |n: &str| PinRef::new(&p.id, n);
@@ -3389,6 +3452,7 @@ impl CircuitSim {
             .iter()
             .map(|b: &BusPart| b.id.as_str())
             .chain(spi_parts.iter().map(|b: &SpiPart| b.id.as_str()))
+            .chain(sd_parts.iter().map(|b: &SdPart| b.id.as_str()))
             .chain(wire_parts.iter().map(|b: &WirePart| b.id.as_str()))
             .chain(uart_parts.iter().map(|b: &UartPart| b.id.as_str()))
             .chain(relay_parts.iter().map(|b: &RelayPart| b.id.as_str()))
@@ -3408,6 +3472,7 @@ impl CircuitSim {
         self.i2c_active.retain(|_, id| on_bus(id));
         self.bus_parts = bus_parts;
         self.spi_parts = spi_parts;
+        self.sd_parts = sd_parts;
         self.tc_parts = tc_parts;
         self.line_levels
             .retain(|id, _| wire_parts.iter().any(|w| &w.id == id));
@@ -6268,6 +6333,70 @@ impl CircuitSim {
             Some(Device::Tft(t)) => Some(t.screen565()),
             _ => None,
         }
+    }
+
+    /// The powered card whose clock and command line are on the pins, and
+    /// how many of the data lines in use reach it.
+    fn sd_on(&mut self, time: Cycles, pins: &SdPins) -> Option<(&mut SdCard, bool, f64)> {
+        let now = self.seconds_at(time);
+        let (ck, cmd) = (self.mcu_node(pins.ck)?, self.mcu_node(pins.cmd)?);
+        let name = |(port, pin): (u8, u8)| format!("P{}{}", (b'A' + port) as char, pin);
+        if let Some(p) = self.sd_parts.iter().find(|p| p.ck == cmd && p.cmd == ck) {
+            self.warnings.insert(format!(
+                "SD: CLK and CMD are swapped on {} ({} / {})",
+                p.id,
+                name(pins.ck),
+                name(pins.cmd)
+            ));
+        }
+        let part = self.sd_parts.iter().find(|p| p.ck == ck && p.cmd == cmd)?;
+        let volts = self.node_voltage(part.vcc) - self.node_voltage(part.gnd);
+        if volts < SD_VMIN {
+            return None;
+        }
+        if volts > 3.6 {
+            self.warnings.insert(format!(
+                "{}: an SD card takes 3.3 V, not {volts:.1} V",
+                part.id
+            ));
+        }
+        let lines = if pins.width == 1 { 1 } else { 4 };
+        let whole =
+            (0..lines).all(|i| pins.data[i].and_then(|p| self.mcu_node(p)) == Some(part.data[i]));
+        let id = part.id.clone();
+        match self.devices.get_mut(&id) {
+            Some(Device::Sd(sd)) => Some((sd, whole, now)),
+            _ => None,
+        }
+    }
+
+    /// A command on an SD bus.
+    pub fn sd_command(&mut self, time: Cycles, pins: &SdPins, index: u8, arg: u32) -> SdAnswer {
+        match self.sd_on(time, pins) {
+            Some((sd, _, now)) => sd.native_command(index, arg, now),
+            None => SdAnswer::None,
+        }
+    }
+
+    /// The next block of a card on an SD bus (see [`SdCard::native_read`]).
+    pub fn sd_read(
+        &mut self,
+        time: Cycles,
+        pins: &SdPins,
+        len: usize,
+    ) -> Option<(Vec<u8>, bool, f64)> {
+        let (sd, whole, _) = self.sd_on(time, pins)?;
+        let (data, ok, delay) = sd.native_read(len, pins.width)?;
+        Some((data, ok && whole, delay))
+    }
+
+    /// A block for the card on an SD bus.
+    pub fn sd_write(&mut self, time: Cycles, pins: &SdPins, data: &[u8]) -> Option<(bool, f64)> {
+        let (sd, whole, now) = self.sd_on(time, pins)?;
+        if !whole {
+            return Some((false, 0.0));
+        }
+        sd.native_write(data, pins.width, now)
     }
 
     /// The SD card in part `id` as a disk image.

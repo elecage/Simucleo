@@ -715,6 +715,8 @@ pub struct SdCard {
     write: Option<SdWrite>,
     /// Next block of a CMD18 transfer.
     multi_read: Option<u32>,
+    /// The protocol of the SD bus (CMD and data lines).
+    native: SdNative,
     /// Blocks read and written since the last look (for the UI).
     pub reads: u32,
     pub writes: u32,
@@ -723,6 +725,258 @@ pub struct SdCard {
     /// Moves on every change of the contents (a block written, an image
     /// put in, the card wiped): the UI saves the card when it moves.
     pub generation: u32,
+}
+
+/// What a card answers on the CMD line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SdAnswer {
+    None,
+    Short(u32),
+    Ocr(u32),
+    Long([u32; 4]),
+}
+
+/// States of a card on the SD bus (as CMD13 reports them).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum SdState {
+    #[default]
+    Idle = 0,
+    Ready = 1,
+    Ident = 2,
+    Standby = 3,
+    Transfer = 4,
+    Data = 5,
+    Receive = 6,
+    Program = 7,
+}
+
+#[derive(Debug, Clone, Default)]
+struct SdNative {
+    state: SdState,
+    app_cmd: bool,
+    tries: u32,
+    rca: u16,
+    /// Four data lines (ACMD6).
+    wide: bool,
+    /// Data to send that is not a block of the card (SCR, status).
+    register: Option<Vec<u8>>,
+    /// Next block to read or write, and whether more follow it.
+    at: u32,
+    multi: bool,
+    erase: (u32, u32),
+    /// Error bits for the next R1.
+    errors: u32,
+    /// Programming until then (s).
+    busy_until: f64,
+}
+
+/// Seconds until a block comes, and that writing one takes.
+const SD_ACCESS: f64 = 100e-6;
+const SD_PROGRAM: f64 = 250e-6;
+/// Error bits of R1.
+const SD_OUT_OF_RANGE: u32 = 1 << 31;
+const SD_ILLEGAL: u32 = 1 << 22;
+
+/// The SD bus protocol (SD specification part 1, §4).
+impl SdCard {
+    fn settle_program(&mut self, now: f64) {
+        let n = &mut self.native;
+        if n.state == SdState::Program && now >= n.busy_until {
+            n.state = SdState::Transfer;
+        }
+    }
+
+    fn native_r1(&mut self) -> SdAnswer {
+        let n = &mut self.native;
+        let ready = if n.state == SdState::Program {
+            0
+        } else {
+            1 << 8
+        };
+        let app = if n.app_cmd { 1 << 5 } else { 0 };
+        let errors = std::mem::take(&mut n.errors);
+        SdAnswer::Short(errors | (n.state as u32) << 9 | ready | app)
+    }
+
+    /// A command on the CMD line.
+    pub fn native_command(&mut self, index: u8, arg: u32, now: f64) -> SdAnswer {
+        use SdState::*;
+        self.settle_program(now);
+        let app = std::mem::take(&mut self.native.app_cmd);
+        let words = |b: [u8; 16]| {
+            let w = |i: usize| u32::from_be_bytes(b[i * 4..i * 4 + 4].try_into().unwrap());
+            SdAnswer::Long([w(0), w(1), w(2), w(3)])
+        };
+        let mine = arg >> 16 == self.native.rca as u32;
+        let state = self.native.state;
+        // R1 shows the state the command found the card in.
+        let r1 = |s: &mut Self| {
+            let next = std::mem::replace(&mut s.native.state, state);
+            let r = s.native_r1();
+            s.native.state = next;
+            r
+        };
+        match (app, index) {
+            (_, 0) => {
+                self.native = SdNative::default();
+                SdAnswer::None
+            }
+            (_, 8) if state == Idle => SdAnswer::Short(arg & 0xFFF),
+            (_, 55) if state == Idle || mine => {
+                self.native.app_cmd = true;
+                r1(self)
+            }
+            (true, 41) if state == Idle => {
+                self.native.tries += 1;
+                // (Without HCS the host could not use a card this big.)
+                let done = self.native.tries >= 2 && arg & 1 << 30 != 0;
+                if done {
+                    self.native.state = Ready;
+                }
+                SdAnswer::Ocr(0x00FF_8000 | if done { 0xC000_0000 } else { 0 })
+            }
+            (_, 2) if state == Ready => {
+                self.native.state = Ident;
+                words(Self::cid())
+            }
+            (_, 3) if matches!(state, Ident | Standby) => {
+                self.native.rca = self.native.rca.wrapping_add(0x1234);
+                self.native.state = Standby;
+                SdAnswer::Short((self.native.rca as u32) << 16 | 0x0500)
+            }
+            (_, 9) if state == Standby && mine => words(self.csd()),
+            (_, 10) if state == Standby && mine => words(Self::cid()),
+            (_, 7) if mine && matches!(state, Standby | Transfer) => {
+                self.native.state = Transfer;
+                r1(self)
+            }
+            (_, 7) if matches!(state, Transfer | Standby | Data) => {
+                self.native.state = Standby;
+                SdAnswer::None
+            }
+            (_, 13) if !app && mine => r1(self),
+            (true, 6) if state == Transfer => {
+                self.native.wide = arg & 3 == 2;
+                r1(self)
+            }
+            (true, 13) if state == Transfer => self.native_register(vec![0; 64], r1),
+            (true, 51) if state == Transfer => {
+                self.native_register(vec![0x02, 0x35, 0x80, 0, 0, 0, 0, 0], r1)
+            }
+            (true, 42) | (true, 23) | (false, 16) | (false, 23) if state == Transfer => r1(self),
+            (false, 6) if state == Transfer => {
+                // Switch function: only the default of every group.
+                let mut s = vec![0; 64];
+                s[1] = 100; // mA
+                for group in 0..6 {
+                    s[2 + 2 * group + 1] = 1;
+                }
+                self.native_register(s, r1)
+            }
+            (false, 17 | 18 | 24 | 25) if state == Transfer => {
+                if arg >= self.blocks {
+                    self.native.errors |= SD_OUT_OF_RANGE;
+                    return r1(self);
+                }
+                self.native.at = arg;
+                self.native.multi = matches!(index, 18 | 25);
+                self.native.state = if index < 20 { Data } else { Receive };
+                r1(self)
+            }
+            (false, 12) if matches!(state, Data | Receive | Program) => {
+                if state != Program {
+                    self.native.state = Transfer;
+                }
+                self.native.register = None;
+                self.native.multi = false;
+                r1(self)
+            }
+            (false, 32) if state == Transfer => {
+                self.native.erase.0 = arg;
+                r1(self)
+            }
+            (false, 33) if state == Transfer => {
+                self.native.erase.1 = arg;
+                r1(self)
+            }
+            (false, 38) if state == Transfer => {
+                let (from, to) = self.native.erase;
+                let before = self.data.len();
+                self.data.retain(|&b, _| b < from || b > to);
+                if self.data.len() != before {
+                    self.dirty = true;
+                    self.generation = self.generation.wrapping_add(1);
+                }
+                self.native.state = Program;
+                self.native.busy_until = now + 2e-3;
+                r1(self)
+            }
+            _ => {
+                // No answer; the next R1 tells.
+                self.native.errors |= SD_ILLEGAL;
+                SdAnswer::None
+            }
+        }
+    }
+
+    fn native_register(&mut self, data: Vec<u8>, r1: impl Fn(&mut Self) -> SdAnswer) -> SdAnswer {
+        self.native.register = Some(data);
+        self.native.multi = false;
+        self.native.state = SdState::Data;
+        r1(self)
+    }
+
+    /// The next block for the host, whether it came through whole on
+    /// `width` lines, and the time (s) until it starts.
+    pub fn native_read(&mut self, len: usize, width: u8) -> Option<(Vec<u8>, bool, f64)> {
+        if self.native.state != SdState::Data {
+            return None;
+        }
+        let (data, delay) = match self.native.register.take() {
+            Some(r) => (r, 10e-6),
+            None => {
+                let at = self.native.at;
+                if at >= self.blocks {
+                    self.native.errors |= SD_OUT_OF_RANGE;
+                    return None;
+                }
+                self.native.at += 1;
+                self.reads += 1;
+                (self.read_block(at).to_vec(), SD_ACCESS)
+            }
+        };
+        if !self.native.multi {
+            self.native.state = SdState::Transfer;
+        }
+        let ok = data.len() == len && (width == 4) == self.native.wide;
+        let mut data = data;
+        data.resize(len, 0xFF);
+        Some((data, ok, delay))
+    }
+
+    /// A block from the host: taken or not, and the time (s) it keeps the
+    /// card busy.
+    pub fn native_write(&mut self, data: &[u8], width: u8, now: f64) -> Option<(bool, f64)> {
+        if self.native.state != SdState::Receive {
+            return None;
+        }
+        if data.len() != SD_BLOCK || (width == 4) != self.native.wide {
+            return Some((false, 0.0));
+        }
+        let at = self.native.at;
+        if at >= self.blocks {
+            self.native.errors |= SD_OUT_OF_RANGE;
+            return Some((false, 0.0));
+        }
+        self.write_block(at, data);
+        self.writes += 1;
+        self.native.at += 1;
+        if !self.native.multi {
+            self.native.state = SdState::Program;
+            self.native.busy_until = now + SD_PROGRAM;
+        }
+        Some((true, SD_PROGRAM))
+    }
 }
 
 impl SdCard {
@@ -738,6 +992,7 @@ impl SdCard {
             init_tries: 0,
             write: None,
             multi_read: None,
+            native: SdNative::default(),
             reads: 0,
             writes: 0,
             dirty: false,
@@ -3249,6 +3504,54 @@ mod tests {
         beyond[4..8].copy_from_slice(&100u32.to_le_bytes());
         assert!(!back.load_sparse(&beyond));
         assert_eq!(back.read_block(0)[0], 0xEB);
+    }
+
+    #[test]
+    fn sd_card_speaks_the_sd_bus_protocol() {
+        let mut sd = SdCard::new(32);
+        let c = |sd: &mut SdCard, i, arg, now| sd.native_command(i, arg, now);
+        assert_eq!(c(&mut sd, 0, 0, 0.0), SdAnswer::None);
+        assert_eq!(c(&mut sd, 8, 0x1AA, 0.0), SdAnswer::Short(0x1AA));
+        for ocr in [0x00FF_8000, 0xC0FF_8000] {
+            assert_eq!(c(&mut sd, 55, 0, 0.0), SdAnswer::Short(0x120));
+            let r = c(&mut sd, 41, 0x4010_0000, 0.0);
+            assert_eq!(r, SdAnswer::Ocr(ocr));
+        }
+        assert!(matches!(c(&mut sd, 2, 0, 0.0), SdAnswer::Long(_)));
+        let SdAnswer::Short(r6) = c(&mut sd, 3, 0, 0.0) else {
+            panic!()
+        };
+        let rca = r6 & 0xFFFF_0000;
+        let SdAnswer::Long(csd) = c(&mut sd, 9, rca, 0.0) else {
+            panic!()
+        };
+        // C_SIZE of the CSD: (n + 1) × 512 KiB.
+        assert_eq!(((csd[1] & 0x3F) << 16 | csd[2] >> 16) + 1, 64);
+        c(&mut sd, 7, rca, 0.0);
+        c(&mut sd, 55, rca, 0.0);
+        c(&mut sd, 6, 2, 0.0); // four lines
+        assert_eq!(c(&mut sd, 24, 5, 0.0), SdAnswer::Short(0x900));
+        assert_eq!(sd.native_write(&[7; 512], 1, 0.0), Some((false, 0.0)));
+        assert!(sd.native_write(&[7; 512], 4, 0.0).unwrap().0);
+        assert_eq!(c(&mut sd, 13, rca, 1e-5), SdAnswer::Short(7 << 9));
+        assert_eq!(c(&mut sd, 13, rca, 1e-3), SdAnswer::Short(0x900));
+        c(&mut sd, 18, 5, 1e-3);
+        assert_eq!(sd.native_read(512, 4).unwrap().0, vec![7; 512]);
+        assert_eq!(sd.native_read(512, 4).unwrap().0, vec![0; 512]);
+        c(&mut sd, 12, 0, 1e-3);
+        assert_eq!(sd.native_read(512, 4), None);
+        // Past the end, and a command it does not know.
+        let r = c(&mut sd, 17, 1 << 20, 1e-3);
+        assert_eq!(r, SdAnswer::Short(SD_OUT_OF_RANGE | 0x900));
+        assert_eq!(c(&mut sd, 5, 0, 1e-3), SdAnswer::None);
+        assert_eq!(
+            c(&mut sd, 13, rca, 1e-3),
+            SdAnswer::Short(SD_ILLEGAL | 0x900)
+        );
+        for (i, arg) in [(32, 5), (33, 5), (38, 0)] {
+            c(&mut sd, i, arg, 1e-3);
+        }
+        assert_eq!(sd.read_block(5), [0; 512]);
     }
 
     #[test]

@@ -314,6 +314,15 @@ impl Rcc {
         src as f64 / m as f64 * n as f64 / r as f64
     }
 
+    /// The PLL's Q output (Hz), for the USB and the SDIO; 0: off.
+    pub fn pll48_hz(&self) -> f64 {
+        if self.cr & PLLRDY == 0 {
+            0.0
+        } else {
+            self.pll_out().1 as f64
+        }
+    }
+
     /// The I2S clock (Hz): PLLI2S, or the I2S_CKIN pin, which nothing
     /// drives.
     pub fn i2s_hz(&self) -> f64 {

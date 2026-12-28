@@ -21,6 +21,7 @@ pub mod map;
 pub mod rcc;
 pub mod regmap;
 pub mod rtc;
+pub mod sdio;
 pub mod spi;
 #[rustfmt::skip]
 pub mod svd;
@@ -80,6 +81,13 @@ pub enum Event {
         idx: u8,
         gen: u32,
     },
+    /// An SDIO command or its answer is through; so is a word of data.
+    SdioCommand {
+        gen: u32,
+    },
+    SdioData {
+        gen: u32,
+    },
     /// Something in the external circuit changes on its own (a sensor's
     /// reply on a data line).
     Circuit {
@@ -135,6 +143,8 @@ pub enum Warning {
     /// A clock output (1 = MCO1) too fast for its edges to be shown: the
     /// pin stays low here.
     McoTooFast { output: u8, hz: u32 },
+    /// The 48 MHz clock of the SDIO or USB is off (PLL).
+    NoPll48 { user: &'static str },
     /// An I2S master without a clock: PLLI2S is off.
     NoI2sClock { unit: u8 },
     /// A synchronous USART that gives a character's last bit no clock
@@ -181,6 +191,10 @@ impl std::fmt::Display for Warning {
                 if *output < 3 { "MCO" } else { "I2S_MCK" },
                 if *output < 3 { *output } else { *output - 1 },
                 *hz as f64 / 1e6
+            ),
+            Warning::NoPll48 { user } => write!(
+                f,
+                "{user} has no 48 MHz clock: turn the PLL on and set its Q output (RCC_PLLCFGR.PLLQ)"
             ),
             Warning::NoI2sClock { unit } => write!(
                 f,
@@ -258,6 +272,34 @@ pub trait ExternalCircuit {
     /// The SCK rate (Hz) and mode of the SPI controller on `sck`, given
     /// before each of its bytes.
     fn spi_clock(&mut self, _sck: (u8, u8), _hz: f64, _cpol: bool, _cpha: bool) {}
+    /// A command on an SD bus, and the card's answer.
+    fn sd_command(
+        &mut self,
+        _time: Cycles,
+        _lines: &sdio::SdLines,
+        _index: u8,
+        _arg: u32,
+    ) -> sdio::SdReply {
+        sdio::SdReply::None
+    }
+    /// See [`sdio::SdBus::read_block`].
+    fn sd_read(
+        &mut self,
+        _time: Cycles,
+        _lines: &sdio::SdLines,
+        _len: usize,
+    ) -> Option<(Vec<u8>, bool, f64)> {
+        None
+    }
+    /// See [`sdio::SdBus::write_block`].
+    fn sd_write(
+        &mut self,
+        _time: Cycles,
+        _lines: &sdio::SdLines,
+        _data: &[u8],
+    ) -> Option<(bool, f64)> {
+        None
+    }
     /// The sample (full scale 32 bits) an I2S transmitter put on `sd`.
     fn i2s(&mut self, _time: Cycles, _lines: I2sLines, _sd: (u8, u8), _sample: i32) {}
     /// The sample a device (a microphone) puts on `sd`, if there is one.
@@ -615,6 +657,16 @@ pub const USART_CTS: [(usize, u8, u8, u8); 2] = [(0, 0, 11, 7), (1, 0, 0, 7)];
 pub const USART_RTS: [(usize, u8, u8, u8); 2] = [(0, 0, 12, 7), (1, 0, 1, 7)];
 pub const USART_CK: [(usize, u8, u8, u8); 3] = [(0, 0, 8, 7), (1, 0, 4, 7), (2, 2, 8, 8)];
 
+/// SDIO_CK, CMD and D0–D3.
+const SDIO_PINS: [I2cPins; 6] = [
+    &[(2, 12, 12)],
+    &[(3, 2, 12)],
+    &[(2, 8, 12)],
+    &[(2, 9, 12)],
+    &[(2, 10, 12)],
+    &[(2, 11, 12)],
+];
+
 /// The SMBus alert pins of I2C1–3.
 const I2C_SMBA: [(u8, u8, u8); 3] = [(1, 5, 4), (1, 12, 4), (0, 9, 4)];
 
@@ -679,6 +731,7 @@ pub struct Stm32f401Bus {
     pub adc: Adc,
     /// I2C1, I2C2, I2C3.
     pub i2c: [I2c; 3],
+    pub sdio: sdio::Sdio,
     /// SPI1, SPI2, SPI3, SPI4.
     pub spi: [Spi; 6],
     /// DMA1, DMA2.
@@ -763,6 +816,7 @@ impl Stm32f401Bus {
             syscfg: Syscfg::default(),
             adc: Adc::default(),
             i2c: I2CS.map(|c| I2c::new(c.name, c.irq_ev, c.irq_er)),
+            sdio: Default::default(),
             spi: SPIS.map(|c| Spi::new(c.name, c.irq)),
             dma: [Dma::new(0), Dma::new(1)],
             dma_busy: false,
@@ -978,6 +1032,13 @@ impl Stm32f401Bus {
                     want[port as usize].0 |= 1 << pin;
                     want[port as usize].1 |= (level as u16) << pin;
                 }
+            }
+        }
+        // The SDIO's idle lines are high (its clock is not).
+        for (i, pins) in SDIO_PINS.iter().enumerate() {
+            if let (3, Some((port, pin))) = (self.sdio.power & 3, self.routed(pins)) {
+                want[port as usize].0 |= 1 << pin;
+                want[port as usize].1 |= ((i > 0) as u16) << pin;
             }
         }
         for (i, &(port, pin, _)) in I2C_SMBA.iter().enumerate() {
@@ -1700,6 +1761,61 @@ impl Stm32f401Bus {
             .collect()
     }
 
+    /// The SDIO's lines, when its clock and command line are routed.
+    fn sdio_lines(&self) -> Option<sdio::SdLines> {
+        let [ck, cmd, data @ ..] = SDIO_PINS;
+        Some(sdio::SdLines {
+            ck: self.routed(ck)?,
+            cmd: self.routed(cmd)?,
+            data: data.map(|p| self.routed(p)),
+            width: self.sdio.width(),
+            hz: self.sdio.ck_hz(self.rcc.pll48_hz()),
+        })
+    }
+
+    /// Run a step of the SDIO with the card on its lines.
+    fn with_sdio(
+        &mut self,
+        now: Cycles,
+        step: impl FnOnce(&mut sdio::Sdio, sdio::SdClock, &mut Scheduler<Event>, &mut dyn sdio::SdBus),
+    ) {
+        struct Card<'a> {
+            circuit: Option<&'a mut Box<dyn ExternalCircuit>>,
+            lines: Option<sdio::SdLines>,
+            now: Cycles,
+        }
+        impl sdio::SdBus for Card<'_> {
+            fn command(&mut self, index: u8, arg: u32) -> sdio::SdReply {
+                match (&mut self.circuit, &self.lines) {
+                    (Some(c), Some(l)) => c.sd_command(self.now, l, index, arg),
+                    _ => sdio::SdReply::None,
+                }
+            }
+            fn read_block(&mut self, len: usize) -> Option<(Vec<u8>, bool, f64)> {
+                let (c, l) = (self.circuit.as_mut()?, self.lines.as_ref()?);
+                c.sd_read(self.now, l, len)
+            }
+            fn write_block(&mut self, data: &[u8]) -> Option<(bool, f64)> {
+                let (c, l) = (self.circuit.as_mut()?, self.lines.as_ref()?);
+                c.sd_write(self.now, l, data)
+            }
+        }
+        let lines = self.sdio_lines();
+        let sdioclk = self.rcc.pll48_hz();
+        let ck = self.sdio.ck_hz(sdioclk);
+        if sdioclk == 0.0 && self.sdio.clkcr & 1 << 8 != 0 {
+            self.warnings.insert(Warning::NoPll48 { user: "SDIO" });
+        }
+        let hclk = self.clocks.hclk;
+        let mut bus = Card {
+            circuit: self.circuit.as_mut(),
+            lines,
+            now,
+        };
+        let t = sdio::SdClock { now, hclk, ck };
+        step(&mut self.sdio, t, &mut self.sched, &mut bus);
+    }
+
     /// The NSS pulse before a frame in the TI format (its two edges at
     /// once: the line idles low).
     fn ti_pulse(&mut self, i: usize, time: Cycles) {
@@ -2292,6 +2408,16 @@ impl Stm32f401Bus {
                         self.i2s_word(idx as usize, at);
                     }
                 }
+                Event::SdioCommand { gen } => {
+                    if self.sdio.cmd_gen == gen {
+                        self.with_sdio(at, |s, t, sched, bus| s.command_done(t, sched, bus));
+                    }
+                }
+                Event::SdioData { gen } => {
+                    if self.sdio.gen == gen {
+                        self.with_sdio(at, |s, t, sched, bus| s.data_done(t, sched, bus));
+                    }
+                }
                 Event::Circuit { gen } => {
                     if self.circuit_gen == gen {
                         self.circuit_update_forced(at);
@@ -2383,6 +2509,7 @@ impl Stm32f401Bus {
                 s.cr2 & 1 != 0 && s.sr & spi::RXNE != 0
             }
             Request::Adc1 => self.adc.dma_request(),
+            Request::Sdio => self.sdio.dma_request(),
             Request::TimUp(t) => self.timers[t as usize].dma_req & 1 != 0,
             Request::TimCh(t, c) => self.timers[t as usize].dma_req & (2 << c) != 0,
             Request::TimTrig(t) => self.timers[t as usize].dma_req & timer::DMA_TRIG != 0,
@@ -2425,6 +2552,17 @@ impl Stm32f401Bus {
             }
             if !moved {
                 break;
+            }
+        }
+        // The SDIO ends its transfers itself (PFCTRL).
+        if self.sdio.dma_finished() {
+            for i in [3, 6] {
+                if self.dma[1].streams[i].enabled()
+                    && self.dma[1].peripheral_flow(i)
+                    && self.dma[1].streams[i].channel() == 4
+                {
+                    self.dma_with(1, i, |s, port| s.peripheral_end(port));
+                }
             }
         }
         for d in 0..2 {
@@ -2609,6 +2747,8 @@ impl Stm32f401Bus {
                 }
             } else if name == "DMA1" || name == "DMA2" {
                 self.dma[(name == "DMA2") as usize].reset();
+            } else if name == "SDIO" {
+                self.sdio.reset();
             } else if name == "ADC1" {
                 self.adc.reset();
                 self.update_timer_links();
@@ -2696,6 +2836,13 @@ impl Stm32f401Bus {
                         0
                     }
                 }
+                SDIO_BASE => {
+                    if enabled(0x44, 11) {
+                        self.sdio.peek(off)
+                    } else {
+                        0
+                    }
+                }
                 map::ADC1_BASE => {
                     if enabled(0x44, 8) {
                         self.adc.peek(off)
@@ -2776,6 +2923,7 @@ impl Stm32f401Bus {
                     | DMA1_BASE
                     | DMA2_BASE
                     | map::ADC1_BASE
+                    | SDIO_BASE
                     | map::SYSCFG_BASE
                     | map::PWR_BASE
             )
@@ -2830,6 +2978,12 @@ impl Stm32f401Bus {
                     return 0;
                 }
                 return self.dma[d].read(off);
+            }
+            SDIO_BASE => {
+                if self.gated(0x44, 11, "SDIO", "RCC.APB2ENR.SDIOEN") {
+                    return 0;
+                }
+                return self.sdio.read(off);
             }
             map::ADC1_BASE => {
                 if self.gated(0x44, 8, "ADC1", "RCC.APB2ENR.ADC1EN") {
@@ -2997,6 +3151,16 @@ impl Stm32f401Bus {
                 self.exti.write(off, value, lanes);
                 return;
             }
+            SDIO_BASE => {
+                if !self.gated(0x44, 11, "SDIO", "RCC.APB2ENR.SDIOEN") {
+                    let now = self.now;
+                    self.with_sdio(now, |s, t, sched, bus| s.write(off, value, t, sched, bus));
+                    if off == 0 {
+                        self.apply_af(now);
+                    }
+                }
+                return;
+            }
             map::ADC1_BASE => {
                 if self.gated(0x44, 8, "ADC1", "RCC.APB2ENR.ADC1EN") {
                     return;
@@ -3143,6 +3307,7 @@ const DMA1_BASE: u32 = 0x4002_6000;
 const IWDG_BASE: u32 = 0x4000_3000;
 const WWDG_BASE: u32 = 0x4000_2C00;
 const RTC_BASE: u32 = 0x4000_2800;
+const SDIO_BASE: u32 = 0x4001_2C00;
 const CRC_BASE: u32 = 0x4002_3000;
 
 /// Flash as it leaves the factory: every cell erased (0xFF).
@@ -3265,6 +3430,9 @@ impl Bus for Stm32f401Bus {
             if u.irq_line() {
                 raise(u.irq);
             }
+        }
+        if self.sdio.irq_line() {
+            raise(49);
         }
         if self.adc.irq_line() {
             raise(18);
@@ -3482,13 +3650,14 @@ mod tests {
     #[test]
     fn unmodelled_peripherals_keep_values_and_are_counted() {
         let mut bus = Stm32f401Bus::new();
-        let sdio_dctrl = 0x4001_2C2C;
-        let reset = regmap::register_at(sdio_dctrl).unwrap().1.reset;
-        assert_eq!(bus.read_u32(sdio_dctrl).unwrap(), reset, "SVD reset value");
-        bus.write(sdio_dctrl, AccessSize::Word, 0x81).unwrap();
-        assert_eq!(bus.read_u32(sdio_dctrl).unwrap(), 0x81);
+        // (TIM8 is in the vendor's file but not in this chip.)
+        let tim8_psc = 0x4001_0428;
+        let reset = regmap::register_at(tim8_psc).unwrap().1.reset;
+        assert_eq!(bus.read_u32(tim8_psc).unwrap(), reset, "SVD reset value");
+        bus.write(tim8_psc, AccessSize::Word, 0x81).unwrap();
+        assert_eq!(bus.read_u32(tim8_psc).unwrap(), 0x81);
         assert_eq!(bus.regs.accesses.len(), 2);
-        assert_eq!(regmap::describe(sdio_dctrl), "SDIO.DCTRL");
+        assert_eq!(regmap::describe(tim8_psc), "TIM8.PSC");
     }
 
     #[test]

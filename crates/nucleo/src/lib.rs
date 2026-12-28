@@ -24,13 +24,16 @@ use simucleo_cpu_armv7m::ArmV7M;
 use simucleo_elf::{ElfError, FirmwareImage};
 use simucleo_periph_stm32f4::gpio::{PinDrive, PinMode};
 use simucleo_periph_stm32f4::i2c::{I2cOp, I2cReply};
+use simucleo_periph_stm32f4::sdio::{SdLines, SdReply};
 
 use simucleo_periph_stm32f4::{ExternalCircuit, Stm32f401Bus};
 use thiserror::Error;
 
 pub use diagnose::{Diagnosis, FaultInfo};
 pub use rtos::{RtosSnapshot, TaskInfo, TaskState};
+use simucleo_circuit::devices::SdAnswer;
 pub use simucleo_circuit::netlist::{BusCatalog, Circuit};
+use simucleo_circuit::sim::SdPins;
 pub use simucleo_circuit::sim::{CircuitSim, Drive, MotorView, PartVisual, UartLink};
 pub use simucleo_periph_stm32f4::flash::{FlashActivity, SECTORS as FLASH_SECTORS};
 pub use simucleo_periph_stm32f4::gpio::PinEvent;
@@ -149,12 +152,43 @@ impl ExternalCircuit for CircuitLink {
         self.0.borrow_mut().spi(time, sck, mosi, miso, out)
     }
 
+    fn sd_command(&mut self, time: Cycles, l: &SdLines, index: u8, arg: u32) -> SdReply {
+        match self
+            .0
+            .borrow_mut()
+            .sd_command(time, &sd_pins(l), index, arg)
+        {
+            SdAnswer::None => SdReply::None,
+            SdAnswer::Short(v) => SdReply::Short(v),
+            SdAnswer::Ocr(v) => SdReply::Ocr(v),
+            SdAnswer::Long(v) => SdReply::Long(v),
+        }
+    }
+
+    fn sd_read(&mut self, time: Cycles, l: &SdLines, len: usize) -> Option<(Vec<u8>, bool, f64)> {
+        self.0.borrow_mut().sd_read(time, &sd_pins(l), len)
+    }
+
+    fn sd_write(&mut self, time: Cycles, l: &SdLines, data: &[u8]) -> Option<(bool, f64)> {
+        self.0.borrow_mut().sd_write(time, &sd_pins(l), data)
+    }
+
     fn spi_clock(&mut self, sck: (u8, u8), hz: f64, cpol: bool, cpha: bool) {
         self.0.borrow_mut().spi_clock(sck, hz, cpol, cpha)
     }
 
     fn spi_rx(&mut self, time: Cycles, sck: (u8, u8), miso: Option<(u8, u8)>) -> u8 {
         self.0.borrow_mut().spi_rx(time, sck, miso)
+    }
+}
+
+fn sd_pins(l: &SdLines) -> SdPins {
+    SdPins {
+        ck: l.ck,
+        cmd: l.cmd,
+        data: l.data,
+        width: l.width,
+        hz: l.hz,
     }
 }
 
@@ -967,7 +1001,7 @@ mod tests {
         assert_eq!(board.sfr_status(rcc), 0b110, "RCC: no gate");
         assert_eq!(board.sfr_status(0x4000_2C00), 0b101, "WWDG");
         assert_eq!(board.sfr_status(0x4000_2800), 0b110, "RTC: no gate");
-        assert_eq!(board.sfr_status(0x4001_2C00), 0b001, "SDIO: register file");
+        assert_eq!(board.sfr_status(0x4001_2C00), 0b101, "SDIO");
         assert_eq!(board.sfr_status(0x4000_3800), 0b101, "SPI2");
         assert_eq!(
             board.sfr_status(0x4001_2300),

@@ -76,58 +76,58 @@ export interface AltFunction {
 
 /**
  * Alternate functions per pin (DS10086 table 9) for the peripherals the
- * simulator models: TIM1–5, TIM9–11, I2C1–3, SPI1–3, USART1/2/6, plus SYS
- * (debug) and RCC (MCO) on AF0. OTG, SDIO, I2S and EVENTOUT are left out.
+ * simulator models: TIM1–5, TIM9–11, I2C1–3, SPI1–3, I2S2–3, USART1/2/6, SDIO,
+ * USB OTG FS, plus SYS (debug) and RCC (MCO) on AF0. EVENTOUT is left out.
  */
 const AF: Record<string, [number, string][]> = {
   PA0: [[1, "TIM2_CH1"], [1, "TIM2_ETR"], [2, "TIM5_CH1"], [7, "USART2_CTS"]],
   PA1: [[1, "TIM2_CH2"], [2, "TIM5_CH2"], [7, "USART2_RTS"]],
   PA2: [[1, "TIM2_CH3"], [2, "TIM5_CH3"], [3, "TIM9_CH1"], [7, "USART2_TX"]],
   PA3: [[1, "TIM2_CH4"], [2, "TIM5_CH4"], [3, "TIM9_CH2"], [7, "USART2_RX"]],
-  PA4: [[5, "SPI1_NSS"], [6, "SPI3_NSS"], [7, "USART2_CK"]],
+  PA4: [[5, "SPI1_NSS"], [6, "SPI3_NSS"], [6, "I2S3_WS"], [7, "USART2_CK"]],
   PA5: [[1, "TIM2_CH1"], [1, "TIM2_ETR"], [5, "SPI1_SCK"]],
   PA6: [[1, "TIM1_BKIN"], [2, "TIM3_CH1"], [5, "SPI1_MISO"]],
   PA7: [[1, "TIM1_CH1N"], [2, "TIM3_CH2"], [5, "SPI1_MOSI"]],
-  PA8: [[0, "RCC_MCO_1"], [1, "TIM1_CH1"], [4, "I2C3_SCL"], [7, "USART1_CK"]],
+  PA8: [[0, "RCC_MCO_1"], [1, "TIM1_CH1"], [4, "I2C3_SCL"], [7, "USART1_CK"], [10, "USB_OTG_FS_SOF"]],
   PA9: [[1, "TIM1_CH2"], [7, "USART1_TX"]],
-  PA10: [[1, "TIM1_CH3"], [7, "USART1_RX"]],
-  PA11: [[1, "TIM1_CH4"], [7, "USART1_CTS"], [8, "USART6_TX"]],
-  PA12: [[1, "TIM1_ETR"], [7, "USART1_RTS"], [8, "USART6_RX"]],
+  PA10: [[1, "TIM1_CH3"], [7, "USART1_RX"], [10, "USB_OTG_FS_ID"]],
+  PA11: [[1, "TIM1_CH4"], [7, "USART1_CTS"], [8, "USART6_TX"], [10, "USB_OTG_FS_DM"]],
+  PA12: [[1, "TIM1_ETR"], [7, "USART1_RTS"], [8, "USART6_RX"], [10, "USB_OTG_FS_DP"]],
   PA13: [[0, "SYS_JTMS-SWDIO"]],
   PA14: [[0, "SYS_JTCK-SWCLK"]],
-  PA15: [[0, "SYS_JTDI"], [1, "TIM2_CH1"], [1, "TIM2_ETR"], [5, "SPI1_NSS"], [6, "SPI3_NSS"]],
+  PA15: [[0, "SYS_JTDI"], [1, "TIM2_CH1"], [1, "TIM2_ETR"], [5, "SPI1_NSS"], [6, "SPI3_NSS"], [6, "I2S3_WS"]],
   PB0: [[1, "TIM1_CH2N"], [2, "TIM3_CH3"]],
   PB1: [[1, "TIM1_CH3N"], [2, "TIM3_CH4"]],
   PB2: [],
-  PB3: [[0, "SYS_JTDO-SWO"], [1, "TIM2_CH2"], [5, "SPI1_SCK"], [6, "SPI3_SCK"], [9, "I2C2_SDA"]],
-  PB4: [[0, "SYS_JTRST"], [2, "TIM3_CH1"], [5, "SPI1_MISO"], [6, "SPI3_MISO"], [9, "I2C3_SDA"]],
-  PB5: [[2, "TIM3_CH2"], [4, "I2C1_SMBA"], [5, "SPI1_MOSI"], [6, "SPI3_MOSI"]],
+  PB3: [[0, "SYS_JTDO-SWO"], [1, "TIM2_CH2"], [5, "SPI1_SCK"], [6, "SPI3_SCK"], [6, "I2S3_CK"], [9, "I2C2_SDA"]],
+  PB4: [[0, "SYS_JTRST"], [2, "TIM3_CH1"], [5, "SPI1_MISO"], [6, "SPI3_MISO"], [7, "I2S3_ext_SD"], [9, "I2C3_SDA"]],
+  PB5: [[2, "TIM3_CH2"], [4, "I2C1_SMBA"], [5, "SPI1_MOSI"], [6, "SPI3_MOSI"], [6, "I2S3_SD"]],
   PB6: [[2, "TIM4_CH1"], [4, "I2C1_SCL"], [7, "USART1_TX"]],
   PB7: [[2, "TIM4_CH2"], [4, "I2C1_SDA"], [7, "USART1_RX"]],
-  PB8: [[2, "TIM4_CH3"], [3, "TIM10_CH1"], [4, "I2C1_SCL"]],
-  PB9: [[2, "TIM4_CH4"], [3, "TIM11_CH1"], [4, "I2C1_SDA"], [5, "SPI2_NSS"]],
-  PB10: [[1, "TIM2_CH3"], [4, "I2C2_SCL"], [5, "SPI2_SCK"]],
-  PB12: [[1, "TIM1_BKIN"], [4, "I2C2_SMBA"], [5, "SPI2_NSS"]],
-  PB13: [[1, "TIM1_CH1N"], [5, "SPI2_SCK"]],
-  PB14: [[1, "TIM1_CH2N"], [5, "SPI2_MISO"]],
-  PB15: [[1, "TIM1_CH3N"], [5, "SPI2_MOSI"]],
+  PB8: [[2, "TIM4_CH3"], [3, "TIM10_CH1"], [4, "I2C1_SCL"], [12, "SDIO_D4"]],
+  PB9: [[2, "TIM4_CH4"], [3, "TIM11_CH1"], [4, "I2C1_SDA"], [5, "SPI2_NSS"], [5, "I2S2_WS"], [12, "SDIO_D5"]],
+  PB10: [[1, "TIM2_CH3"], [4, "I2C2_SCL"], [5, "SPI2_SCK"], [5, "I2S2_CK"]],
+  PB12: [[1, "TIM1_BKIN"], [4, "I2C2_SMBA"], [5, "SPI2_NSS"], [5, "I2S2_WS"]],
+  PB13: [[1, "TIM1_CH1N"], [5, "SPI2_SCK"], [5, "I2S2_CK"]],
+  PB14: [[1, "TIM1_CH2N"], [5, "SPI2_MISO"], [6, "I2S2_ext_SD"]],
+  PB15: [[1, "TIM1_CH3N"], [5, "SPI2_MOSI"], [5, "I2S2_SD"]],
   PC0: [],
   PC1: [],
-  PC2: [[5, "SPI2_MISO"]],
-  PC3: [[5, "SPI2_MOSI"]],
+  PC2: [[5, "SPI2_MISO"], [6, "I2S2_ext_SD"]],
+  PC3: [[5, "SPI2_MOSI"], [5, "I2S2_SD"]],
   PC4: [],
   PC5: [],
-  PC6: [[2, "TIM3_CH1"], [8, "USART6_TX"]],
-  PC7: [[2, "TIM3_CH2"], [8, "USART6_RX"]],
-  PC8: [[2, "TIM3_CH3"], [8, "USART6_CK"]],
-  PC9: [[0, "RCC_MCO_2"], [2, "TIM3_CH4"], [4, "I2C3_SDA"]],
-  PC10: [[6, "SPI3_SCK"]],
-  PC11: [[6, "SPI3_MISO"]],
-  PC12: [[6, "SPI3_MOSI"]],
+  PC6: [[2, "TIM3_CH1"], [5, "I2S2_MCK"], [8, "USART6_TX"], [12, "SDIO_D6"]],
+  PC7: [[2, "TIM3_CH2"], [6, "I2S3_MCK"], [8, "USART6_RX"], [12, "SDIO_D7"]],
+  PC8: [[2, "TIM3_CH3"], [8, "USART6_CK"], [12, "SDIO_D0"]],
+  PC9: [[0, "RCC_MCO_2"], [2, "TIM3_CH4"], [4, "I2C3_SDA"], [12, "SDIO_D1"]],
+  PC10: [[6, "SPI3_SCK"], [6, "I2S3_CK"], [12, "SDIO_D2"]],
+  PC11: [[5, "I2S3_ext_SD"], [6, "SPI3_MISO"], [12, "SDIO_D3"]],
+  PC12: [[6, "SPI3_MOSI"], [6, "I2S3_SD"], [12, "SDIO_CK"]],
   PC13: [],
   PC14: [],
   PC15: [],
-  PD2: [[2, "TIM3_ETR"]],
+  PD2: [[2, "TIM3_ETR"], [12, "SDIO_CMD"]],
   PH0: [],
   PH1: [],
 };
@@ -148,6 +148,9 @@ export function pinsFor(signal: string): string[] {
 
 /** The HAL macro of an AF: 7, USART2_TX → `GPIO_AF7_USART2`. */
 export function afMacro(af: number, signal: string): string {
+  if (signal.startsWith("USB_OTG_FS_")) return `GPIO_AF${af}_OTG_FS`;
+  const i2s = /^I2S(\d)_(ext_)?/.exec(signal);
+  if (i2s) return `GPIO_AF${af}_${i2s[2] ? `I2S${i2s[1]}ext` : `SPI${i2s[1]}`}`;
   return `GPIO_AF${af}_${signal.split("_")[0]}`;
 }
 
@@ -168,6 +171,7 @@ export const FIXED_SIGNALS: Record<string, string[]> = {
   PH1: ["RCC_OSC_OUT"],
   PC14: ["RCC_OSC32_IN"],
   PC15: ["RCC_OSC32_OUT"],
+  PA9: ["USB_OTG_FS_VBUS"],
 };
 
 export type SignalKind = "gpio" | "exti" | "analog" | "af" | "adc" | "sys" | "rcc";
@@ -189,6 +193,9 @@ export function signalSupported(signal: string): boolean {
     /^ADC1_IN\d+$/.test(signal) ||
     /^USART[126]_(TX|RX)$/.test(signal) ||
     /^I2C[123]_(SCL|SDA)$/.test(signal) ||
+    /^I2S[23]_(WS|CK|SD|ext_SD|MCK)$/.test(signal) ||
+    /^SDIO_(CK|CMD|D[0-3])$/.test(signal) ||
+    /^USB_OTG_FS_(DM|DP|VBUS)$/.test(signal) ||
     /^SPI[123]_(SCK|MISO|MOSI|NSS)$/.test(signal) ||
     /^TIM(1|2|3|4|5|9|10|11)_CH[1-4]$/.test(signal) ||
     /^TIM[123]_ETR$/.test(signal) ||
@@ -200,7 +207,7 @@ export function signalSupported(signal: string): boolean {
 
 export const peripheralOf = (signal: string): string | undefined => {
   if (/^ADC1_IN/.test(signal)) return "ADC1";
-  const m = /^(USART\d|I2C\d|SPI\d|TIM\d+)_/.exec(signal);
+  const m = /^(USART\d|I2C\d|SPI\d|I2S\d|TIM\d+|SDIO|USB_OTG_FS)_/.exec(signal);
   return m?.[1];
 };
 
@@ -219,7 +226,7 @@ export function signalChoices(pin: string): SignalChoice[] {
     const kind: SignalKind = a.signal.startsWith("SYS_") ? "sys" : a.signal.startsWith("RCC_") ? "rcc" : "af";
     out.push({ signal: a.signal, kind, peripheral: peripheralOf(a.signal), unsupported: !signalSupported(a.signal) || undefined });
   }
-  for (const s of FIXED_SIGNALS[pin] ?? []) out.push({ signal: s, kind: "rcc" });
+  for (const s of FIXED_SIGNALS[pin] ?? []) out.push({ signal: s, kind: s.startsWith("RCC_") ? "rcc" : "af", peripheral: peripheralOf(s) });
   return out;
 }
 
@@ -262,6 +269,11 @@ export function irqsOf(peripheral: string): string[] {
       return ["TIM1_TRG_COM_TIM11"];
     case "ADC1":
       return ["ADC"];
+    case "I2S2":
+    case "I2S3":
+      return [`SPI${peripheral[3]}`];
+    case "USB_OTG_FS":
+      return ["OTG_FS"];
     default:
       if (/^I2C\d$/.test(peripheral)) return [`${peripheral}_EV`, `${peripheral}_ER`];
       return [peripheral];

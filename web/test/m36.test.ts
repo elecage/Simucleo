@@ -11,7 +11,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { adcChannel, afMacro, afNumber, boardNames, IO_PINS, PACKAGE_PINS, pinFromIoc, pinsFor, signalChoices } from "../src/cube/mcu.ts";
 import { computeClock, defaultClock, latencyFor } from "../src/cube/clock.ts";
-import { iwdgMs, setDma, setRtcClock, assignPin, clone, disablePeripheralWithPins, emptyConfig, enablePeripheralWithPins, hasErrors, labelMacro, nucleoDefaults, pwmInfo, setNvicGroup, setSpi, setTimSync, validate, type CubeConfig } from "../src/cube/config.ts";
+import { bestPllI2s, dmaChoices, i2sRate, iwdgMs, requiredSignals, setDma, setI2s, setSdio, setSignal, setUsb, setRtcClock, assignPin, clone, disablePeripheralWithPins, emptyConfig, enablePeripheralWithPins, hasErrors, labelMacro, nucleoDefaults, pwmInfo, setNvicGroup, setSpi, setTimSync, validate, type CubeConfig } from "../src/cube/config.ts";
 import { diffLines, diffStats, foldDiff } from "../src/cube/diff.ts";
 import { wiringCheck } from "../src/cube/wiring.ts";
 import { generate, halModules, mainC, mspC, itC } from "../src/cube/codegen.ts";
@@ -844,4 +844,119 @@ test("generated GPIO code as CubeMX lays it out: four pins a line, EXTI lines in
   assert.match(file("Core/Inc/main.h"), /B1_EXTI_IRQn/);
   c.nvic.EXTI15_10.enabled = false;
   assert.doesNotMatch(file("Core/Inc/main.h"), /B1_EXTI_IRQn/);
+});
+
+// ------------------------------------------------------------------ I2S, SDIO, USB OTG FS
+
+test("I2S, SDIO, USB: pins, alternate functions and the HAL's macros", () => {
+  assert.equal(afNumber("PC11", "I2S3_ext_SD"), 5);
+  assert.equal(afNumber("PB4", "I2S3_ext_SD"), 7);
+  assert.equal(afNumber("PC2", "I2S2_ext_SD"), 6);
+  assert.equal(afMacro(5, "I2S2_CK"), "GPIO_AF5_SPI2");
+  assert.equal(afMacro(6, "I2S3_MCK"), "GPIO_AF6_SPI3");
+  assert.equal(afMacro(7, "I2S3_ext_SD"), "GPIO_AF7_I2S3ext");
+  assert.equal(afMacro(12, "SDIO_CMD"), "GPIO_AF12_SDIO");
+  assert.equal(afMacro(10, "USB_OTG_FS_DM"), "GPIO_AF10_OTG_FS");
+  // VBUS is on PA9 without an alternate function.
+  assert.ok(signalChoices("PA9").some((x) => x.signal === "USB_OTG_FS_VBUS" && x.peripheral === "USB_OTG_FS"));
+});
+
+test("I2S: the mode decides the pins and the DMA requests; PLLI2S follows the rate; off leaves no trace", () => {
+  const before = nucleoDefaults("x");
+  let c = setI2s(before, "I2S3", { freq: 44100, format: "24b" });
+  c = setSignal(c, "I2S3_MCK", "PC7", true);
+  c = setDma(c, "SPI3_TX", {});
+  // The N and R chosen for 48 kHz without a master clock are too slow for it.
+  assert.match(validate(c).map((i) => i.message).join(), /PLLI2S 자동 계산/);
+  Object.assign(c.clock, bestPllI2s(c));
+  assert.deepEqual(validate(c), []);
+  assert.equal(c.dma!.SPI3_TX.circular, true);
+  c = setI2s(c, "I2S3", { fullDuplex: true });
+  assert.deepEqual(dmaChoices(c, "I2S3"), ["SPI3_TX", "I2S3_EXT_RX"]);
+  assert.ok(requiredSignals(c, "I2S3").includes("I2S3_ext_SD"));
+  c = setDma(c, "I2S3_EXT_RX", {});
+  // A receiving slave: no master clock, the other DMA request.
+  c = setI2s(c, "I2S3", { mode: "slave_rx", fullDuplex: false });
+  assert.equal(Object.values(c.pins).some((v) => /^I2S3_(MCK|ext_SD)$/.test(v.signal)), false);
+  assert.equal(c.dma, undefined);
+  assert.deepEqual(disablePeripheralWithPins(c, "I2S3").clock, before.clock);
+  assert.deepEqual(disablePeripheralWithPins(c, "I2S3").pins, before.pins);
+  // SPI3 is the same hardware.
+  assert.ok(validate(enablePeripheralWithPins(c, "SPI3")).some((i) => i.severity === "error" && i.where === "I2S3"));
+  // A request SPI and I2S share stays with the one left.
+  assert.deepEqual(dmaChoices(enablePeripheralWithPins(before, "SPI2"), "SPI2"), ["SPI2_RX", "SPI2_TX"]);
+});
+
+test("I2S: the sample rate as HAL_I2S_Init divides it", () => {
+  const c = setI2s(nucleoDefaults("x"), "I2S2", { freq: 48000 });
+  const v = c.i2s!.I2S2!;
+  // RM0368 table 91: 48 kHz, 16 bits, no master clock: N 192, R 5 gives 48000 exactly.
+  assert.deepEqual(i2sRate(v, false, 192e6 / 5), { hz: 48000, div: 12 });
+  // The clock is too slow for a master clock at 192 kHz: the prescaler would be below 2.
+  assert.ok(i2sRate({ ...v, freq: 192000 }, true, 40e6).div < 2);
+  c.clock = { ...c.clock, i2sN: 50, i2sR: 7 };
+  assert.ok(validate(c).some((i) => i.severity === "error"));
+  for (const freq of [8000, 11025, 16000, 22050, 32000, 44100, 48000, 96000]) for (const mclk of [false, true]) {
+    let x = setI2s(nucleoDefaults("x"), "I2S2", { freq });
+    if (mclk) x = setSignal(x, "I2S2_MCK", "PC6", true);
+    Object.assign(x.clock, bestPllI2s(x));
+    const real = i2sRate(x.i2s!.I2S2!, mclk, computeClock(x.clock).i2s);
+    assert.ok(Math.abs(real.hz / freq - 1) < 0.002, `${freq} ${mclk}: ${real.hz}`);
+    assert.deepEqual(validate(x), [], `${freq} ${mclk}`);
+  }
+});
+
+test("SDIO and USB: the 48 MHz clock, the bus width's pins, what a host does not have", () => {
+  let c = setSdio(nucleoDefaults("x"), { bus: 1 });
+  assert.deepEqual(requiredSignals(c, "SDIO"), ["SDIO_CK", "SDIO_CMD", "SDIO_D0"]);
+  c = setSdio(c, { bus: 4 });
+  assert.ok(Object.values(c.pins).some((v) => v.signal === "SDIO_D3"));
+  assert.deepEqual(validate(c), []);
+  c.clock.pllQ = 4; // 84 MHz
+  assert.ok(validate(c).some((i) => i.severity === "error" && i.where === "SDIO"));
+  let u = setSignal(enablePeripheralWithPins(nucleoDefaults("x"), "USB_OTG_FS"), "USB_OTG_FS_VBUS", "PA9", true);
+  assert.equal(u.nvic.OTG_FS.enabled, true);
+  assert.deepEqual(validate(u), []);
+  assert.match(mainC(u), /vbus_sensing_enable = ENABLE;/);
+  assert.match(mspC(u), /GPIO_InitStruct\.Pin = GPIO_PIN_9;\n\s*GPIO_InitStruct\.Mode = GPIO_MODE_INPUT;/);
+  u = setUsb(u, { mode: "host" });
+  assert.equal(u.pins.PA9, undefined);
+  assert.match(itC(u), /HAL_HCD_IRQHandler\(&hhcd_USB_OTG_FS\);/);
+  u.clock.pllQ = 8;
+  assert.ok(validate(u).some((i) => i.severity === "error" && i.where === "USB_OTG_FS"));
+  u = disablePeripheralWithPins(u, "USB_OTG_FS");
+  assert.deepEqual([u.usb, u.nvic.OTG_FS, u.pins.PA11], [undefined, undefined, undefined]);
+});
+
+test("I2S, SDIO, USB from an .ioc as CubeMX writes it", () => {
+  // The base a real file has, with the lines of these peripherals put in as CubeMX writes them.
+  const m = parseProperties(exportIoc(nucleoDefaults("cubemx")));
+  const n = Number(m.get("Mcu.IPNb"));
+  const add: Record<string, string> = {
+    [`Mcu.IP${n}`]: "I2S3", [`Mcu.IP${n + 1}`]: "SDIO", [`Mcu.IP${n + 2}`]: "USB_OTG_FS", "Mcu.IPNb": String(n + 3),
+    "I2S3.VirtualMode": "I2S_MODE_MASTER", "I2S3.FullDuplexMode": "I2S_FULLDUPLEXMODE_DISABLE", "I2S3.Instance": "SPI$Index",
+    "I2S3.AudioFreq": "AudioFreqCustomValue", "I2S3.AudioFreqCustom": "44100", "I2S3.RealAudioFreq": "44.084 KHz", "I2S3.ErrorAudioFreq": "-0.03 %",
+    "I2S3.IPParameters": "Instance,VirtualMode,FullDuplexMode,RealAudioFreq,ErrorAudioFreq,AudioFreq,AudioFreqCustom",
+    "PA4.Signal": "I2S3_WS", "PA4.Mode": "Half_Duplex_Master", "PB3.Signal": "I2S3_CK", "PB3.Mode": "Half_Duplex_Master", "PB5.Signal": "I2S3_SD", "PB5.Mode": "Half_Duplex_Master", "PC7.Signal": "I2S3_MCK",
+    "RCC.PLLI2SN": "271", "RCC.PLLI2SR": "6",
+    "Dma.Request0": "SPI3_TX", "Dma.RequestsNb": "1", "Dma.SPI3_TX.0.Instance": "DMA1_Stream7", "Dma.SPI3_TX.0.Mode": "DMA_NORMAL", "Dma.SPI3_TX.0.Priority": "DMA_PRIORITY_LOW",
+    "SDIO.ClockDiv": "2", "SDIO.IPParameters": "ClockDiv",
+    ...Object.fromEntries([["PC12", "CK"], ["PD2", "CMD"], ["PC8", "D0"], ["PC9", "D1"], ["PC10", "D2"], ["PC11", "D3"]].flatMap(([p, x]) => [[`${p}.Signal`, `SDIO_${x}`], [`${p}.Mode`, "SD_4_bits_Wide_bus"]])),
+    "USB_OTG_FS.VirtualMode": "Device_Only", "USB_OTG_FS.IPParameters": "VirtualMode",
+    "PA11.Signal": "USB_OTG_FS_DM", "PA11.Mode": "Device_Only", "PA12.Signal": "USB_OTG_FS_DP", "PA12.Mode": "Device_Only", "PA9.Signal": "USB_OTG_FS_VBUS", "PA9.Mode": "Activate_VBUS",
+  };
+  for (const [k, v] of Object.entries(add)) m.set(k, v);
+  const pins = Object.keys(add).filter((k) => /^P[A-D]\d+\.Signal$/.test(k));
+  const had = Number(m.get("Mcu.PinsNb"));
+  pins.forEach((k, i) => m.set(`Mcu.Pin${had + i}`, k.replace(".Signal", "")));
+  m.set("Mcu.PinsNb", String(had + pins.length));
+  const { config, warnings } = parseIoc(writeProperties(m));
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(config.i2s, { I2S3: { mode: "master_tx", standard: "philips", format: "16b", freq: 44100, cpol: 0 } });
+  assert.deepEqual([config.clock.i2sN, config.clock.i2sR], [271, 6]);
+  assert.deepEqual(config.dma, { SPI3_TX: { stream: "DMA1_Stream7", circular: false, priority: "low" } });
+  assert.deepEqual([config.sdio, config.usb], [{ bus: 4, clockDiv: 2 }, { mode: "device" }]);
+  assert.equal(config.pins.PA9.signal, "USB_OTG_FS_VBUS");
+  assert.match(exportIoc(config), /MX_USB_OTG_FS_PCD_Init-USB_OTG_FS-false/);
+  assert.match(exportIoc(config), /MX_SDIO_SD_Init-SDIO-false/);
 });

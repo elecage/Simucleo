@@ -161,7 +161,7 @@
   "cube" 틀에서 `hal-common` 빼기, 배선 대조의 LED·입력 핀(처음에는 통과해서 검사를 더함), zip의 `.cproject`, `syscalls.c` 생성 /
   Node: "cube" 틀이 미리 빌드한 hal-common 오브젝트까지 링크하면 `SystemClock_Config`·`Error_Handler`·`HAL_MspInit`·`NMI_Handler`가
   겹쳐(ld.lld "duplicate symbol") 브라우저 빌드가 실패
-- 한계: STM32F401RETx 하나, 드라이버 묶음 하나(버전 메뉴는 있지만 항목은 하나). 타이머는 PWM 출력만, USART는 비동기만, DMA·FreeRTOS·RTC·USB·I2S·
+- 한계(그 뒤에 채운 것이 많다. 지금의 한계는 [config-tool.md](config-tool.md#한계)): STM32F401RETx 하나, 드라이버 묶음 하나(버전 메뉴는 있지만 항목은 하나). 타이머는 PWM 출력만, USART는 비동기만, DMA·FreeRTOS·RTC·USB·I2S·
   ADC 내부 채널·NSS·흐름 제어 없음. NVIC는 그룹 4만, HSE는 8 MHz. `.ioc`·`.project`·`.cproject`는 형식을 따라 쓴 것이고 실제 CubeMX가 만든
   `.ioc`나 CubeIDE에서 열기는 자동 테스트로 확인하지 못했다. CubeIDE 프로젝트 가져오기는 `.ioc`가 있어야 한다. `Drivers/`는 읽기 전용
 

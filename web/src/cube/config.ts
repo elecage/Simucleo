@@ -2,9 +2,9 @@
 // signals, GPIO parameters, the clock tree, the peripherals the simulator
 // models and their parameters, NVIC. Plain data (JSON-able, stored in the
 // project as a .ioc text); every function here is pure and unit tested.
-import { computeClock, defaultClock, type ClockConfig, type ClockTree, busClock, timerClock } from "./clock.ts";
+import { computeClock, defaultClock, MAX_I2S, VCO_OUT, type ClockConfig, type ClockTree, busClock, timerClock } from "./clock.ts";
 import { adcChannel, afNumber, extiIrq, irqsOf, isIoPin, MCU, peripheralOf, pinsFor, portPin, signalSupported } from "./mcu.ts";
-import { DMA_REQUESTS, dmaPeripheral, dmaRequestsOf } from "./dma.ts";
+import { DMA_REQUESTS, dmaRequestsOf } from "./dma.ts";
 import { t } from "../i18n/index.ts";
 
 export type Pull = "none" | "up" | "down";
@@ -59,6 +59,30 @@ export interface SpiConfig {
   nss?: "input" | "output";
   /** CRC polynomial; absent: no CRC. */
   crc?: number;
+}
+
+export interface I2sConfig {
+  mode: "master_tx" | "master_rx" | "slave_tx" | "slave_rx";
+  /** The other direction too, on the ext_SD pin (the I2Sxext block). */
+  fullDuplex?: boolean;
+  standard: "philips" | "msb" | "lsb" | "pcm_short" | "pcm_long";
+  /** Data bits, in a 16-bit frame half ("16b") or a 32-bit one. */
+  format: "16b" | "16b_extended" | "24b" | "32b";
+  /** Samples per second. The master clock output is on when the MCK signal has a pin. */
+  freq: number;
+  cpol: 0 | 1;
+}
+
+export interface SdioConfig {
+  /** Data lines, set after the card has been identified on one line. */
+  bus: 1 | 4;
+  /** SDIO_CK = 48 MHz / (clockDiv + 2), 0–255. */
+  clockDiv: number;
+}
+
+/** USB OTG FS. VBUS sensing (device) is on when the VBUS signal has a pin. */
+export interface UsbConfig {
+  mode: "device" | "host";
 }
 
 export type CounterMode = "up" | "down" | "center1" | "center2" | "center3";
@@ -230,6 +254,9 @@ export interface CubeConfig {
   usart: Partial<Record<UsartName, UartConfig>>;
   i2c: Partial<Record<I2cName, I2cConfig>>;
   spi: Partial<Record<SpiName, SpiConfig>>;
+  i2s?: Partial<Record<I2sName, I2sConfig>>;
+  sdio?: SdioConfig;
+  usb?: UsbConfig;
   tim: Partial<Record<TimName, TimConfig>>;
   adc: Partial<Record<"ADC1", AdcConfig>>;
   /** DMA request (`ADC1`, `USART2_RX`, see dma.ts) → its stream. */
@@ -266,10 +293,14 @@ export function setNvicGroup(c: CubeConfig, g: NvicGroup): void {
 export const USARTS = ["USART1", "USART2", "USART6"] as const;
 export const I2CS = ["I2C1", "I2C2", "I2C3"] as const;
 export const SPIS = ["SPI1", "SPI2", "SPI3"] as const;
+/** SPI2 and SPI3 as audio interfaces. */
+export const I2SS = ["I2S2", "I2S3"] as const;
+export const USB = "USB_OTG_FS";
 export const TIMS = ["TIM1", "TIM2", "TIM3", "TIM4", "TIM5", "TIM9", "TIM10", "TIM11"] as const;
 export type UsartName = (typeof USARTS)[number];
 export type I2cName = (typeof I2CS)[number];
 export type SpiName = (typeof SPIS)[number];
+export type I2sName = (typeof I2SS)[number];
 export type TimName = (typeof TIMS)[number];
 
 /** Channels per timer (TIM9: 2, TIM10/11: 1). */
@@ -319,6 +350,8 @@ export const internalClock = (v: TimConfig) => !v.etrClock && !v.encoder && v.sl
 export const defaultUart = (): UartConfig => ({ baud: 115200, wordLength: 8, parity: "none", stopBits: 1, direction: "tx_rx" });
 export const defaultI2c = (): I2cConfig => ({ speed: 100000, duty: "2", ownAddress: 0 });
 export const defaultSpi = (): SpiConfig => ({ mode: "master", direction: "2lines", dataSize: 8, prescaler: 16, cpol: 0, cpha: 0, firstBit: "msb" });
+export const defaultI2s = (): I2sConfig => ({ mode: "master_tx", standard: "philips", format: "16b", freq: 48000, cpol: 0 });
+export const defaultSdio = (): SdioConfig => ({ bus: 4, clockDiv: 0 });
 export const defaultTim = (t: string): TimConfig => ({ prescaler: 0, period: tim32(t) ? 4294967295 : 65535, counterMode: "up", autoReloadPreload: false, ...(t === "TIM1" ? { repetition: 0 } : {}), channels: Array(timChannels(t)).fill(null) });
 export const defaultAdc = (): AdcConfig => ({ resolution: 12, scan: false, continuous: false, ranks: [], eocEachConversion: true });
 export const defaultChannel = (): TimChannel => ({ mode: "pwm", pulse: 0, pwmMode: 1, polarity: "high" });
@@ -375,12 +408,20 @@ export const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 
 // ------------------------------------------------------------------ editing
 
-/** Peripherals that have pins (USART/I2C/SPI/TIM channel/ADC input). */
+/** Switch a peripheral on with its defaults (its pins: enablePeripheralWithPins). */
 function enablePeripheral(c: CubeConfig, p: string) {
   if ((USARTS as readonly string[]).includes(p)) c.usart[p as UsartName] ??= defaultUart();
   else if ((I2CS as readonly string[]).includes(p)) c.i2c[p as I2cName] ??= defaultI2c();
   else if ((SPIS as readonly string[]).includes(p)) c.spi[p as SpiName] ??= defaultSpi();
-  else if ((TIMS as readonly string[]).includes(p)) c.tim[p as TimName] ??= defaultTim(p);
+  else if ((I2SS as readonly string[]).includes(p)) {
+    (c.i2s ??= {})[p as I2sName] ??= defaultI2s();
+    if (c.clock.i2sN === undefined) Object.assign(c.clock, bestPllI2s(c));
+  } else if (p === "SDIO") c.sdio ??= defaultSdio();
+  else if (p === USB) {
+    c.usb ??= { mode: "device" };
+    // The HAL's USB drivers run from the interrupt: CubeMX forces it on too.
+    c.nvic.OTG_FS ??= { enabled: true, preempt: 0, sub: 0 };
+  } else if ((TIMS as readonly string[]).includes(p)) c.tim[p as TimName] ??= defaultTim(p);
   else if (p === "ADC1") c.adc.ADC1 ??= defaultAdc();
   else if (p === "RTC") c.rtc ??= defaultRtc();
   else if (p === "IWDG") c.iwdg ??= defaultIwdg();
@@ -504,13 +545,42 @@ export function disablePeripheral(c: CubeConfig, p: string) {
   delete (c.i2c as Record<string, unknown>)[p];
   delete (c.spi as Record<string, unknown>)[p];
   delete (c.tim as Record<string, unknown>)[p];
+  if (c.i2s) {
+    delete (c.i2s as Record<string, unknown>)[p];
+    if (!Object.keys(c.i2s).length) {
+      delete c.i2s;
+      delete c.clock.i2sN;
+      delete c.clock.i2sR;
+    }
+  }
+  if (p === "SDIO") delete c.sdio;
+  if (p === USB) delete c.usb;
   delete (c.adc as Record<string, unknown>)[p];
   if (p === "RTC") delete c.rtc;
   if (p === "IWDG") delete c.iwdg;
   if (p === "WWDG") delete c.wwdg;
   if (p === "CRC") delete c.crc;
-  for (const r of dmaRequestsOf(p)) dropDma(c, r);
+  for (const r of dmaRequestsOf(p)) if (!dmaOwner(c, r)) dropDma(c, r);
   for (const irq of irqsOf(p)) if (!usedIrqs(c).includes(irq)) delete c.nvic[irq];
+}
+
+/** The enabled peripheral a DMA request serves (`SPI2_TX`: SPI2, or I2S2). */
+export const dmaOwner = (c: CubeConfig, request: string) => peripherals(c).find((p) => dmaRequestsOf(p).includes(request));
+
+/** How a request's stream moves data: CubeMX's DMA settings that depend on the peripheral. */
+export function dmaShape(c: CubeConfig, request: string): { width: "BYTE" | "HALFWORD" | "WORD"; fifo: boolean } {
+  const p = dmaOwner(c, request) ?? "";
+  if (p === "SDIO") return { width: "WORD", fifo: true };
+  const half = p === "ADC1" || /^I2S/.test(p) || c.spi[p as SpiName]?.dataSize === 16;
+  return { width: half ? "HALFWORD" : "BYTE", fifo: false };
+}
+
+/** The requests a peripheral has a use for: an I2S sends or receives, and does the other on its ext block. */
+export function dmaChoices(c: CubeConfig, p: string): string[] {
+  const v = c.i2s?.[p as I2sName];
+  if (!v) return dmaRequestsOf(p);
+  const [own, other] = v.mode.endsWith("_tx") ? ["TX", "RX"] : ["RX", "TX"];
+  return [`SPI${p[3]}_${own}`, ...(v.fullDuplex ? [`${p}_EXT_${other}`] : [])];
 }
 
 function dropDma(c: CubeConfig, request: string) {
@@ -530,7 +600,9 @@ export function setDma(c0: CubeConfig, request: string, change: Partial<DmaConfi
   const taken = new Set(Object.values(c.dma ?? {}).map((d) => d.stream));
   const choices = DMA_REQUESTS[request].map(([s]) => s);
   const stream = change.stream ?? old?.stream ?? choices.find((s) => !taken.has(s)) ?? choices[0];
-  const next: DmaConfig = { circular: /^ADC1$|_RX$/.test(request) && !/^(I2C|SPI)/.test(request), priority: "low", ...old, ...change, stream };
+  // Sound is streamed; the SDIO ends its own transfers.
+  const circular = /^I2S/.test(dmaOwner(c, request) ?? "") || (/^ADC1$|_RX$/.test(request) && !/^(I2C|SPI|SDIO)/.test(request));
+  const next: DmaConfig = { circular, priority: "low", ...old, ...change, stream };
   // Kept in the table's order, so that setting the same things gives the same configuration.
   const all = { ...c.dma, [request]: next };
   c.dma = Object.fromEntries(Object.keys(DMA_REQUESTS).filter((r) => all[r]).map((r) => [r, all[r]]));
@@ -544,6 +616,9 @@ export function peripherals(c: CubeConfig): string[] {
     ...USARTS.filter((u) => c.usart[u]),
     ...I2CS.filter((u) => c.i2c[u]),
     ...SPIS.filter((u) => c.spi[u]),
+    ...I2SS.filter((u) => c.i2s?.[u]),
+    ...(c.sdio ? ["SDIO"] : []),
+    ...(c.usb ? [USB] : []),
     ...TIMS.filter((u) => c.tim[u]),
     ...(c.adc.ADC1 ? ["ADC1"] : []),
     ...(c.crc ? ["CRC"] : []),
@@ -602,14 +677,104 @@ export function setSpi(c0: CubeConfig, name: SpiName, change: Partial<SpiConfig>
   return c;
 }
 
+/** Whether a signal has a pin. */
+export const hasSignal = (c: CubeConfig, signal: string) => Object.values(c.pins).some((v) => v.signal === signal);
+
+/** The signals an I2S needs (the master clock output is up to the user). */
+export const i2sSignals = (v: I2sConfig) => ["WS", "CK", "SD", ...(v.fullDuplex ? ["ext_SD"] : [])];
+
+/** The signals an SDIO bus needs. */
+export const sdioSignals = (v: SdioConfig) => ["CK", "CMD", ...(v.bus === 4 ? ["D0", "D1", "D2", "D3"] : ["D0"])];
+
+/** Take the pins of `p` whose signals (without `p_`) are not in `used`. */
+function dropPins(c: CubeConfig, p: string, used: string[]) {
+  for (const [pin, v] of Object.entries(c.pins)) if (v.signal.startsWith(`${p}_`) && !used.includes(v.signal.slice(p.length + 1))) delete c.pins[pin];
+}
+
+/** Change an I2S and give it the pins and DMA requests it needs now, and only those. */
+export function setI2s(c0: CubeConfig, name: I2sName, change: Partial<I2sConfig>): CubeConfig {
+  const c = clone(c0);
+  enablePeripheral(c, name);
+  const v = (c.i2s![name] = { ...c.i2s![name]!, ...change });
+  if (!v.fullDuplex) delete v.fullDuplex;
+  dropPins(c, name, [...i2sSignals(v), ...(v.mode.startsWith("master") ? ["MCK"] : [])]);
+  for (const r of dmaRequestsOf(name)) if (!dmaChoices(c, name).includes(r)) dropDma(c, r);
+  return enablePeripheralWithPins(c, name);
+}
+
+export function setSdio(c0: CubeConfig, change: Partial<SdioConfig>): CubeConfig {
+  const c = clone(c0);
+  c.sdio = { ...(c.sdio ?? defaultSdio()), ...change };
+  dropPins(c, "SDIO", sdioSignals(c.sdio));
+  return enablePeripheralWithPins(c, "SDIO");
+}
+
+export function setUsb(c0: CubeConfig, change: Partial<UsbConfig>): CubeConfig {
+  const c = clone(c0);
+  c.usb = { ...(c.usb ?? { mode: "device" }), ...change };
+  if (c.usb.mode === "host") dropPins(c, USB, ["DM", "DP"]);
+  return enablePeripheralWithPins(c, USB);
+}
+
+/** Give an optional signal (`I2S3_MCK`, `USB_OTG_FS_VBUS`) its pin, or take it away. */
+export function setSignal(c0: CubeConfig, signal: string, usual: string, on: boolean): CubeConfig {
+  const c = clone(c0);
+  if (on) return hasSignal(c, signal) ? c : assignPin(c, c.pins[usual] ? (pinsFor(signal).find((p) => !c.pins[p]) ?? usual) : usual, signal);
+  for (const [pin, v] of Object.entries(c.pins)) if (v.signal === signal) delete c.pins[pin];
+  return c;
+}
+
+/**
+ * The sample rate an I2S master gets from an I2S clock, as HAL_I2S_Init sets
+ * the prescaler (integer arithmetic included); `div` out of 2–255: the HAL
+ * refuses it.
+ */
+export function i2sRate(v: I2sConfig, mclk: boolean, clock: number): { hz: number; div: number } {
+  const bits = (v.format === "16b" ? 16 : 32) * (v.standard.startsWith("pcm") ? 1 : 2);
+  const step = bits * (mclk ? (v.format === "16b" ? 8 : 4) : 1);
+  const n = Math.floor((Math.floor((Math.floor(clock / step) * 10) / v.freq) + 5) / 10);
+  return { hz: n > 0 ? clock / (step * n) : 0, div: Math.floor(n / 2) };
+}
+
+/** PLLI2S's N and R that bring every I2S master of a configuration closest to its sample rate. */
+export function bestPllI2s(c: CubeConfig): { i2sN: number; i2sR: number } {
+  const { vcoIn } = computeClock(c.clock);
+  const masters = I2SS.flatMap((n) => (c.i2s?.[n]?.mode.startsWith("master") ? [[c.i2s[n]!, hasSignal(c, `${n}_MCK`)] as const] : []));
+  let best = { i2sN: 192, i2sR: 2 };
+  let least = Infinity;
+  for (let n = 50; n <= 432; n++) {
+    const vco = vcoIn * n;
+    if (vco < VCO_OUT[0] || vco > VCO_OUT[1]) continue;
+    for (let r = 2; r <= 7; r++) {
+      if (vco / r > MAX_I2S) continue;
+      let e = 0;
+      for (const [v, mclk] of masters) {
+        const x = i2sRate(v, mclk, vco / r);
+        e = Math.max(e, x.div < 2 || x.div > 255 ? 1 : Math.abs(x.hz / v.freq - 1));
+      }
+      if (e < least - 1e-9) {
+        least = e;
+        best = { i2sN: n, i2sR: r };
+      }
+    }
+  }
+  return best;
+}
+
+/** SDIO_CK on the card's lines (Hz). */
+export const sdioHz = (v: SdioConfig, tree: ClockTree) => tree.pllQ / (v.clockDiv + 2);
+
 /** Signals a peripheral needs in a mode, for "pin missing" checks. */
-function requiredSignals(c: CubeConfig, p: string): string[] {
+export function requiredSignals(c: CubeConfig, p: string): string[] {
   if (c.usart[p as UsartName]) {
     const d = c.usart[p as UsartName]!.direction;
     return d === "tx" ? [`${p}_TX`] : d === "rx" ? [`${p}_RX`] : [`${p}_TX`, `${p}_RX`];
   }
   if (c.i2c[p as I2cName]) return [`${p}_SCL`, `${p}_SDA`];
   if (c.spi[p as SpiName]) return spiSignals(c.spi[p as SpiName]!).map((s) => `${p}_${s}`);
+  if (c.i2s?.[p as I2sName]) return i2sSignals(c.i2s[p as I2sName]!).map((s) => `${p}_${s}`);
+  if (p === "SDIO") return sdioSignals(c.sdio!).map((s) => `${p}_${s}`);
+  if (p === USB) return [`${p}_DM`, `${p}_DP`];
   return [];
 }
 
@@ -692,6 +857,34 @@ export function validate(c: CubeConfig, tree: ClockTree = computeClock(c.clock))
     if (v.crc !== undefined && !(Number.isInteger(v.crc) && v.crc >= 1 && v.crc <= 0xffff && v.crc % 2 === 1)) err(s, t("{periph}: CRC 다항식은 1–65535의 홀수여야 합니다.", { periph: s }));
     if (v.mode === "master" && busClock(tree, s) / v.prescaler > 42_000_000) err(s, t("{periph}: SCK {mhz} MHz: 최대 42 MHz입니다.", { periph: s, mhz: (busClock(tree, s) / v.prescaler / 1e6).toFixed(1) }));
   }
+  for (const i of I2SS) {
+    const v = c.i2s?.[i];
+    if (!v) continue;
+    const spi = `SPI${i[3]}` as SpiName;
+    if (c.spi[spi]) err(i, t("{periph}: {spi|과/와} 같은 회로라 함께 쓸 수 없습니다. 하나를 끄세요.", { periph: i, spi }));
+    const mclk = hasSignal(c, `${i}_MCK`);
+    if (!v.mode.startsWith("master")) {
+      if (mclk) warn(i, t("{periph}: 슬레이브는 마스터 클럭(MCK)을 출력하지 않습니다.", { periph: i }));
+      continue;
+    }
+    if (!(v.freq >= 8000 && v.freq <= 192000)) err(i, t("{periph}: 샘플링 주파수 {hz} Hz: 8000–192000이어야 합니다.", { periph: i, hz: v.freq }));
+    else if (tree.i2s > 0) {
+      const { hz, div } = i2sRate(v, mclk, tree.i2s);
+      if (div < 2 || div > 255) err(i, t("{periph}: I2S 클럭 {mhz} MHz로는 {hz} Hz를 만들 수 없습니다. 'PLLI2S 자동 계산'을 누르거나 N·R을 변경하세요.", { periph: i, mhz: (tree.i2s / 1e6).toFixed(3), hz: v.freq }));
+      else if (Math.abs(hz / v.freq - 1) > 0.005) warn(i, t("{periph}: 실제 샘플링 주파수는 {hz} Hz입니다(오차 {err}%). 'PLLI2S 자동 계산'을 누르거나 N·R을 변경하세요.", { periph: i, hz: hz.toFixed(0), err: (Math.abs(hz / v.freq - 1) * 100).toFixed(2) }));
+    }
+  }
+  if (c.sdio || c.usb) {
+    const who = [...(c.sdio ? ["SDIO"] : []), ...(c.usb ? [USB] : [])];
+    if (!c.clock.pllOn) err("RCC", t("{periph}: 48 MHz 클럭이 PLL의 Q 출력에서 나옵니다. PLL을 켜세요.", { periph: who.join("·") }));
+    // The clock tree says it when its own check is on.
+    else if (c.usb && !c.clock.usb48 && Math.abs(tree.pllQ / 48e6 - 1) > 0.0025) err(USB, t("{periph}: PLLQ 출력이 {mhz} MHz입니다. USB에는 48 MHz가 필요합니다(예: VCO 336 MHz ÷ 7).", { periph: USB, mhz: (tree.pllQ / 1e6).toFixed(3) }));
+    else if (c.sdio && tree.pllQ > 48.12e6) err("SDIO", t("{periph}: PLLQ 출력이 {mhz} MHz입니다. 48 MHz 이하여야 합니다.", { periph: "SDIO", mhz: (tree.pllQ / 1e6).toFixed(3) }));
+  }
+  if (c.sdio) {
+    if (!(Number.isInteger(c.sdio.clockDiv) && c.sdio.clockDiv >= 0 && c.sdio.clockDiv <= 255)) err("SDIO", t("SDIO: 클럭 분주 {div}: 0–255여야 합니다.", { div: c.sdio.clockDiv }));
+  }
+  if (c.usb && !c.nvic.OTG_FS?.enabled) warn(USB, t("{periph}: HAL의 USB 드라이버는 인터럽트로 동작합니다. {irq}_IRQn을 켜세요.", { periph: USB, irq: "OTG_FS" }));
   for (const tm of TIMS) {
     const v = c.tim[tm];
     if (!v) continue;
@@ -764,13 +957,13 @@ export function validate(c: CubeConfig, tree: ClockTree = computeClock(c.clock))
   }
   const streams = new Map<string, string>();
   for (const [r, d] of Object.entries(c.dma ?? {})) {
-    const p = dmaPeripheral(r);
+    const p = dmaOwner(c, r) ?? "";
     if (!DMA_REQUESTS[r]?.some(([s]) => s === d.stream)) err("DMA", t("DMA: {req|은/는} {stream}에 이어져 있지 않습니다.", { req: r, stream: d.stream }));
     if (streams.has(d.stream)) err("DMA", t("DMA: {stream|을/를} {a|과/와} {b|이/가} 함께 쓸 수 없습니다. 하나를 다른 스트림으로 옮기세요.", { stream: d.stream, a: streams.get(d.stream)!, b: r }));
     streams.set(d.stream, r);
     if (!c.nvic[d.stream]?.enabled) warn("DMA", t("DMA {req}: {stream}_IRQn이 꺼져 있으면 HAL이 전송 완료를 알 수 없습니다.", { req: r, stream: d.stream }));
     // The HAL ends these transfers in the peripheral's own interrupt.
-    const irq = /^I2C/.test(p) ? `${p}_EV` : /^USART\d_TX$/.test(r) ? p : null;
+    const irq = /^I2C/.test(p) ? `${p}_EV` : /^USART\d_TX$/.test(r) || p === "SDIO" ? p : null;
     if (irq && !c.nvic[irq]?.enabled) warn("DMA", t("DMA {req}: HAL의 _DMA 함수는 {irq}_IRQn도 켜야 끝납니다.", { req: r, irq }));
   }
   if (c.rtc) {
@@ -832,7 +1025,7 @@ export const wwdgMs = (v: WwdgConfig, pclk1: number) => {
 };
 
 export const isFixedSignal = (pin: string, s: string) =>
-  (pin === "PH0" && s === "RCC_OSC_IN") || (pin === "PH1" && s === "RCC_OSC_OUT") || (pin === "PC14" && s === "RCC_OSC32_IN") || (pin === "PC15" && s === "RCC_OSC32_OUT");
+  (pin === "PA9" && s === "USB_OTG_FS_VBUS") || (pin === "PH0" && s === "RCC_OSC_IN") || (pin === "PH1" && s === "RCC_OSC_OUT") || (pin === "PC14" && s === "RCC_OSC32_IN") || (pin === "PC15" && s === "RCC_OSC32_OUT");
 
 export const hasErrors = (issues: Issue[]) => issues.some((i) => i.severity === "error");
 
@@ -860,6 +1053,10 @@ export const DEFAULT_PINS: Record<string, [string, string][]> = {
   SPI1: [["SPI1_SCK", "PA5"], ["SPI1_MISO", "PA6"], ["SPI1_MOSI", "PA7"], ["SPI1_NSS", "PA4"]],
   SPI2: [["SPI2_SCK", "PB13"], ["SPI2_MISO", "PB14"], ["SPI2_MOSI", "PB15"], ["SPI2_NSS", "PB12"]],
   SPI3: [["SPI3_SCK", "PC10"], ["SPI3_MISO", "PC11"], ["SPI3_MOSI", "PC12"], ["SPI3_NSS", "PA15"]],
+  I2S2: [["I2S2_WS", "PB12"], ["I2S2_CK", "PB13"], ["I2S2_SD", "PB15"], ["I2S2_ext_SD", "PB14"]],
+  I2S3: [["I2S3_WS", "PA4"], ["I2S3_CK", "PB3"], ["I2S3_SD", "PB5"], ["I2S3_ext_SD", "PB4"]],
+  SDIO: [["SDIO_CK", "PC12"], ["SDIO_CMD", "PD2"], ["SDIO_D0", "PC8"], ["SDIO_D1", "PC9"], ["SDIO_D2", "PC10"], ["SDIO_D3", "PC11"]],
+  USB_OTG_FS: [["USB_OTG_FS_DM", "PA11"], ["USB_OTG_FS_DP", "PA12"]],
   RTC: [["RCC_OSC32_IN", "PC14"], ["RCC_OSC32_OUT", "PC15"]],
 };
 
@@ -871,9 +1068,10 @@ export const DEFAULT_PINS: Record<string, [string, string][]> = {
 export function enablePeripheralWithPins(c0: CubeConfig, p: string): CubeConfig {
   let c = clone(c0);
   enablePeripheral(c, p);
-  const spi = c.spi[p as SpiName];
+  const needed = requiredSignals(c, p);
   for (const [signal, usual] of DEFAULT_PINS[p] ?? []) {
-    if (spi && !spiSignals(spi).includes(signal.slice(5))) continue;
+    // (A USART or an I2C gets both its pins, whatever its direction.)
+    if (/^(SPI|I2S|SDIO)/.test(p) && !needed.includes(signal)) continue;
     if (Object.values(c.pins).some((v) => v.signal === signal)) continue;
     const free = (pin: string) => !c.pins[pin];
     const pin = free(usual) ? usual : (pinsFor(signal).find(free) ?? usual);

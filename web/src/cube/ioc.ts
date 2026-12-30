@@ -19,16 +19,26 @@ import {
   defaultWwdg,
   defaultChannel,
   defaultI2c,
+  defaultI2s,
+  defaultSdio,
   defaultSpi,
   defaultTim,
   defaultUart,
+  dmaOwner,
+  dmaShape,
   emptyConfig,
+  hasSignal,
   I2CS,
+  i2sRate,
+  I2SS,
+  type I2sConfig,
+  type I2sName,
   peripherals,
   SPIS,
   type SpiConfig,
   TIMS,
   USARTS,
+  USB,
   usedIrqs,
   type AdcRank,
   type AdcTrigger,
@@ -53,8 +63,9 @@ import {
   type Trgo,
   type TriggerSource,
 } from "./config.ts";
-import { DMA_REQUESTS, dmaPeripheral } from "./dma.ts";
-import { adcChannel, iocPinName, MCU, pinFromIoc, PACKAGE_PINS } from "./mcu.ts";
+import { i2sFreqMacro, initName } from "./codegen.ts";
+import { DMA_REQUESTS } from "./dma.ts";
+import { adcChannel, iocPinName, MCU, pinFromIoc, PACKAGE_PINS, peripheralOf, signalSupported } from "./mcu.ts";
 import { DEFAULT_PACK, PACKS } from "./packs.ts";
 import { t } from "../i18n/index.ts";
 
@@ -103,7 +114,7 @@ const META = /^(File|KeepUserPlacement|Mcu|MxCube|MxDb|ProjectManager|board|boar
 const enumTail = (v: string | undefined, prefix: RegExp) => v?.replace(prefix, "");
 
 /** CubeMX's RCC defaults for the F401 (what an .ioc leaves out). */
-const RCC_DEFAULTS = { PLLM: 16, PLLN: 192, PLLP: 2, PLLQ: 4 };
+const RCC_DEFAULTS = { PLLM: 16, PLLN: 192, PLLP: 2, PLLQ: 4, PLLI2SN: 192, PLLI2SR: 2 };
 
 export function parseIoc(text: string): IocResult {
   const p = parseProperties(text);
@@ -231,9 +242,9 @@ export function parseIoc(text: string): IocResult {
       pc.edge = /RISING_FALLING/.test(e) ? "both" : /FALLING/.test(e) ? "falling" : "rising";
       if (/_EVT_/.test(e)) warnings.push(t("{pin}: 이벤트 모드({mode})는 인터럽트로 읽습니다.", { pin, mode: e }));
     }
-    // Pins whose peripheral the tool does not have (OTG, RTC, I2S, …).
-    const peri = /^([A-Z]+\d*)_/.exec(signal)?.[1];
-    const known = /^(GPIO_|GPXTI|ADC1_IN|USART[126]_|I2C[123]_|SPI[123]_|TIM(1|2|3|4|5|9|10|11)_CH|TIM[123]_ETR|TIM1_BKIN|SYS_|RCC_OSC)/.test(signal);
+    // Pins whose peripheral the tool does not have.
+    const peri = peripheralOf(signal) ?? /^([A-Z]+\d*)_/.exec(signal)?.[1];
+    const known = /^(GPIO_|GPXTI|ADC1_IN|USART[126]_|I2C[123]_|SPI[123]_|I2S[23]_|SDIO_|USB_OTG_FS_|TIM(1|2|3|4|5|9|10|11)_CH|TIM[123]_ETR|TIM1_BKIN|SYS_|RCC_OSC)/.test(signal);
     if (!known) {
       warnings.push(t("{pin}: 신호 {signal|은/는} 지원하지 않아 건너뜁니다.", { pin, signal }));
       if (peri) ipSeen.add(peri);
@@ -241,6 +252,10 @@ export function parseIoc(text: string): IocResult {
     }
     if (/^(USART|I2C|SPI)\d_/.test(signal) && !/_(TX|RX|SCL|SDA|SCK|MISO|MOSI|(?<=SPI\d_)NSS)$/.test(signal)) {
       warnings.push(t("{pin}: {signal}(흐름 제어·SMBA 등)은 아직 지원하지 않아 건너뜁니다.", { pin, signal }));
+      continue;
+    }
+    if (/^(I2S|SDIO|USB)/.test(signal) && !signalSupported(signal)) {
+      warnings.push(t("{pin}: 신호 {signal|은/는} 지원하지 않아 건너뜁니다.", { pin, signal }));
       continue;
     }
     c.pins[pin] = pc;
@@ -290,6 +305,32 @@ export function parseIoc(text: string): IocResult {
       s.cpha = /2EDGE/.test(get(`${ip}.CLKPhase`) ?? "") ? 1 : 0;
       s.firstBit = /LSB/.test(get(`${ip}.FirstBit`) ?? "") ? "lsb" : "msb";
       c.spi[ip as (typeof SPIS)[number]] = s;
+    } else if ((I2SS as readonly string[]).includes(ip)) {
+      const s = defaultI2s();
+      const mode = /^I2S_MODE_((MASTER|SLAVE)_(TX|RX))$/.exec(get(`${ip}.Mode`) ?? "")?.[1].toLowerCase();
+      s.mode = (mode ?? (/SLAVE/.test(get(`${ip}.VirtualMode`) ?? "") ? "slave_tx" : "master_tx")) as I2sConfig["mode"];
+      if (/ENABLE$/.test(get(`${ip}.FullDuplexMode`) ?? "") || hasSignal(c, `${ip}_ext_SD`)) s.fullDuplex = true;
+      const standard = (enumTail(get(`${ip}.Standard`), /^I2S_STANDARD_/) ?? "PHILIPS").toLowerCase();
+      s.standard = (["philips", "msb", "lsb", "pcm_short", "pcm_long"].includes(standard) ? standard : "philips") as I2sConfig["standard"];
+      const format = (enumTail(get(`${ip}.DataFormat`), /^I2S_DATAFORMAT_/) ?? "16B").toLowerCase();
+      s.format = (["16b", "16b_extended", "24b", "32b"].includes(format) ? format : "16b") as I2sConfig["format"];
+      const f = get(`${ip}.AudioFreq`) ?? "I2S_AUDIOFREQ_8K";
+      s.freq = [192000, 96000, 48000, 44100, 32000, 22050, 16000, 11025, 8000].find((x) => i2sFreqMacro(x) === f) ?? (Number(f) || num(`${ip}.AudioFreqCustom`, 8000));
+      s.cpol = /HIGH/.test(get(`${ip}.CPOL`) ?? "") ? 1 : 0;
+      (c.i2s ??= {})[ip as I2sName] = s;
+    } else if (ip === "SDIO") {
+      const modes = [...p].filter(([key, v]) => key.endsWith(".Mode") && /^(SD|mmc)_/i.test(v) && /^P[A-D]\d/.test(key)).map(([, v]) => v);
+      c.sdio = { bus: hasSignal(c, "SDIO_D3") ? 4 : 1, clockDiv: num("SDIO.ClockDiv", 0) };
+      if (modes.some((x) => /mmc/i.test(x))) warnings.push(t("SDIO: {mode} 모드는 지원하지 않아 SD 카드로 읽습니다.", { mode: modes.find((x) => /mmc/i.test(x))! }));
+    } else if (ip === USB) {
+      const mode = get(`${USB}.VirtualMode`) ?? "Device_Only";
+      c.usb = { mode: /Host/.test(mode) ? "host" : "device" };
+      if (!/^(Host|Device)_Only$/.test(mode)) warnings.push(t("{periph}: {mode} 모드는 지원하지 않아 {as|으로/로} 읽습니다.", { periph: USB, mode, as: c.usb.mode === "host" ? "Host_Only" : "Device_Only" }));
+      // A host drives VBUS; there is nothing for it to sense.
+      if (c.usb.mode === "host" && c.pins.PA9?.signal === `${USB}_VBUS`) {
+        delete c.pins.PA9;
+        warnings.push(t("{pin}: 신호 {signal|은/는} 지원하지 않아 건너뜁니다.", { pin: "PA9", signal: `${USB}_VBUS (Host_Only)` }));
+      }
     } else if ((TIMS as readonly string[]).includes(ip)) {
       const tim = c.tim[ip as TimName] ?? defaultTim(ip);
       tim.prescaler = num(`${ip}.Prescaler`, 0);
@@ -445,12 +486,15 @@ export function parseIoc(text: string): IocResult {
 
   // A peripheral with pins but not in the IP list (hand-written .ioc): enable it.
   for (const v of Object.values(c.pins)) {
-    const m = /^(USART[126]|I2C[123]|SPI[123]|TIM\d+|ADC1)_/.exec(v.signal);
+    const m = /^(USART[126]|I2C[123]|SPI[123]|I2S[23]|SDIO|USB_OTG_FS|TIM\d+|ADC1)_/.exec(v.signal);
     if (!m) continue;
     const ip = m[1];
     if ((USARTS as readonly string[]).includes(ip)) c.usart[ip as (typeof USARTS)[number]] ??= defaultUart();
     else if ((I2CS as readonly string[]).includes(ip)) c.i2c[ip as (typeof I2CS)[number]] ??= defaultI2c();
     else if ((SPIS as readonly string[]).includes(ip)) c.spi[ip as (typeof SPIS)[number]] ??= defaultSpi();
+    else if ((I2SS as readonly string[]).includes(ip)) (c.i2s ??= {})[ip as I2sName] ??= { ...defaultI2s(), ...(hasSignal(c, `${ip}_ext_SD`) ? { fullDuplex: true } : {}) };
+    else if (ip === "SDIO") c.sdio ??= { ...defaultSdio(), bus: hasSignal(c, "SDIO_D3") ? 4 : 1 };
+    else if (ip === USB) c.usb ??= { mode: "device" };
     else if ((TIMS as readonly string[]).includes(ip)) {
       const t = (c.tim[ip as TimName] ??= defaultTim(ip));
       const ch = Number(/_CH(\d)N?$/.exec(v.signal)?.[1] ?? 0);
@@ -473,7 +517,7 @@ export function parseIoc(text: string): IocResult {
     if (!m) continue;
     const at = (f: string) => get(`Dma.${request}.${m[1]}.${f}`) ?? "";
     const stream = at("Instance");
-    if (!DMA_REQUESTS[request]?.some(([s]) => s === stream) || !peripherals(c).includes(dmaPeripheral(request))) {
+    if (!DMA_REQUESTS[request]?.some(([s]) => s === stream) || !dmaOwner(c, request)) {
       warnings.push(t("DMA: {req} 요청({stream})은 지원하지 않아 건너뜁니다.", { req: request, stream: stream || "?" }));
       continue;
     }
@@ -502,6 +546,10 @@ export function parseIoc(text: string): IocResult {
   const lat = /FLASH_LATENCY_(\d)/.exec(get("RCC.FLatency-AdvancedSettings") ?? "");
   k.latency = lat ? Number(lat[1]) : null;
   k.usb48 = false;
+  if (c.i2s) {
+    k.i2sN = num("RCC.PLLI2SN", RCC_DEFAULTS.PLLI2SN);
+    k.i2sR = num("RCC.PLLI2SR", RCC_DEFAULTS.PLLI2SR);
+  }
   const hse = num("RCC.HSE_VALUE", 8000000);
   if (hse !== 8000000) warnings.push(t("HSE {mhz} MHz: Nucleo-F401RE의 HSE는 ST-LINK의 8 MHz라 8 MHz로 읽습니다.", { mhz: hse / 1e6 }));
 
@@ -531,7 +579,7 @@ export function parseIoc(text: string): IocResult {
   for (const key of p.keys()) {
     if (META.test(key)) continue;
     const prefix = key.split(".")[0];
-    if (/^(USART[126]|I2C[123]|SPI[123]|TIM(1|2|3|4|5|9|10|11)|ADC1|RTC|IWDG|WWDG|CRC)$/.test(prefix)) continue;
+    if (/^(USART[126]|I2C[123]|SPI[123]|I2S[23]|SDIO|USB_OTG_FS|TIM(1|2|3|4|5|9|10|11)|ADC1|RTC|IWDG|WWDG|CRC)$/.test(prefix)) continue;
     if (pinFromIoc(prefix) || /^VP_/.test(prefix) || /^P[A-H]\d+/.test(prefix)) continue;
     unknown.set(prefix, (unknown.get(prefix) ?? 0) + 1);
   }
@@ -599,6 +647,12 @@ function spiPinMode(v: SpiConfig | undefined, signal: string): string {
   return `${lines}_${v?.mode === "slave" ? "Slave" : "Master"}`;
 }
 
+/** The mode CubeMX writes on an I2S's pins (none on the master clock's). */
+function i2sPinMode(v: I2sConfig | undefined, signal: string): string | null {
+  if (signal.endsWith("_MCK")) return null;
+  return `${v?.fullDuplex ? "Full" : "Half"}_Duplex_${v?.mode.startsWith("slave") ? "Slave" : "Master"}`;
+}
+
 export function exportIoc(c: CubeConfig, opts: { cubeMxVersion?: string } = {}): string {
   const m = new Map<string, string>();
   const set = (k: string, v: string | number | boolean) => m.set(k, String(v));
@@ -662,11 +716,11 @@ export function exportIoc(c: CubeConfig, opts: { cubeMxVersion?: string } = {}):
     if (/^GPIO_(Input|Output)$|^GPXTI/.test(v.signal) && v.pull && v.pull !== "none") {
       set(`${n}.GPIO_PuPd`, v.pull === "up" ? "GPIO_PULLUP" : "GPIO_PULLDOWN");
       params.push("GPIO_PuPd");
-    } else if (/^(USART|SPI|I2C|TIM)/.test(v.signal) && v.pull && v.pull !== "none") {
+    } else if (/^(USART|SPI|I2C|I2S|SDIO|USB|TIM)/.test(v.signal) && v.pull && v.pull !== "none") {
       set(`${n}.GPIO_PuPd`, v.pull === "up" ? "GPIO_PULLUP" : "GPIO_PULLDOWN");
       params.push("GPIO_PuPd");
     }
-    if (v.speed && (v.signal === "GPIO_Output" || /^(USART|SPI|I2C|TIM)/.test(v.signal))) {
+    if (v.speed && (v.signal === "GPIO_Output" || /^(USART|SPI|I2C|I2S|SDIO|USB|TIM)/.test(v.signal))) {
       set(`${n}.GPIO_Speed`, `GPIO_SPEED_FREQ_${v.speed.toUpperCase()}`);
       params.push("GPIO_Speed");
     }
@@ -692,6 +746,18 @@ export function exportIoc(c: CubeConfig, opts: { cubeMxVersion?: string } = {}):
         ? "I2C"
         : /^SPI(\d)/.test(v.signal)
           ? spiPinMode(c.spi[v.signal.slice(0, 4) as (typeof SPIS)[number]], v.signal)
+          : /^I2S\d/.test(v.signal)
+            ? i2sPinMode(c.i2s?.[v.signal.slice(0, 4) as I2sName], v.signal)
+          : /^SDIO/.test(v.signal)
+            ? c.sdio?.bus === 1
+              ? "SD_1_bit"
+              : "SD_4_bits_Wide_bus"
+          : v.signal === `${USB}_VBUS`
+            ? "Activate_VBUS"
+          : /^USB/.test(v.signal)
+            ? c.usb?.mode === "host"
+              ? "Host_Only"
+              : "Device_Only"
           : /^SYS_JT/.test(v.signal)
             ? "Serial_Wire"
             : v.signal === "TIM1_BKIN"
@@ -761,6 +827,38 @@ export function exportIoc(c: CubeConfig, opts: { cubeMxVersion?: string } = {}):
       set(`${s}.CRCPolynomial`, v.crc);
     }
     set(`${s}.IPParameters`, "VirtualType,Mode,Direction,DataSize,BaudRatePrescaler,CLKPolarity,CLKPhase,FirstBit,CalculateBaudRate" + (v.nss ? ",VirtualNSS" : "") + (v.crc === undefined ? "" : ",CRCCalculation,CRCPolynomial"));
+  }
+  for (const i of I2SS) {
+    const v = c.i2s?.[i];
+    if (!v) continue;
+    const named = !/^\d/.test(i2sFreqMacro(v.freq));
+    const values: Record<string, string | number> = {
+      Instance: "SPI$Index",
+      VirtualMode: v.mode.startsWith("master") ? "I2S_MODE_MASTER" : "I2S_MODE_SLAVE",
+      Mode: `I2S_MODE_${v.mode.toUpperCase()}`,
+      FullDuplexMode: `I2S_FULLDUPLEXMODE_${v.fullDuplex ? "ENABLE" : "DISABLE"}`,
+      Standard: `I2S_STANDARD_${v.standard.toUpperCase()}`,
+      DataFormat: `I2S_DATAFORMAT_${v.format.toUpperCase()}`,
+      AudioFreq: named ? i2sFreqMacro(v.freq) : "AudioFreqCustomValue",
+      ...(named ? {} : { AudioFreqCustom: v.freq }),
+      CPOL: `I2S_CPOL_${v.cpol ? "HIGH" : "LOW"}`,
+    };
+    if (hasSignal(c, `${i}_MCK`)) values.MCLKOutput = "I2S_MCLKOUTPUT_ENABLE";
+    if (v.mode.startsWith("master") && tree.i2s) {
+      const { hz } = i2sRate(v, hasSignal(c, `${i}_MCK`), tree.i2s);
+      values.RealAudioFreq = `${+(hz / 1000).toFixed(3)} KHz`;
+      values.ErrorAudioFreq = `${((hz / v.freq - 1) * 100).toFixed(2)} %`;
+    }
+    for (const [key, x] of Object.entries(values)) set(`${i}.${key}`, x);
+    set(`${i}.IPParameters`, Object.keys(values).join(","));
+  }
+  if (c.sdio) {
+    set("SDIO.ClockDiv", c.sdio.clockDiv);
+    set("SDIO.IPParameters", "ClockDiv");
+  }
+  if (c.usb) {
+    set(`${USB}.VirtualMode`, c.usb.mode === "host" ? "Host_Only" : "Device_Only");
+    set(`${USB}.IPParameters`, "VirtualMode");
   }
   for (const t of TIMS) {
     const v = c.tim[t];
@@ -899,17 +997,18 @@ export function exportIoc(c: CubeConfig, opts: { cubeMxVersion?: string } = {}):
     set("RCC.RTCClockSelection", `RCC_RTCCLKSOURCE_${r.clock}`);
   }
   Object.entries(c.dma ?? {}).forEach(([request, d], i) => {
-    const wide = request === "ADC1" || c.spi[dmaPeripheral(request) as (typeof SPIS)[number]]?.dataSize === 16;
+    const { width, fifo } = dmaShape(c, request);
     const values: Record<string, string> = {
       Instance: d.stream,
       Direction: request.endsWith("_TX") ? "DMA_MEMORY_TO_PERIPH" : "DMA_PERIPH_TO_MEMORY",
       PeriphInc: "DMA_PINC_DISABLE",
       MemInc: "DMA_MINC_ENABLE",
-      PeriphDataAlignment: `DMA_PDATAALIGN_${wide ? "HALFWORD" : "BYTE"}`,
-      MemDataAlignment: `DMA_MDATAALIGN_${wide ? "HALFWORD" : "BYTE"}`,
-      Mode: d.circular ? "DMA_CIRCULAR" : "DMA_NORMAL",
+      PeriphDataAlignment: `DMA_PDATAALIGN_${width}`,
+      MemDataAlignment: `DMA_MDATAALIGN_${width}`,
+      Mode: request.startsWith("SDIO") ? "DMA_PFCTRL" : d.circular ? "DMA_CIRCULAR" : "DMA_NORMAL",
       Priority: `DMA_PRIORITY_${d.priority.toUpperCase()}`,
-      FIFOMode: "DMA_FIFOMODE_DISABLE",
+      FIFOMode: fifo ? "DMA_FIFOMODE_ENABLE" : "DMA_FIFOMODE_DISABLE",
+      ...(fifo ? { FIFOThreshold: "DMA_FIFO_THRESHOLD_FULL", MemBurst: "DMA_MBURST_INC4", PeriphBurst: "DMA_PBURST_INC4" } : {}),
     };
     set(`Dma.Request${i}`, request);
     for (const [key, x] of Object.entries(values)) set(`Dma.${request}.${i}.${key}`, x);
@@ -959,6 +1058,14 @@ export function exportIoc(c: CubeConfig, opts: { cubeMxVersion?: string } = {}):
   set("RCC.PLLQCLKFreq_Value", hz(tree.pllQ));
   set("RCC.VCOInputFreq_Value", hz(tree.vcoIn));
   set("RCC.VCOOutputFreq_Value", hz(tree.vcoOut));
+  if (c.i2s) {
+    set("RCC.PLLI2SN", k.i2sN ?? RCC_DEFAULTS.PLLI2SN);
+    set("RCC.PLLI2SR", k.i2sR ?? RCC_DEFAULTS.PLLI2SR);
+    set("RCC.VCOI2SOutputFreq_Value", hz(tree.i2sVco));
+    set("RCC.VcooutputI2S", hz(tree.i2s));
+    set("RCC.I2SClocksFreq_Value", hz(tree.i2s));
+  }
+  if (c.usb || c.sdio) set("RCC.48MHZClocksFreq_Value", hz(tree.pllQ));
   set("RCC.FamilyName", "M");
   const rccParams = [...m.keys()].filter((x) => x.startsWith("RCC.") && x !== "RCC.IPParameters").map((x) => x.slice(4)).sort();
   set("RCC.IPParameters", rccParams.join(","));
@@ -1009,7 +1116,7 @@ export function exportIoc(c: CubeConfig, opts: { cubeMxVersion?: string } = {}):
   set("ProjectManager.UAScriptAfterPath", "");
   set("ProjectManager.UAScriptBeforePath", "");
   set("ProjectManager.UnderRoot", true);
-  const fl = [`1-SystemClock_Config-RCC-false-HAL-false`, `2-MX_GPIO_Init-GPIO-false-HAL-true`, ...(c.dma ? [`3-MX_DMA_Init-DMA-false-HAL-true`] : []), ...ps.map((p, i) => `${i + (c.dma ? 4 : 3)}-${/^USART/.test(p) ? `MX_${p}_UART_Init` : `MX_${p}_Init`}-${p}-false-HAL-true`)];
+  const fl = [`1-SystemClock_Config-RCC-false-HAL-false`, `2-MX_GPIO_Init-GPIO-false-HAL-true`, ...(c.dma ? [`3-MX_DMA_Init-DMA-false-HAL-true`] : []), ...ps.map((p, i) => `${i + (c.dma ? 4 : 3)}-${initName(p, c)}-${p}-false-HAL-true`)];
   set("ProjectManager.functionlistsort", fl.join(","));
   set("board", MCU.board);
   set("boardIOC", true);

@@ -311,10 +311,10 @@ test("import an .ioc fixture: pins, timers and ADC come in, unsupported parts ar
   await page.getByTestId("ioc-input").setInputFiles({
     name: "pwm-adc.ioc",
     mimeType: "text/plain",
-    buffer: Buffer.from(readFileSync("test/data/m36/pwm-adc.ioc", "utf8").replace("Mcu.IPNb=8", "Mcu.IP8=USB_OTG_FS\nMcu.IPNb=9")),
+    buffer: Buffer.from(readFileSync("test/data/m36/pwm-adc.ioc", "utf8").replace("Mcu.IPNb=8", "Mcu.IP8=FREERTOS\nMcu.IPNb=9")),
   });
   await expect(page.getByTestId("config-problems")).toContainText("pwm-adc.ioc을 불러왔습니다");
-  await expect(page.getByTestId("config-problems")).toContainText("USB_OTG_FS: 이 주변장치는 아직 지원하지 않아");
+  await expect(page.getByTestId("config-problems")).toContainText("FREERTOS: 이 주변장치는 아직 지원하지 않아");
   await expect(page.getByLabel("CubeIDE 프로젝트 이름")).toHaveValue("pwm_adc");
   await expect(panel(page).locator('[data-pin="PA5"]')).toHaveClass(/set/);
   await expect(panel(page).locator('[data-pin="PA0"]')).toHaveClass(/set/);
@@ -380,4 +380,52 @@ test("import a CubeIDE project zip: the .ioc becomes the configuration, Core/ th
   await reveal(page, "static void MX_SPI1_Init(void);");
   await build(page);
   expect(await layout(page)).toBe(shared!.shape);
+});
+
+test("I2S, SDIO and USB from the forms: pins, PLLI2S, the clash with SPI3, the generated code", async ({ browser }) => {
+  const context = await browser.newContext({ locale: "ko-KR", viewport: { width: 1400, height: 820 } });
+  const page = await context.newPage();
+  await page.goto("/");
+  await openCodeTab(page);
+  await page.getByTestId("new-cube").click();
+  const p = panel(page);
+  const shot = async (n: string) => {
+    if (process.env.SHOT) await p.screenshot({ path: `${process.env.SHOT}-${n}.png` });
+  };
+  await p.getByRole("tab", { name: "주변장치" }).click();
+  const open = async (name: string) => {
+    await p.locator(`button[data-peripheral="${name}"]`).click();
+    await p.getByLabel(`${name} 사용`).check();
+  };
+  await open("I2S3");
+  await p.getByLabel("I2S3 샘플링 주파수").fill("44100");
+  await p.getByLabel("I2S3 MCLK").check();
+  await expect(p).toContainText("I2S3_MCK → PC7");
+  await p.getByRole("button", { name: "PLLI2S 자동 계산" }).click();
+  await expect(p.getByTestId("i2s-rate")).toContainText(/실제 4\d{4}\.\d Hz, 오차 0\.[01]\d%/);
+  await p.getByLabel("SPI3_TX DMA", { exact: true }).check();
+  await shot("i2s");
+  await open("SPI3");
+  await expect(page.getByTestId("config-status")).not.toHaveText("오류 없음");
+  await p.getByLabel("SPI3 사용").uncheck();
+  await open("SDIO");
+  await p.getByLabel("SDIO_RX DMA", { exact: true }).check();
+  // Its _DMA functions end in the SDIO's own interrupt.
+  await expect(page.getByTestId("config-status")).toHaveText("오류 없음 · 경고 1");
+  await p.getByLabel("SDIO_IRQn 인터럽트").check();
+  await expect(page.getByTestId("config-status")).toHaveText("오류 없음");
+  await shot("sdio");
+  await open("USB_OTG_FS");
+  await p.getByLabel("VBUS 감지").check();
+  await shot("usb");
+  await p.getByRole("tab", { name: /클럭/ }).click();
+  await expect(p.getByLabel("PLLI2SN")).toBeVisible();
+  await shot("clock");
+  await expect(page.getByTestId("config-status")).toHaveText("오류 없음");
+  await p.getByRole("tab", { name: "코드 생성" }).click();
+  await page.getByTestId("generate").click();
+  await expect(page.getByTestId("generated")).toBeVisible();
+  await closePanel(page);
+  for (const text of ["hi2s3.Init.AudioFreq = I2S_AUDIOFREQ_44K;", "HAL_SD_ConfigWideBusOperation(&hsd, SDIO_BUS_WIDE_4B)", "hpcd_USB_OTG_FS.Init.vbus_sensing_enable = ENABLE;"]) await reveal(page, text);
+  await context.close();
 });

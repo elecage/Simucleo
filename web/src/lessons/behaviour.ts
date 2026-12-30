@@ -374,7 +374,7 @@ function motion(c: Extract<BehaviourCheck, { type: "motion" }>, rec: Recording, 
 
 /** Kinds whose being on can be seen, and a servo's angle. */
 export const LAMPS = new Set(["led-5mm", "rgb-led", "neopixel-ring", "neopixel-strip", "neopixel-matrix"]);
-export const LEVELS = new Set([...LAMPS, "buzzer-active", "buzzer-passive", "relay", "fan-5v", "solenoid-lock", "servo"]);
+export const LEVELS = new Set([...LAMPS, "buzzer-active", "buzzer-passive", "i2s-amp", "relay", "fan-5v", "solenoid-lock", "servo"]);
 /** On, rather than off. */
 export const ON = 0.04;
 /** How strongly an output is on, 0–1; a servo: its angle. */

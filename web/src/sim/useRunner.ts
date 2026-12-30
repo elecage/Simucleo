@@ -22,6 +22,7 @@ import type {
 import type { CircuitJson } from "../editor/model";
 import { boardSignals, busCatalog } from "../parts";
 import { dropStaleCaptures } from "./staleCapture";
+import { playSounds } from "./audio";
 import { takeTftPixels } from "./tftStore";
 import { t } from "../i18n";
 import { connectPerf, perfLongTask, perfRunning, perfUpdate, perfWorkerShare } from "./perfStore";
@@ -375,6 +376,7 @@ export function useRunner(): Runner {
       for (const m of msgs) xm = m.xmodem ?? xm;
       if (xm) setXmodem(xm);
       setBluetooth((b) => msgs.reduce((acc, m) => mergeBluetooth(acc, m.frame.bluetooth ?? []), b));
+      playSounds(msgs.flatMap((m) => m.frame.sounds ?? []), speed);
       setUsb((u) => msgs.reduce((acc, m) => mergeUsb(acc, m.frame.usb ?? []), u));
       const c = cost.current;
       c.handler += performance.now() - t0;

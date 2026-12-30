@@ -1,7 +1,7 @@
 // Configurations of the M36 tests: one per peripheral (plus the board
 // defaults), for the code generation snapshots (m36.test.ts) and the builds
 // with gcc and the in-browser toolchain (m36-toolchain.test.ts).
-import { assignPin, defaultChannel, defaultEncoder, enablePeripheralWithPins, nucleoDefaults, setDma, setTimChannel, setTimSync, type CubeConfig } from "../src/cube/config.ts";
+import { assignPin, bestPllI2s, defaultChannel, defaultEncoder, enablePeripheralWithPins, nucleoDefaults, setDma, setI2s, setSdio, setSignal, setTimChannel, setTimSync, setUsb, type CubeConfig } from "../src/cube/config.ts";
 
 /** Configurations for the snapshots, one per peripheral (plus the board defaults). */
 export function snapshotConfigs(): Record<string, CubeConfig> {
@@ -151,6 +151,30 @@ export function snapshotConfigs(): Record<string, CubeConfig> {
   c = nucleoDefaults("clock");
   c.clock = { ...c.clock, pllSource: "HSE", pllM: 8, pllN: 336, pllP: 4, pllQ: 7, ahbDiv: 2, apb1Div: 1, apb2Div: 1, latency: 3 };
   out.clock = c;
+  // A speaker on I2S3 (with a master clock, by DMA) and a microphone on I2S2.
+  c = nucleoDefaults("i2s");
+  c = setI2s(c, "I2S3", { freq: 48000 });
+  c = setSignal(c, "I2S3_MCK", "PC7", true);
+  c = setDma(c, "SPI3_TX", {});
+  c = setI2s(c, "I2S2", { mode: "master_rx", format: "24b", freq: 16000 });
+  c = setDma(c, "SPI2_RX", { priority: "high" });
+  Object.assign(c.clock, bestPllI2s(c));
+  c.nvic.SPI2 = { enabled: true, preempt: 1, sub: 0 };
+  out.i2s = c;
+  // Both directions at once, I2S2 clocking I2S3 (ext_SD pins, their DMA requests).
+  c = nucleoDefaults("i2sduplex");
+  c = setI2s(c, "I2S2", { fullDuplex: true, freq: 16000 });
+  c = setI2s(c, "I2S3", { mode: "slave_rx", fullDuplex: true, freq: 16000 });
+  for (const r of ["SPI2_TX", "I2S2_EXT_RX", "SPI3_RX", "I2S3_EXT_TX"]) c = setDma(c, r, { circular: false });
+  Object.assign(c.clock, bestPllI2s(c));
+  out.i2sduplex = c;
+  c = setSdio(nucleoDefaults("sdio"), { bus: 4, clockDiv: 0 });
+  for (const r of ["SDIO_RX", "SDIO_TX"]) c = setDma(c, r, {});
+  c.nvic.SDIO = { enabled: true, preempt: 1, sub: 0 };
+  out.sdio = c;
+  c = enablePeripheralWithPins(nucleoDefaults("usbdevice"), "USB_OTG_FS");
+  out.usbdevice = setSignal(c, "USB_OTG_FS_VBUS", "PA9", true);
+  out.usbhost = setUsb(nucleoDefaults("usbhost"), { mode: "host" });
   return out;
 }
 

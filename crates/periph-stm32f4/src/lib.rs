@@ -350,6 +350,10 @@ pub struct I2sLines {
     pub right: bool,
     /// Frames per second.
     pub rate: f64,
+    /// Bit clocks per channel.
+    pub bits: u32,
+    /// The data begins with the word select's edge (not Philips' format).
+    pub early: bool,
 }
 
 /// Pins as (port, pin, alternate function).
@@ -2025,6 +2029,8 @@ impl Stm32f401Bus {
             ws,
             right: place.right,
             rate: bit_hz / (2 * master.channel_bits()) as f64,
+            bits: master.channel_bits(),
+            early: master.i2s_standard() != i2s::Standard::Philips,
         });
         let sent: Vec<_> = group.iter().map(|&i| self.spi[i].i2s_word()).collect();
         let mut log = Vec::new();

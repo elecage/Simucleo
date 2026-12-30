@@ -28,6 +28,7 @@ import { applyRegeneration, newCubeProject, projectConfig } from "../src/cube/tr
 import { starterUserCode } from "../src/cube/codegen.ts";
 import { setRegion } from "../src/cube/usercode.ts";
 import { DEFAULT_PACK } from "../src/cube/packs.ts";
+import { loadAppModel } from "../scripts/appmodel.mjs";
 import { packFiles } from "../scripts/cube-pack.mjs";
 import { snapshotConfigs } from "./m36-configs.ts";
 
@@ -105,8 +106,12 @@ async function simulator() {
 }
 
 /** Run for `ms`; toggles of a pin sampled every `stepMs`, its high share, the console. */
-async function run(elf: Uint8Array, ms: number, pin: [string, number] = ["A", 5], stepMs = 1) {
+async function run(elf: Uint8Array, ms: number, pin: [string, number] = ["A", 5], stepMs = 1, circuit?: TestProject) {
   const sim = await simulator();
+  if (circuit) {
+    const model = await loadAppModel();
+    sim.setWiring(JSON.stringify(model.toCircuit(circuit)), JSON.stringify(model.busCatalog()), JSON.stringify(model.boardSignals()));
+  }
   sim.loadElf(elf);
   let toggles = 0;
   let rising = 0;
@@ -127,6 +132,19 @@ async function run(elf: Uint8Array, ms: number, pin: [string, number] = ["A", 5]
   const where = sim.symbolAt(sim.pc()) ?? "";
   return { toggles, rising, high: high / n, console: sim.takeConsole(), stopped: sim.stopped(), where, clock: sim.clockHz() };
 }
+
+/** A project's circuit, handed to the core as the app does. */
+interface TestProject {
+  parts: { id: string; kind: string; x: number; y: number; props: object }[];
+  wires: { id: string; a: { part: string; pin: string }; b: { part: string; pin: string } }[];
+}
+/** The SD card of examples/hal-sdio-fatfs: without one HAL_SD_Init fails, as on the board. */
+const sdCard = () => JSON.parse(readFileSync(join(here, "../examples/hal-sdio-fatfs.simucleo.json"), "utf8")) as TestProject;
+/** Jumper wires between header pins of the board. */
+const jumpers = (pairs: [string, string][]): TestProject => ({
+  parts: [{ id: "nucleo", kind: "nucleo-f401re", x: 0, y: 0, props: {} }],
+  wires: pairs.map(([a, b], i) => ({ id: `w${i}`, a: { part: "nucleo", pin: a }, b: { part: "nucleo", pin: b } })),
+});
 
 const withUserCode = (p: CodeProject, regions: Record<string, string>): CodeProject => ({
   ...p,
@@ -258,6 +276,39 @@ test("the RTC runs from its initial time, wakes the program every second and the
   }
 });
 
+test("I2S: the generated DMA streams run at the sample rate, and both directions pass between I2S2 and I2S3", { skip, timeout: 300_000 }, async () => {
+  const speaker = withUserCode(newCubeProject(snapshotConfigs().i2s), {
+    PV: "\nstatic int16_t sound[960];\nstatic volatile uint32_t blocks;\n",
+    "4": "\nvoid HAL_I2S_TxCpltCallback(I2S_HandleTypeDef *h) { (void)h; blocks++; }\n",
+    "2": '\n  HAL_I2S_Transmit_DMA(&hi2s3, (uint16_t *)sound, 960);\n  HAL_Delay(100);\n  printf("blocks %lu\\r\\n", (unsigned long)blocks);\n  ',
+  });
+  const duplex = withUserCode(newCubeProject(snapshotConfigs().i2sduplex), {
+    PV: "\nstatic uint16_t a[16], b[16], fromA[16], fromB[16];\n",
+    "2": '\n  for (int i = 0; i < 16; i++)\n  {\n    a[i] = 0xA000 + i;\n    b[i] = 0xB000 + i;\n  }\n  HAL_I2SEx_TransmitReceive_DMA(&hi2s3, b, fromA, 16);\n  HAL_I2SEx_TransmitReceive_DMA(&hi2s2, a, fromB, 16);\n  HAL_Delay(20);\n  printf("%04x %04x %04x %04x\\r\\n", fromA[0], fromA[15], fromB[0], fromB[15]);\n  ',
+  });
+  // I2S2 (PB12, PB13, PB15, PB14) to I2S3 (PA4, PB3, PB5, PB4).
+  const link = jumpers([["CN10_16", "A2"], ["CN10_30", "D3"], ["CN10_26", "D4"], ["CN10_28", "D5"]]);
+  for (const [name, build] of [["gcc", async (p: CodeProject) => gccBuild(p).elf], ["wasm", async (p: CodeProject) => (await wasmBuild(p.files)).elf!]] as const) {
+    const s = await run(await build(speaker), 150);
+    // 480 frames at 48 kHz: 10 ms.
+    assert.match(s.console, /blocks (9|10)\r/, `${name}: ${s.console}`);
+    const d = await run(await build(duplex), 60, undefined, undefined, link);
+    assert.match(d.console, /a000 a00f b000 b00f/, `${name}: ${d.console}`);
+  }
+});
+
+test("SDIO: the generated code writes and reads a block by DMA on the 4-bit bus", { skip, timeout: 300_000 }, async () => {
+  const p = withUserCode(newCubeProject(snapshotConfigs().sdio), {
+    PV: "\nstatic uint32_t out[128], in[128];\nstatic volatile int sent, got;\n",
+    "4": "\nvoid HAL_SD_TxCpltCallback(SD_HandleTypeDef *h) { (void)h; sent = 1; }\nvoid HAL_SD_RxCpltCallback(SD_HandleTypeDef *h) { (void)h; got = 1; }\n",
+    "2": '\n  for (int i = 0; i < 128; i++) out[i] = 0x51000000u + i;\n  HAL_SD_WriteBlocks_DMA(&hsd, (uint8_t *)out, 100, 1);\n  while (!sent || HAL_SD_GetCardState(&hsd) != HAL_SD_CARD_TRANSFER) {}\n  HAL_SD_ReadBlocks_DMA(&hsd, (uint8_t *)in, 100, 1);\n  while (!got) {}\n  printf("%08lx %08lx\\r\\n", (unsigned long)in[0], (unsigned long)in[127]);\n  ',
+  });
+  for (const [name, elf] of [["gcc", gccBuild(p).elf], ["wasm", (await wasmBuild(p.files)).elf!]] as const) {
+    const r = await run(elf, 200, undefined, undefined, sdCard());
+    assert.match(r.console, /51000000 5100007f/, `${name}: ${r.console} ${r.where}`);
+  }
+});
+
 test("a SysTick priority other than 15 is the one the running firmware has, in the in-browser build too", { skip, timeout: 300_000 }, async () => {
   // The in-browser build links a HAL compiled with TICK_INT_PRIORITY 15:
   // HAL_Init() alone would leave SysTick at 15 whatever was configured.
@@ -285,7 +336,7 @@ test("every snapshot configuration builds with gcc (no warnings in Core/) and th
     if (gcc.warnings) failed.push(`${name}: gcc warnings\n${gcc.warnings}`);
     const wasm = await wasmBuild(p.files);
     for (const [kind, elf] of [["gcc", gcc.elf], ["wasm", wasm.elf!]] as const) {
-      const r = await run(elf, 200);
+      const r = await run(elf, 200, undefined, undefined, c.sdio && sdCard());
       if (r.stopped || /Error_Handler/.test(r.where)) failed.push(`${name} (${kind}): stopped at ${r.where}`);
       const hclk = name === "clock" ? 42_000_000 : 84_000_000;
       if (r.clock !== hclk) failed.push(`${name} (${kind}): core clock ${r.clock}, expected ${hclk}`);

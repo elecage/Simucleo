@@ -906,6 +906,16 @@ impl Simulator {
         });
         self.frame_start_ns = now;
 
+        let sounds: Vec<_> = self
+            .board
+            .sounds()
+            .into_iter()
+            .map(|(id, rate, pcm)| {
+                let bytes: Vec<u8> = pcm.iter().flat_map(|s| s.to_le_bytes()).collect();
+                json!({ "id": id, "rate": rate, "pcm": simucleo_circuit::devices::base64(&bytes) })
+            })
+            .collect();
+
         let regs = self.board.cpu.registers();
         let warnings: Vec<String> = self
             .board
@@ -935,6 +945,7 @@ impl Simulator {
             "rtos": rtos,
             "bluetooth": self.board.bluetooth(),
             "usb": self.board.usb(),
+            "sounds": sounds,
             "flash": self.flash_json(),
         })
         .to_string()

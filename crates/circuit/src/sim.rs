@@ -35,6 +35,7 @@ use crate::devices::{
     Mpu6050, NeoPixel, Relay, SdAnswer, SdCard, Sonar, Ssd1306,
 };
 
+use crate::i2s::{amp_gain, amp_takes, AmpMode, AmpSet, AMP_VMIN, MIC_VMIN};
 use crate::tft::{Tft, TftConfig};
 use crate::thermocouple::{ProbeFault, TcChip, Thermocouple, TC_VMIN};
 use crate::tier10::{
@@ -569,6 +570,7 @@ pub struct CircuitSim {
     spi_parts: Vec<SpiPart>,
     sd_parts: Vec<SdPart>,
     usb_parts: Vec<UsbPart>,
+    i2s_parts: Vec<I2sPart>,
     /// Thermocouple modules (M35), read over SPI or bit-banged.
     tc_parts: Vec<TcPart>,
     /// SCK rate (Hz) and mode (CPOL, CPHA) of hardware SPI, by SCK pin.
@@ -973,6 +975,35 @@ struct UsbPart {
     dp: usize,
 }
 
+/// An amplifier or a microphone on an I2S bus.
+#[derive(Debug, Clone)]
+struct I2sPart {
+    id: String,
+    vdd: usize,
+    gnd: usize,
+    ck: usize,
+    ws: usize,
+    data: usize,
+    /// Amplifier: SD_MODE and GAIN; microphone: L/R twice.
+    set: [usize; 2],
+}
+
+/// The clock pins of an I2S bus and how its frame is laid out.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct I2sBus {
+    pub ck: (u8, u8),
+    pub ws: (u8, u8),
+    /// The channel being moved.
+    pub right: bool,
+    /// Frames per second.
+    pub rate: f64,
+    /// Bit clocks per channel.
+    pub bits: u32,
+    /// The data begins with the word select's edge, not a clock later as
+    /// in Philips' format.
+    pub early: bool,
+}
+
 /// A colour TFT module (M35): its serial lines as nets (bit-banged or
 /// SPI), RESET and the backlight pin.
 #[derive(Debug, Clone)]
@@ -1091,6 +1122,7 @@ impl CircuitSim {
             spi_parts: Vec::new(),
             sd_parts: Vec::new(),
             usb_parts: Vec::new(),
+            i2s_parts: Vec::new(),
             tc_parts: Vec::new(),
             spi_clocks: HashMap::new(),
             wire_parts: Vec::new(),
@@ -1202,6 +1234,8 @@ impl CircuitSim {
                 Device::Robot(x) => x.restart(),
                 Device::UsbPc(x) => **x = Default::default(),
                 Device::UsbKeyboard(x) => **x = Default::default(),
+                Device::Amp(x) => **x = Default::default(),
+                Device::Mic(x) => x.power_off(),
             }
         }
         self.settle_contacts();
@@ -1557,6 +1591,7 @@ impl CircuitSim {
         let mut spi_parts = Vec::new();
         let mut sd_parts = Vec::new();
         let mut usb_parts = Vec::new();
+        let mut i2s_parts = Vec::new();
         let mut tc_parts = Vec::new();
         let mut can_parts: Vec<CanPart> = Vec::new();
         let mut wire_parts = Vec::new();
@@ -3202,6 +3237,68 @@ impl CircuitSim {
                         false => Device::UsbKeyboard(Default::default()),
                     });
                 }
+                "i2s-amp" | "i2s-mic" => {
+                    let amp = p.kind == "i2s-amp";
+                    let vis = add_visual(&p.id, VisualKind::Sensor, 1);
+                    let mut pin = |n: &str| node(PinRef::new(&p.id, n), &mut map);
+                    let gnd = pin("GND");
+                    let part = if amp {
+                        I2sPart {
+                            id: p.id.clone(),
+                            vdd: pin("VIN"),
+                            gnd,
+                            ck: pin("BCLK"),
+                            ws: pin("LRC"),
+                            data: pin("DIN"),
+                            set: [pin("SD"), pin("GAIN")],
+                        }
+                    } else {
+                        I2sPart {
+                            id: p.id.clone(),
+                            vdd: pin("VDD"),
+                            gnd,
+                            ck: pin("SCK"),
+                            ws: pin("WS"),
+                            data: pin("SD"),
+                            set: [pin("L/R"); 2],
+                        }
+                    };
+                    elements.push(Element::Sense {
+                        a: part.vdd,
+                        b: part.gnd,
+                        threshold: if amp { AMP_VMIN } else { MIC_VMIN },
+                        visual: vis,
+                        channel: 0,
+                    });
+                    // Amplifier: SD over 1 MΩ to VIN on the board and 100 kΩ
+                    // to GND in the chip, GAIN in the middle when open. The
+                    // microphone's L/R rests low.
+                    let pulls: &[(usize, usize, f64)] = if amp {
+                        &[
+                            (part.vdd, part.set[0], 1e6),
+                            (part.gnd, part.set[0], 100e3),
+                            (part.vdd, part.set[1], 100e3),
+                            (part.gnd, part.set[1], 100e3),
+                        ]
+                    } else {
+                        &[(part.gnd, part.set[0], 100e3)]
+                    };
+                    for &(a, b, r) in pulls {
+                        elements.push(Element::Resistor { a, b, r });
+                    }
+                    i2s_parts.push(part);
+                    let dev = self
+                        .devices
+                        .entry(p.id.clone())
+                        .or_insert_with(|| match amp {
+                            true => Device::Amp(Default::default()),
+                            false => Device::Mic(Default::default()),
+                        });
+                    if let Device::Mic(m) = dev {
+                        m.freq = prop_f64(p, "freq", 440.0).clamp(20.0, 20_000.0);
+                        m.level = prop_f64(p, "level", 60.0).clamp(30.0, 120.0);
+                    }
+                }
                 "sd-socket" => {
                     // A socket on the SD bus: 3.3 V, 10 kΩ pull-ups on CMD
                     // and the data lines.
@@ -3512,6 +3609,7 @@ impl CircuitSim {
             .chain(spi_parts.iter().map(|b: &SpiPart| b.id.as_str()))
             .chain(sd_parts.iter().map(|b: &SdPart| b.id.as_str()))
             .chain(usb_parts.iter().map(|b: &UsbPart| b.id.as_str()))
+            .chain(i2s_parts.iter().map(|b: &I2sPart| b.id.as_str()))
             .chain(wire_parts.iter().map(|b: &WirePart| b.id.as_str()))
             .chain(uart_parts.iter().map(|b: &UartPart| b.id.as_str()))
             .chain(relay_parts.iter().map(|b: &RelayPart| b.id.as_str()))
@@ -3533,6 +3631,7 @@ impl CircuitSim {
         self.spi_parts = spi_parts;
         self.sd_parts = sd_parts;
         self.usb_parts = usb_parts;
+        self.i2s_parts = i2s_parts;
         self.tc_parts = tc_parts;
         self.line_levels
             .retain(|id, _| wire_parts.iter().any(|w| &w.id == id));
@@ -5361,6 +5460,23 @@ impl CircuitSim {
                             });
                         }
                         Some(Device::Thermo(d)) => v.text = Some(d.rom_text()),
+                        Some(Device::Amp(a)) => {
+                            let t =
+                                self.clock.1 + (time as f64 - self.clock.0 as f64) / self.clock.2;
+                            let h = a.end_frame(t);
+                            v.on = Some((h.volts > 0.005) as u8 as f64);
+                            v.value = Some(h.volts);
+                            v.freq = h.freq;
+                            v.text = h.clipped.then(|| "clipped".into());
+                        }
+                        Some(Device::Mic(m)) => {
+                            let t =
+                                self.clock.1 + (time as f64 - self.clock.0 as f64) / self.clock.2;
+                            if !powered_now {
+                                m.power_off();
+                            }
+                            v.on = Some(m.runs(t) as u8 as f64);
+                        }
                         Some(Device::UsbPc(pc)) => {
                             let now =
                                 self.clock.1 + (time as f64 - self.clock.0 as f64) / self.clock.2;
@@ -6438,6 +6554,105 @@ impl CircuitSim {
             Some(Device::Sd(sd)) => Some((sd, whole, now)),
             _ => None,
         }
+    }
+
+    /// The I2S parts of `kind` (amplifier or microphone) on these clock
+    /// and data pins that have power, with their supply voltage.
+    fn i2s_on(&mut self, bus: &I2sBus, sd: (u8, u8), amp: bool) -> Vec<(I2sPart, f64)> {
+        let nodes = (self.mcu_node(bus.ck), self.mcu_node(bus.ws));
+        let ((Some(ck), Some(ws)), Some(data)) = (nodes, self.mcu_node(sd)) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for p in &self.i2s_parts {
+            if matches!(self.devices.get(&p.id), Some(Device::Amp(_))) != amp {
+                continue;
+            }
+            if p.ck == ws && p.ws == ck {
+                let (a, b) = if amp { ("BCLK", "LRC") } else { ("SCK", "WS") };
+                self.warnings
+                    .insert(format!("I2S: {a} and {b} are swapped on {}", p.id));
+            }
+            let volts = self.node_voltage(p.vdd) - self.node_voltage(p.gnd);
+            let low = if amp { AMP_VMIN } else { MIC_VMIN };
+            if (p.ck, p.ws, p.data) == (ck, ws, data) && volts >= low {
+                out.push((p.clone(), volts));
+            }
+        }
+        for (p, _) in &out {
+            if bus.early {
+                self.warnings.insert(format!(
+                    "{}: the bus is not set to the I2S Philips format, so its samples are one bit off",
+                    p.id
+                ));
+            }
+        }
+        out
+    }
+
+    /// A transmitter put a channel's sample on `sd`.
+    pub fn i2s_play(&mut self, time: Cycles, bus: &I2sBus, sd: (u8, u8), sample: i32) {
+        let now = self.seconds_at(time);
+        for (p, vdd) in self.i2s_on(bus, sd, true) {
+            let ground = self.node_voltage(p.gnd);
+            let [mode, gain] = p.set.map(|n| self.node_voltage(n) - ground);
+            let mut mode = AmpMode::of(mode);
+            if !amp_takes(bus.rate) {
+                self.warnings.insert(format!(
+                    "{}: {:.0} Hz is no sample rate of the MAX98357A (8, 16, 32, 44.1, 48, 88.2 or 96 kHz), so it stays silent",
+                    p.id, bus.rate
+                ));
+                mode = AmpMode::Off;
+            }
+            let sample = if bus.early { sample << 1 } else { sample };
+            if let Some(Device::Amp(a)) = self.devices.get_mut(&p.id) {
+                let gain = amp_gain(gain / vdd);
+                a.sample(now, bus.right, sample, bus.rate, AmpSet { mode, gain, vdd });
+            }
+        }
+    }
+
+    /// The sample a microphone puts on `sd` for the channel being moved.
+    pub fn i2s_hear(&mut self, time: Cycles, bus: &I2sBus, sd: (u8, u8)) -> Option<i32> {
+        let now = self.seconds_at(time);
+        let mut heard = None;
+        for (p, vdd) in self.i2s_on(bus, sd, false) {
+            if vdd > 3.6 {
+                self.warnings
+                    .insert(format!("{}: an INMP441 takes 3.3 V, not {vdd:.1} V", p.id));
+            }
+            if bus.bits != 32 {
+                self.warnings.insert(format!(
+                    "{}: an INMP441 needs 64 clocks per frame: set the data format to 24 or 32 bits (or 16 bits in 32)",
+                    p.id
+                ));
+                continue;
+            }
+            let right = self.node_voltage(p.set[0]) - self.node_voltage(p.gnd) > vdd / 2.0;
+            if right != bus.right {
+                continue;
+            }
+            if let Some(Device::Mic(m)) = self.devices.get_mut(&p.id) {
+                let s = m.sample(now);
+                heard = Some(if bus.early { (s as u32 >> 1) as i32 } else { s });
+            }
+        }
+        heard
+    }
+
+    /// What the speakers played since the last call: part, frames per
+    /// second, samples (full scale: 5.5 V on the speaker).
+    pub fn sounds(&mut self) -> Vec<(String, f64, Vec<i16>)> {
+        let mut out: Vec<_> = self
+            .devices
+            .iter_mut()
+            .filter_map(|(id, d)| match d {
+                Device::Amp(a) => a.take().map(|(rate, pcm)| (id.clone(), rate, pcm)),
+                _ => None,
+            })
+            .collect();
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
     }
 
     /// The USB part whose data lines are on the pins `[D−, D+]`. A PC

@@ -274,6 +274,9 @@ export const REAL: Record<string, string> = {
   "모터용 전지와 홀더 (바퀴 모터의 전압에 맞는 것)": "Motor battery with a holder (to suit the wheel motors' voltage)",
   "바퀴 모터에만 씁니다. +는 모터 드라이버의 모터 전원에, −는 드라이버와 보드의 GND에 이으세요.": "For the wheel motors only. Its + goes to the driver's motor supply, its − to the GND of the driver and the board.",
   "레귤레이터가 없는 소켓이라 3.3V에 연결합니다. 24 MHz 신호이니 선을 10 cm 이내로 짧게 쓰고, CMD와 D0–D3에 47 kΩ 풀업이 없는 제품이면 핀의 내부 풀업을 켜세요.": "The socket has no regulator: connect it to 3.3V. The signals run at 24 MHz, so keep the wires under 10 cm; if the product has no 47 kΩ pull-ups on CMD and D0–D3, turn on the pins' internal ones.",
+  "스피커는 따로 준비합니다(4 Ω이나 8 Ω, 3 W). 스피커의 두 선은 앰프의 +와 −에만 연결하고 GND에는 연결하지 마세요. 처음에는 소리를 작게 만들어 시험하세요.": "The speaker is bought apart (4 Ω or 8 Ω, 3 W). Connect its two wires only to the amplifier's + and −, never to GND. Begin with a quiet sound.",
+  "핀 머리를 납땜해야 하는 제품이 많습니다. 납땜할 때 가운데의 작은 소리 구멍을 막지 마세요.": "Many of them come with the header to be soldered. Keep the small sound hole in the middle free of solder.",
+  "INMP441은 5V에 연결하면 고장납니다.": "5V destroys the INMP441.",
   "USB 커넥터 브레이크아웃 보드를 고르세요. ST-LINK로 전원을 받는 동안 VBUS를 보드의 5V에 연결하지 마세요. D−와 D+ 선은 짧게, 나란히 연결합니다.": "Choose a USB connector breakout board. Do not connect VBUS to the board's 5V while the ST-LINK powers it. Keep the D− and D+ wires short and side by side.",
   "USB-A 암 커넥터 브레이크아웃 보드에 키보드를 꽂습니다. 값싼 키보드는 로스피드인 것이 많아 이 코드로는 읽지 못합니다.": "Plug the keyboard into a USB-A socket breakout board. Many cheap keyboards are low speed, which this code cannot read.",
 };

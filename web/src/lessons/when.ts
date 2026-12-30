@@ -49,6 +49,10 @@ export const QUANTITIES: Record<string, Quantity[]> = {
   "gas-mq2": [{ prop: "ppm", name: t("가스"), unit: "ppm", min: 0, max: 5000, start: 3000 }],
   "flame-sensor": [{ prop: "flame", name: t("불꽃"), unit: "%", min: 0, max: 100, start: 80 }],
   "sound-sensor": [{ prop: "level", name: t("소음"), unit: "dB", min: 30, max: 100, start: 90 }],
+  "i2s-mic": [
+    { prop: "level", name: t("소리 크기"), unit: "dB", min: 30, max: 120, start: 90 },
+    { prop: "freq", name: t("음의 주파수"), unit: "Hz", min: 50, max: 6000, start: 1000 },
+  ],
   "water-sensor": [{ prop: "level", name: t("물에 잠긴 정도"), unit: "%", min: 0, max: 100, start: 80 }],
   hx711: [{ prop: "grams", name: t("무게"), unit: "g", min: 0, max: 5000, start: 1000 }],
 };

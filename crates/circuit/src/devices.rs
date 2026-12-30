@@ -3040,6 +3040,8 @@ pub enum Device {
     /// A PC, and a keyboard, on a USB cable.
     UsbPc(Box<crate::usb::UsbPc>),
     UsbKeyboard(Box<crate::usb::UsbKeyboard>),
+    Amp(Box<crate::i2s::Max98357>),
+    Mic(crate::i2s::Inmp441),
     /// M40: I2C light meter, current monitor, EEPROM and PWM driver.
     Light(Bh1750),
     Meter(Ina219),

@@ -54,9 +54,12 @@ Nucleo-F401RE에는 HSE 크리스털(X3)이 없다. 크리스털로 두면 경�
 | USART1·2·6 (비동기) | 보레이트(실제 값의 오차가 2 %를 넘으면 경고), 워드 길이, 패리티, 정지 비트, 송수신·송신만·수신만 |
 | I2C1–3 | 표준 100 kHz·빠른 400 kHz, 빠른 모드 듀티, 자기 주소 |
 | SPI1–3 | 마스터·슬레이브 각각 전이중·송신 전용·수신 전용·단선 양방향, NSS(소프트웨어·하드웨어 입력·출력), CRC 다항식, 8·16비트, 분주(SCK 최대 42 MHz), CPOL·CPHA, MSB·LSB 먼저 |
+| I2S2·3 | 마스터·슬레이브 각각 송신·수신, 전이중(ext_SD), 규격(Philips·MSB·LSB·PCM), 16·24·32비트, 샘플링 주파수(실제 값과 오차가 보인다), 마스터 클럭 출력(MCK), CPOL. SPI2·3과 같은 회로라 함께 켤 수 없다 |
+| SDIO | 1·4비트 버스, 클럭 분주(SDIO_CK = 48 MHz ÷ (분주 + 2)) |
+| USB_OTG_FS | 디바이스(PCD)·호스트(HCD), 디바이스의 VBUS 감지(PA9) |
 | TIM1–5, TIM9–11 | 분주(PSC), 주기(ARR), 세기 방향(위·아래·가운데 정렬 1–3), ARR 프리로드, TIM1 반복 카운터, 채널마다 **PWM 출력**(핀, 펄스, PWM1·2, 극성. 계산한 주파수·듀티가 옆에 보인다), **출력 비교**, **입력 캡처**. TIM1은 상보 출력(CH1N–CH3N), 데드타임, 브레이크 입력(BKIN)도. 클럭 소스, 엔코더, 슬레이브 모드, 트리거, TRGO, 원 펄스는 [아래](#타이머-클럭과-트리거) |
 | ADC1 | 분해능, 스캔, 연속, 랭크 순서의 채널과 샘플링 시간(ADC 클럭 36 MHz까지), 내부 채널(TEMPSENSOR·VREFINT·VBAT), 시작 신호(소프트웨어, 타이머 TRGO·CCx, EXTI 11), **주입 변환** 4개까지(따로 고르는 시작 신호, 자동 주입) |
-| DMA | ADC1, USART·SPI·I2C의 송신·수신마다 스트림, 순환, 우선순위. 켜면 그 스트림의 인터럽트도 켜진다 |
+| DMA | ADC1, USART·SPI·I2S·I2C·SDIO의 송신·수신마다 스트림, 순환, 우선순위. 켜면 그 스트림의 인터럽트도 켜진다 |
 | RTC | 클럭(LSE·LSI), 분주, 시작 날짜·시각, 깨우기 타이머(초 단위), 알람 A |
 | IWDG, WWDG, CRC | 분주·리로드와 제한 시간, 분주·윈도·카운터와 갱신해도 되는 시간, CRC 켜기 |
 | GPIO, NVIC, SYS | 핀 설정 모음, 우선순위 그룹, 인터럽트 켜기와 선점·서브 우선순위, SysTick 우선순위, 디버그(SWD·없음) |
@@ -68,6 +71,12 @@ Nucleo-F401RE에는 HSE 크리스털(X3)이 없다. 크리스털로 두면 경�
 
 `MX_RTC_Init()`은 리셋할 때마다 시작 시각을 다시 쓴다(CubeMX와 같음). 시계를 이어 가려면 `USER CODE Check_RTC_BKUP` 영역에서 백업
 레지스터를 읽어 이미 맞춰 둔 시계이면 `return` 한다. 예제 `hal-rtc-calendar`가 이 방법을 쓴다.
+
+I2S의 클럭은 별도의 PLL(PLLI2S)에서 나온다. I2S를 켜면 클럭 탭에 PLLI2S 줄이 생기고, 샘플링 주파수에 가장 가까운 N과 R이 들어간다.
+주파수나 MCK를 나중에 바꿨으면 I2S 양식의 **PLLI2S 자동 계산**을 누른다. SDIO와 USB는 주 PLL의 Q 출력(48 MHz)을 쓴다.
+
+USB는 `HAL_PCD_Init`·`HAL_HCD_Init`까지만 생성한다. ST의 USB 미들웨어는 들어 있지 않으므로 디스크립터와 클래스 코드는 직접
+작성한다. 예제 `hal-usb-cdc`와 `hal-usb-host-keyboard`가 참고가 된다. SD 카드 없이 실행하면 `MX_SDIO_SD_Init()`이 실제 보드처럼 `Error_Handler()`로 간다.
 
 ### 타이머 클럭과 트리거
 
@@ -123,7 +132,7 @@ RTC 클럭. 오류가 하나라도 있으면 **코드 생성**이 막힌다.
 - **⋯ → ⬇ zip으로 내보내기 (STM32CubeIDE)**: `<이름>/` 아래에 `.project`, `.cproject`(Debug 구성, MCU ARM GCC), `<이름>.ioc`,
   `Core/`, `Drivers/`, 시작 코드, 링커 스크립트, 라이선스 파일을 넣는다. CubeIDE에서 **File → Import → Existing Projects into
   Workspace**로 연다.
-- **⬇ .ioc 내보내기**·**.ioc 불러오기**: CubeMX의 `.ioc`를 쓰고 읽는다. 지원하지 않는 부분(FreeRTOS, USB, 타이머의 DMA 요청, 다른 MCU의 핀 등)은 건너뛰고 무엇을 건너뛰었는지 경고로 알려 준다.
+- **⬇ .ioc 내보내기**·**.ioc 불러오기**: CubeMX의 `.ioc`를 쓰고 읽는다. 지원하지 않는 부분(FreeRTOS, USB 미들웨어, 타이머의 DMA 요청, 다른 MCU의 핀 등)은 건너뛰고 무엇을 건너뛰었는지 경고로 알려 준다.
 - **📁 CubeIDE 프로젝트 가져오기 (zip)**·**폴더**: `.ioc`가 설정이 되고 `Core/`의 `.c`·`.h`가 내 파일이 된다. `Debug/`·`Release/`,
   `Drivers/`, 묶음이 주는 파일은 빼고, 빠진 생성 파일(`stm32f4xx_it.c` 등)은 `.ioc`로 만들어 채운다. `.ioc`가 없으면 가져오지 않는다.
 - 설정(`.ioc`)과 코드는 프로젝트와 함께 자동 저장·`.simucleo.json`·🔗 공유 링크에 들어간다(링크에는 소스와 `.ioc`만).
@@ -146,7 +155,7 @@ RTC 클럭. 오류가 하나라도 있으면 **코드 생성**이 막힌다.
 
 - MCU는 STM32F401RETx(Nucleo-F401RE) 하나, 드라이버 묶음도 하나다.
 - USART는 비동기만(흐름 제어 없음), I2C의 SMBA, 타이머의 DMA 요청(CHx·업데이트), 홀 센서 모드, ADC 불연속 변환, RTC의 12시간제와
-  알람 B, FreeRTOS·USB·I2S·SDIO 같은 미들웨어·주변장치는 없다. 필요하면 `USER CODE`에 직접 작성한다(USB와 SDIO는 예제 `hal-usb-cdc`, `hal-usb-host-keyboard`, `hal-sdio-fatfs` 참고).
+  알람 B, USB의 ID·SOF 핀과 역할 전환, FreeRTOS·FatFs·USB 클래스 같은 미들웨어는 없다. 필요하면 `USER CODE`에 직접 작성한다.
 - 데드타임은 DTG 레지스터 값(0–255)을 그대로 넣는다. 127까지는 1이 타이머 클럭 한 주기(84 MHz에서 11.9 ns)다.
 - HSE는 8 MHz로 고정이다.
 - `.ioc`·`.project`·`.cproject`는 CubeMX·CubeIDE의 형식을 따라 쓴 것이고, 테스트용 `.ioc`도 직접 썼다. 실제 CubeMX가 만든

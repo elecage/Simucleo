@@ -54,6 +54,19 @@ import {
   wwdgMs,
   hasSlave,
   hasTrgo,
+  bestPllI2s,
+  dmaChoices,
+  hasSignal,
+  i2sRate,
+  I2SS,
+  sdioHz,
+  setI2s,
+  setSdio,
+  setSignal,
+  setUsb,
+  USB,
+  type I2sConfig,
+  type I2sName,
   internalClock,
   itrSource,
   setTimSync,
@@ -72,7 +85,7 @@ import {
   type Trgo,
   type TriggerSource,
 } from "./config.ts";
-import { DMA_REQUESTS, dmaRequestsOf } from "./dma.ts";
+import { DMA_REQUESTS } from "./dma.ts";
 import { adcPin, boardNames, IO_PINS, ONBOARD, PACKAGE_PINS, peripheralOf, irqsOf, pinsFor, signalChoices, type PackagePin } from "./mcu.ts";
 import { exportIoc, parseIoc } from "./ioc.ts";
 import { DEFAULT_PACK, PACKS } from "./packs.ts";
@@ -547,10 +560,10 @@ function PinEditor({ pin, cfg, setCfg, wired }: { pin: string; cfg: CubeConfig; 
               </label>
             </>
           )}
-          {(v.signal === "GPIO_Output" || /^(USART|SPI|I2C|TIM)/.test(v.signal)) && (
+          {(v.signal === "GPIO_Output" || /^(USART|SPI|I2C|I2S|SDIO|USB_OTG_FS_D|TIM)/.test(v.signal)) && (
             <label>
               {t("속도")}{" "}
-              <select aria-label={t("{pin} 속도", { pin })} value={v.speed ?? (/^TIM|^GPIO/.test(v.signal) ? "low" : "very_high")} onChange={(e) => set({ speed: e.target.value as PinConfig["speed"] })}>
+              <select aria-label={t("{pin} 속도", { pin })} value={v.speed ?? (/^TIM|^GPIO|^I2S/.test(v.signal) ? "low" : "very_high")} onChange={(e) => set({ speed: e.target.value as PinConfig["speed"] })}>
                 <option value="low">Low</option>
                 <option value="medium">Medium</option>
                 <option value="high">High</option>
@@ -667,6 +680,19 @@ function ClockTab({ cfg, update, issues }: { cfg: CubeConfig; update: (f: (c: Cu
           )}
         </div>
       </div>
+      {k.i2sN !== undefined && (
+        <div className="ck-row">
+          {box(null, "PLLI2S", mhz(ck.vcoIn), <span className="dim">{t("주 PLL의 소스 ÷ M을 함께 사용")}</span>)}
+          <span className="ck-arrow">→</span>
+          {box("i2sN", "× N", <>{num("PLLI2SN", k.i2sN, 50, 432, (n) => set((c) => void (c.i2sN = n)))}</>)}
+          <span className="ck-arrow">→</span>
+          {box("i2sVco", t("VCO 출력"), mhz(ck.i2sVco), <span className="dim">192–432 MHz</span>)}
+          <span className="ck-arrow">→</span>
+          {box("i2sR", "÷ R", <>{num("PLLI2SR", k.i2sR ?? 2, 2, 7, (n) => set((c) => void (c.i2sR = n)))}</>)}
+          <span className="ck-arrow">→</span>
+          {box("i2s", t("I2S 클럭 (최대 192)"), mhz(ck.i2s))}
+        </div>
+      )}
       <div className="ck-row">
         {box(
           "sysclk",
@@ -760,7 +786,7 @@ function ClockTab({ cfg, update, issues }: { cfg: CubeConfig; update: (f: (c: Cu
 // ------------------------------------------------------------------ peripherals
 
 const PERI_GROUPS: [string, string[]][] = [
-  [t("연결", undefined, "category"), [...USARTS, ...I2CS, ...SPIS]],
+  [t("연결", undefined, "category"), [...USARTS, ...I2CS, ...SPIS, ...I2SS, "SDIO", USB]],
   [t("타이머"), [...TIMS]],
   [t("아날로그"), ["ADC1"]],
   [t("시스템"), ["GPIO", "NVIC", "SYS", ...SYSTEM_PERIPHERALS]],
@@ -828,9 +854,9 @@ function DmaOf({ p, cfg, setCfg }: { p: string; cfg: CubeConfig; setCfg: (c: Cub
   return (
     <>
       <h5>DMA</h5>
-      {dmaRequestsOf(p).map((r) => {
+      {dmaChoices(cfg, p).map((r) => {
         const d = cfg.dma?.[r];
-        const what = r === p ? t("변환 결과") : r.endsWith("_RX") ? t("수신") : t("송신");
+        const what = r === p ? t("변환 결과") : /_RX$/.test(r) ? t("수신") : t("송신");
         return (
           <div key={r} className="peri-grid" data-dma={r}>
             <label>
@@ -848,9 +874,11 @@ function DmaOf({ p, cfg, setCfg }: { p: string; cfg: CubeConfig; setCfg: (c: Cub
                     ))}
                   </select>
                 </label>
-                <label>
-                  <input type="checkbox" aria-label={t("{p} DMA 순환", { p: r })} checked={d.circular} onChange={(e) => setCfg(setDma(cfg, r, { circular: e.target.checked }))} /> {t("순환(Circular)")}
-                </label>
+                {p !== "SDIO" && (
+                  <label>
+                    <input type="checkbox" aria-label={t("{p} DMA 순환", { p: r })} checked={d.circular} onChange={(e) => setCfg(setDma(cfg, r, { circular: e.target.checked }))} /> {t("순환(Circular)")}
+                  </label>
+                )}
                 <label>
                   {t("우선순위")}{" "}
                   <select aria-label={t("{p} DMA 우선순위", { p: r })} value={d.priority} onChange={(e) => setCfg(setDma(cfg, r, { priority: e.target.value as DmaConfig["priority"] }))}>
@@ -1412,6 +1440,104 @@ function PinsOf({ p, cfg }: { p: string; cfg: CubeConfig }) {
   return <p className="dim">{t("핀: {list}", { list: pins.map(([pin, v]) => `${v.signal} → ${pin}${boardNames(pin).length ? ` (${boardNames(pin)[0]})` : ""}`).join(", ") })}</p>;
 }
 
+const I2S_RATES = [8000, 11025, 16000, 22050, 32000, 44100, 48000, 96000, 192000];
+
+/** I2S2 and I2S3: SPI2 and SPI3 as audio interfaces, clocked by PLLI2S. */
+function I2sForm({ name, cfg, setCfg, update, tree }: { name: I2sName; cfg: CubeConfig; setCfg: (c: CubeConfig) => void; update: (f: (c: CubeConfig) => void) => void; tree: ReturnType<typeof computeClock> }) {
+  const v = cfg.i2s?.[name];
+  const p = name;
+  const change = (x: Partial<I2sConfig>) => setCfg(setI2s(cfg, name, x));
+  const master = !!v?.mode.startsWith("master");
+  const mck = `${name}_MCK`;
+  const real = v && master ? i2sRate(v, hasSignal(cfg, mck), tree.i2s) : null;
+  return (
+    <>
+      <h4>{p}</h4>
+      <Enable p={p} cfg={cfg} setCfg={setCfg} hint={t("{spi|과/와} 같은 회로", { spi: `SPI${p[3]}` })} />
+      <PinsOf p={p} cfg={cfg} />
+      {v && (
+        <div className="peri-grid">
+          <label>
+            {t("모드")}{" "}
+            <select aria-label={t("{p} 모드", { p })} value={v.mode} onChange={(e) => change({ mode: e.target.value as "master_tx" })}>
+              <option value="master_tx">{t("마스터 송신 (스피커)")}</option>
+              <option value="master_rx">{t("마스터 수신 (마이크)")}</option>
+              <option value="slave_tx">{t("슬레이브 송신")}</option>
+              <option value="slave_rx">{t("슬레이브 수신")}</option>
+            </select>
+          </label>
+          <label>
+            <input type="checkbox" aria-label={t("{p} 전이중", { p })} checked={!!v.fullDuplex} onChange={(e) => change({ fullDuplex: e.target.checked })} /> {t("전이중 (ext_SD)")}
+          </label>
+          <label>
+            {t("규격")}{" "}
+            <select aria-label={t("{p} 규격", { p })} value={v.standard} onChange={(e) => change({ standard: e.target.value as "philips" })}>
+              <option value="philips">I2S Philips</option>
+              <option value="msb">{t("MSB 정렬")}</option>
+              <option value="lsb">{t("LSB 정렬")}</option>
+              <option value="pcm_short">PCM Short</option>
+              <option value="pcm_long">PCM Long</option>
+            </select>
+          </label>
+          <label>
+            {t("데이터")}{" "}
+            <select aria-label={t("{p} 데이터 크기", { p })} value={v.format} onChange={(e) => change({ format: e.target.value as "16b" })}>
+              <option value="16b">{t("16비트")}</option>
+              <option value="16b_extended">{t("32비트 프레임에 16비트")}</option>
+              <option value="24b">{t("32비트 프레임에 24비트")}</option>
+              <option value="32b">{t("32비트")}</option>
+            </select>
+          </label>
+          {master && (
+            <label>
+              {t("샘플링 주파수")}{" "}
+              <input aria-label={t("{p} 샘플링 주파수", { p })} type="number" min={8000} max={192000} list="i2s-rates" value={v.freq} onChange={(e) => change({ freq: Number(e.target.value) })} /> Hz
+              <datalist id="i2s-rates">
+                {I2S_RATES.map((f) => (
+                  <option key={f} value={f} />
+                ))}
+              </datalist>
+            </label>
+          )}
+          {real && real.hz > 0 && (
+            <span className="dim" data-testid="i2s-rate">
+              {t("실제 {hz} Hz, 오차 {err}%", { hz: real.hz.toFixed(1), err: (Math.abs(real.hz / v.freq - 1) * 100).toFixed(2) })}
+            </span>
+          )}
+          {master && (
+            <button title={t("샘플링 주파수에 가장 가까운 PLLI2S의 N과 R을 선택합니다")} onClick={() => update((c) => void Object.assign(c.clock, bestPllI2s(c)))}>
+              {t("PLLI2S 자동 계산")}
+            </button>
+          )}
+          {master && (
+            <label>
+              <input type="checkbox" aria-label={`${p} MCLK`} checked={hasSignal(cfg, mck)} onChange={(e) => setCfg(setSignal(cfg, mck, p === "I2S2" ? "PC6" : "PC7", e.target.checked))} /> {t("마스터 클럭 출력(MCK)")}
+            </label>
+          )}
+          <label>
+            CPOL{" "}
+            <select aria-label={`${p} CPOL`} value={v.cpol} onChange={(e) => change({ cpol: Number(e.target.value) as 0 })}>
+              <option value={0}>0 (Low)</option>
+              <option value={1}>1 (High)</option>
+            </select>
+          </label>
+          <Nvic irq={`SPI${p[3]}`} cfg={cfg} update={update} />
+        </div>
+      )}
+      {v && <DmaOf p={p} cfg={cfg} setCfg={setCfg} />}
+      {v && (
+        <p className="dim">
+          {v.fullDuplex
+            ? t("소리는 USER CODE에서 HAL_I2SEx_TransmitReceive_DMA()로 송수신합니다.")
+            : v.mode.endsWith("_tx")
+              ? t("소리는 USER CODE에서 HAL_I2S_Transmit_DMA()로 출력합니다. 예제 hal-i2s-speaker를 참고하세요.")
+              : t("소리는 USER CODE에서 HAL_I2S_Receive_DMA()로 읽습니다. 예제 hal-i2s-mic를 참고하세요.")}
+        </p>
+      )}
+    </>
+  );
+}
+
 function Nvic({ irq, cfg, update, label }: { irq: string; cfg: CubeConfig; update: (f: (c: CubeConfig) => void) => void; label?: string }) {
   const n = cfg.nvic[irq];
   const g = nvicGroup(cfg);
@@ -1630,6 +1756,68 @@ function PeripheralForm({ p, cfg, setCfg, update }: { p: string; cfg: CubeConfig
           </div>
         )}
         {v && <DmaOf p={p} cfg={cfg} setCfg={setCfg} />}
+      </>
+    );
+  }
+  if ((I2SS as readonly string[]).includes(p)) return <I2sForm name={p as I2sName} cfg={cfg} setCfg={setCfg} update={update} tree={tree} />;
+  if (p === "SDIO") {
+    const v = cfg.sdio;
+    return (
+      <>
+        <h4>SDIO</h4>
+        <Enable p={p} cfg={cfg} setCfg={setCfg} hint={t("SD 카드를 1비트나 4비트 버스로 연결")} />
+        <PinsOf p={p} cfg={cfg} />
+        {v && (
+          <div className="peri-grid">
+            <label>
+              {t("버스 폭")}{" "}
+              <select aria-label={t("SDIO 버스 폭")} value={v.bus} onChange={(e) => setCfg(setSdio(cfg, { bus: Number(e.target.value) as 1 }))}>
+                <option value={1}>{t("1비트")}</option>
+                <option value={4}>{t("4비트")}</option>
+              </select>
+            </label>
+            <Num label={t("클럭 분주")} name={t("SDIO 클럭 분주")} value={v.clockDiv} max={255} onChange={(n) => setCfg(setSdio(cfg, { clockDiv: n }))} />
+            <span className="dim">SDIO_CK = {mhz(sdioHz(v, tree))}</span>
+            <Nvic irq="SDIO" cfg={cfg} update={update} />
+          </div>
+        )}
+        {v && <DmaOf p={p} cfg={cfg} setCfg={setCfg} />}
+        {v && <p className="dim">{t("카드가 없거나 배선이 잘못되면 MX_SDIO_SD_Init()에서 Error_Handler()로 이동합니다(실제 보드와 같음). 파일 시스템(FatFs)은 예제 hal-sdio-fatfs를 참고하세요.")}</p>}
+      </>
+    );
+  }
+  if (p === USB) {
+    const v = cfg.usb;
+    return (
+      <>
+        <h4>{p}</h4>
+        <Enable p={p} cfg={cfg} setCfg={setCfg} hint="PA11 = DM, PA12 = DP" />
+        <PinsOf p={p} cfg={cfg} />
+        {v && (
+          <div className="peri-grid">
+            <label>
+              {t("모드")}{" "}
+              <select aria-label={t("{p} 모드", { p })} value={v.mode} onChange={(e) => setCfg(setUsb(cfg, { mode: e.target.value as "device" }))}>
+                <option value="device">{t("디바이스 (Device_Only)")}</option>
+                <option value="host">{t("호스트 (Host_Only)")}</option>
+              </select>
+            </label>
+            {v.mode === "device" && (
+              <label>
+                <input type="checkbox" aria-label={t("VBUS 감지")} checked={hasSignal(cfg, `${USB}_VBUS`)} onChange={(e) => setCfg(setSignal(cfg, `${USB}_VBUS`, "PA9", e.target.checked))} /> {t("VBUS 감지 (PA9)")}
+              </label>
+            )}
+            <span className="dim">{t("PLLQ 출력 {f} (48 MHz여야 함)", { f: mhz(tree.pllQ) })}</span>
+            <Nvic irq="OTG_FS" cfg={cfg} update={update} />
+          </div>
+        )}
+        {v && (
+          <p className="dim">
+            {v.mode === "device"
+              ? t("HAL의 PCD 초기화까지만 생성합니다. ST의 USB 미들웨어는 포함되어 있지 않으므로 디스크립터와 클래스 코드는 직접 작성하세요(예제 hal-usb-cdc).")
+              : t("HAL의 HCD 초기화까지만 생성합니다. ST의 USB 미들웨어는 포함되어 있지 않으므로 열거와 클래스 코드는 직접 작성하세요(예제 hal-usb-host-keyboard).")}
+          </p>
+        )}
       </>
     );
   }

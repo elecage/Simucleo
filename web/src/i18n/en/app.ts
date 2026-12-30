@@ -224,7 +224,7 @@ export const APP: Record<string, string> = {
   "회로·펌웨어·설정을 링크나 QR 코드로 보내기 (주소의 # 뒤에 담겨 서버로 가지 않습니다)": "Send the circuit, firmware and settings as a link or QR code (stored after the # in the address, never sent to a server)",
   "단계별 실습과 자동 채점": "Step-by-step lessons with automatic grading",
   "📝 실습": "📝 Lessons",
-  "부저 소리 (브라우저 정책상 클릭으로 켜야 합니다)": "Buzzer sound (browsers require a click to turn it on)",
+  "부저와 스피커 소리 (브라우저 정책상 클릭으로 켜야 합니다)": "Buzzer and speaker sound (browsers require a click to turn it on)",
   "🔊 소리": "🔊 Sound",
   "시뮬레이터 코어 버전": "Simulator core version",
   "WASM 로드 실패: {error}": "WASM load failed: {error}",

@@ -121,6 +121,16 @@ const BOX_LAYOUT: Record<
     right: ["CLK", "CMD", "D0", "D1", "D2", "D3"],
     subtitle: (p) => t("SD 카드 소켓 {size} MB · SDIO", { size: p.size ?? 32 }),
   },
+  "i2s-amp": {
+    left: ["VIN", "GND", "GAIN", "SD"],
+    right: ["BCLK", "LRC", "DIN"],
+    subtitle: () => t("I2S 앰프와 스피커 (MAX98357A)"),
+  },
+  "i2s-mic": {
+    left: ["VDD", "GND", "L/R"],
+    right: ["SCK", "WS", "SD"],
+    subtitle: () => t("I2S 마이크 (INMP441)"),
+  },
   "usb-pc": {
     left: ["VBUS", "GND"],
     right: ["D-", "D+"],

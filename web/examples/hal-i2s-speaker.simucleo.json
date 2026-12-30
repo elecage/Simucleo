@@ -1,0 +1,46 @@
+{
+  "format": "simucleo-project",
+  "version": 1,
+  "name": "I2S 스피커 — 멜로디 재생",
+  "parts": [
+    { "id": "nucleo", "kind": "nucleo-f401re", "x": 4, "y": 2, "props": {} },
+    { "id": "amp", "kind": "i2s-amp", "x": 46, "y": 14, "props": {} }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "a": { "part": "amp", "pin": "LRC" },
+      "b": { "part": "nucleo", "pin": "A2" },
+      "color": "#1e88e5",
+      "points": [{ "x": 47, "y": 36 }, { "x": 30, "y": 36 }]
+    },
+    {
+      "id": "w2",
+      "a": { "part": "amp", "pin": "GND" },
+      "b": { "part": "nucleo", "pin": "GND_P2" },
+      "color": "#212121",
+      "points": [{ "x": 52, "y": 37 }, { "x": 25, "y": 37 }]
+    },
+    {
+      "id": "w3",
+      "a": { "part": "amp", "pin": "BCLK" },
+      "b": { "part": "nucleo", "pin": "D3" },
+      "color": "#fbc02d",
+      "points": [{ "x": 48, "y": 25 }, { "x": 40, "y": 25 }, { "x": 40, "y": 0 }, { "x": 30, "y": 0 }]
+    },
+    {
+      "id": "w4",
+      "a": { "part": "amp", "pin": "DIN" },
+      "b": { "part": "nucleo", "pin": "D4" },
+      "color": "#43a047",
+      "points": [{ "x": 49, "y": 26 }, { "x": 41, "y": 26 }, { "x": 41, "y": -1 }, { "x": 29, "y": -1 }]
+    },
+    {
+      "id": "w5",
+      "a": { "part": "amp", "pin": "VIN" },
+      "b": { "part": "nucleo", "pin": "5V" },
+      "color": "#e53935",
+      "points": [{ "x": 53, "y": 38 }, { "x": 23, "y": 38 }]
+    }
+  ]
+}

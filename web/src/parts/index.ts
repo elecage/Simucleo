@@ -15,10 +15,11 @@ import { tftIli9341, tftSt7735 } from "./tft";
 import { max31855, max6675 } from "./thermocouple";
 import { TIER10 } from "./tier10";
 import { usbKeyboard, usbPc } from "./usb";
+import { i2sAmp, i2sMic } from "./audio";
 import type { PartDef } from "./types";
 
 export const PARTS: PartDef[] = [nucleoF401re, breadboardHalf, led5mm, rgbLed, resistor, tactSwitch, buzzerActive, buzzerPassive,
-  potentiometer, ldr, tempSensor, servo, dcMotor, oledI2c, oledSpi, rtc, aht20, sdCard, sdSocket, usbPc, usbKeyboard, neopixelStrip, neopixelRing, neopixelMatrix, dht,
+  potentiometer, ldr, tempSensor, servo, dcMotor, oledI2c, oledSpi, rtc, aht20, sdCard, sdSocket, usbPc, usbKeyboard, i2sAmp, i2sMic, neopixelStrip, neopixelRing, neopixelMatrix, dht,
   sevenSegment, sevenSegment4, lcdI2c, keypad, rotaryEncoder, thermistor, ultrasonic, ds18b20, stepper,
   mpu6050, max7219, irReceiver, hc05, relay, hc595, hc165, tm1637, tm1637Keys, joystick, pir, bmp280, bme280,
   battery, stepperNema17, a4988, l298n, escBldc, bldcHall, bldcSensorless, bridge3ph, rfidRc522,

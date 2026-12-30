@@ -66,6 +66,15 @@ export interface BluetoothFrame {
   swapped: boolean;
 }
 
+/** What an I2S speaker played in this frame. */
+export interface SoundFrame {
+  id: string;
+  /** Samples per second. */
+  rate: number;
+  /** 16-bit little-endian samples, base64; full scale is 5.5 V on the speaker. */
+  pcm: string;
+}
+
 /** A PC or a keyboard on the MCU's USB (`simucleo_nucleo::UsbStatus`). */
 export interface UsbFrame {
   id: string;
@@ -286,6 +295,8 @@ export interface SimFrame {
   bluetooth: BluetoothFrame[];
   /** USB parts in the circuit. */
   usb: UsbFrame[];
+  /** I2S speakers that played. */
+  sounds: SoundFrame[];
   /** M37: flash sectors and the watchdog. */
   flash?: FlashFrame;
 }

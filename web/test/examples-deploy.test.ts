@@ -31,7 +31,7 @@ test("CI builds every listed example before copying them, and fails on a missing
   // The web job's firmware step: the explicit list of directories.
   const step = ci.slice(ci.indexOf("make -C firmware/bare-blinky"), ci.indexOf("npm run examples"));
   const built = new Set([...step.matchAll(/make -C firmware\/([\w-]+)/g)].map((m) => m[1]));
-  for (const m of step.matchAll(/for d in ([^;]+);/g)) for (const d of m[1].trim().split(/\s+/)) built.add(d);
+  for (const m of step.matchAll(/printf 'firmware\/%s\\n' ([^|]+)\| xargs .*make/g)) for (const d of m[1].trim().split(/\s+/)) built.add(d);
   // The application examples are found by their name.
   assert.match(step, /ls -d firmware\/app-\* \| xargs .*make/);
   for (const d of readdirSync(join(here, "../../firmware"))) if (d.startsWith("app-")) built.add(d);

@@ -32,6 +32,9 @@ export interface ClockConfig {
   latency: number | null;
   /** Check that PLLQ gives the 48 MHz USB OTG FS needs. */
   usb48: boolean;
+  /** PLLI2S, the I2S blocks' clock (it shares the main PLL's source and M): set while an I2S is on. */
+  i2sN?: number;
+  i2sR?: number;
 }
 
 export const AHB_DIVS = [1, 2, 4, 8, 16, 64, 128, 256, 512];
@@ -45,7 +48,7 @@ export function defaultClock(): ClockConfig {
 
 export interface ClockIssue {
   /** Which box of the tree it is about (for highlighting). */
-  node: "hse" | "vcoIn" | "vcoOut" | "pllP" | "pllQ" | "pllN" | "pllM" | "sysclk" | "hclk" | "apb1" | "apb2" | "latency" | "usb";
+  node: "hse" | "vcoIn" | "vcoOut" | "pllP" | "pllQ" | "pllN" | "pllM" | "sysclk" | "hclk" | "apb1" | "apb2" | "latency" | "usb" | "i2sN" | "i2sR" | "i2sVco" | "i2s";
   severity: "error" | "warning";
   message: string;
 }
@@ -71,12 +74,16 @@ export interface ClockTree {
   latency: number;
   /** The least wait states this HCLK needs at 2.7–3.6 V. */
   minLatency: number;
+  /** PLLI2S: its VCO and the I2S clock; 0: off. */
+  i2sVco: number;
+  i2s: number;
   issues: ClockIssue[];
 }
 
 export const MAX_SYSCLK = 84_000_000;
 export const MAX_APB1 = 42_000_000;
 export const MAX_APB2 = 84_000_000;
+export const MAX_I2S = 192_000_000;
 /** VCO input 0.95–2.1 MHz (2 MHz recommended), output 192–432 MHz. */
 export const VCO_IN: [number, number] = [950_000, 2_100_000];
 export const VCO_OUT: [number, number] = [192_000_000, 432_000_000];
@@ -101,8 +108,14 @@ export function computeClock(c: ClockConfig): ClockTree {
   const minLatency = latencyFor(hclk);
   const latency = c.latency ?? minLatency;
 
+  const i2sOn = c.i2sN !== undefined;
+  const i2sN = c.i2sN ?? 0;
+  const i2sR = c.i2sR ?? 2;
+  const i2sVco = vcoIn * i2sN;
+  const i2s = i2sR > 0 ? i2sVco / i2sR : 0;
+
   const pllUsed = c.pllOn;
-  if ((c.sysclk === "HSE" || (pllUsed && c.pllSource === "HSE")) && c.hse === "off")
+  if ((c.sysclk === "HSE" || ((pllUsed || i2sOn) && c.pllSource === "HSE")) && c.hse === "off")
     issues.push({ node: "hse", severity: "error", message: t("HSE를 쓰는데 HSE가 꺼져 있습니다. RCC에서 HSE를 바이패스(BYPASS Clock Source)로 켜세요.") });
   if (c.hse === "crystal")
     issues.push({ node: "hse", severity: "warning", message: t("Nucleo-F401RE에는 HSE 크리스털(X3)이 없습니다. 크리스털로 설정하면 HSE가 준비되지 않아 Error_Handler()로 갑니다. ST-LINK의 8 MHz를 쓰려면 바이패스로 하세요.") });
@@ -120,6 +133,14 @@ export function computeClock(c: ClockConfig): ClockTree {
       issues.push({ node: "usb", severity: "error", message: t("USB용 48 MHz(PLLQ 출력)가 {f}입니다. PLLQ를 바꾸세요(예: VCO 336 MHz ÷ 7).", { f: mhz(pllQ) }) });
     else if (pllQ > 48_000_000 + 1)
       issues.push({ node: "pllQ", severity: "warning", message: t("PLLQ 출력 {f}이 48 MHz를 넘습니다(USB·SDIO가 쓰면 안 됨).", { f: mhz(pllQ) }) });
+  }
+  if (i2sOn) {
+    if (!c.pllOn) issues.push({ node: "i2s", severity: "error", message: t("I2S 클럭(PLLI2S)은 주 PLL의 소스와 PLLM을 함께 씁니다. PLL을 켜세요.") });
+    if (!(Number.isInteger(i2sN) && i2sN >= 50 && i2sN <= 432)) issues.push({ node: "i2sN", severity: "error", message: t("PLLI2SN {v}: 50–432여야 합니다.", { v: i2sN }) });
+    if (!(Number.isInteger(i2sR) && i2sR >= 2 && i2sR <= 7)) issues.push({ node: "i2sR", severity: "error", message: t("PLLI2SR {v}: 2–7이어야 합니다.", { v: i2sR }) });
+    if (i2sVco < VCO_OUT[0] || i2sVco > VCO_OUT[1])
+      issues.push({ node: "i2sVco", severity: "error", message: t("PLLI2S의 VCO 출력 {f}: 192–432 MHz여야 합니다. PLLI2SN을 변경하세요.", { f: mhz(i2sVco) }) });
+    if (i2s > MAX_I2S) issues.push({ node: "i2s", severity: "error", message: t("I2S 클럭 {f}: 최대 192 MHz입니다. PLLI2SR을 키우세요.", { f: mhz(i2s) }) });
   }
   if (sysclk > MAX_SYSCLK) issues.push({ node: "sysclk", severity: "error", message: t("SYSCLK {f}: STM32F401은 최대 84 MHz입니다.", { f: mhz(sysclk) }) });
   if (hclk > MAX_SYSCLK) issues.push({ node: "hclk", severity: "error", message: t("HCLK {f}: 최대 84 MHz입니다.", { f: mhz(hclk) }) });
@@ -147,6 +168,8 @@ export function computeClock(c: ClockConfig): ClockTree {
     cortex: hclk,
     latency,
     minLatency,
+    i2sVco,
+    i2s,
     issues,
   };
 }

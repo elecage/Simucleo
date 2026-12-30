@@ -1,0 +1,53 @@
+{
+  "format": "simucleo-project",
+  "version": 1,
+  "name": "I2S 마이크 — 소리 크기와 주파수",
+  "parts": [
+    { "id": "nucleo", "kind": "nucleo-f401re", "x": 4, "y": 2, "props": {} },
+    { "id": "mic", "kind": "i2s-mic", "x": 46, "y": 14, "props": { "level": 60, "freq": 440 } }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "a": { "part": "mic", "pin": "GND" },
+      "b": { "part": "mic", "pin": "L/R" },
+      "color": "#212121",
+      "points": [{ "x": 51, "y": 24 }, { "x": 50, "y": 24 }]
+    },
+    {
+      "id": "w2",
+      "a": { "part": "mic", "pin": "SCK" },
+      "b": { "part": "nucleo", "pin": "D6" },
+      "color": "#fbc02d",
+      "points": [{ "x": 47, "y": 24 }, { "x": 40, "y": 24 }, { "x": 40, "y": 0 }, { "x": 27, "y": 0 }]
+    },
+    {
+      "id": "w3",
+      "a": { "part": "mic", "pin": "VDD" },
+      "b": { "part": "nucleo", "pin": "3V3" },
+      "color": "#e53935",
+      "points": [{ "x": 52, "y": 36 }, { "x": 22, "y": 36 }]
+    },
+    {
+      "id": "w4",
+      "a": { "part": "mic", "pin": "WS" },
+      "b": { "part": "nucleo", "pin": "D14" },
+      "color": "#1e88e5",
+      "points": [{ "x": 49, "y": 25 }, { "x": 41, "y": 25 }, { "x": 41, "y": -1 }, { "x": 17, "y": -1 }]
+    },
+    {
+      "id": "w5",
+      "a": { "part": "mic", "pin": "L/R" },
+      "b": { "part": "nucleo", "pin": "GND_P2" },
+      "color": "#212121",
+      "points": [{ "x": 50, "y": 37 }, { "x": 25, "y": 37 }]
+    },
+    {
+      "id": "w6",
+      "a": { "part": "mic", "pin": "SD" },
+      "b": { "part": "nucleo", "pin": "CN7_37" },
+      "color": "#43a047",
+      "points": [{ "x": 48, "y": 35 }, { "x": 33, "y": 35 }]
+    }
+  ]
+}

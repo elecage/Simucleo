@@ -115,6 +115,11 @@ export const WARNINGS: Record<string, string> = {
   "{user}에 48 MHz 클럭이 없습니다. PLL을 켜고 Q 출력(RCC_PLLCFGR의 PLLQ)을 설정하세요": "{user} has no 48 MHz clock: turn the PLL on and set its Q output (RCC_PLLCFGR.PLLQ)",
   "SD: {id}의 CLK와 CMD가 서로 바뀌었습니다": "SD: CLK and CMD are swapped on {id}",
   "{id}: SD 카드에는 3.3 V가 필요한데 {v} V입니다": "{id}: an SD card takes 3.3 V, not {v} V",
+  "I2S: {id}의 {a}와 {b}가 서로 바뀌었습니다": "I2S: {a} and {b} are swapped on {id}",
+  "{id}: I2S 형식이 Philips가 아니어서 데이터가 한 비트씩 어긋납니다": "{id}: the bus is not set to the I2S Philips format, so its samples are one bit off",
+  "{id}: MAX98357A는 표본화 주파수 {hz} Hz를 지원하지 않아 소리가 나지 않습니다(8, 16, 32, 44.1, 48, 88.2, 96 kHz)": "{id}: {hz} Hz is no sample rate of the MAX98357A (8, 16, 32, 44.1, 48, 88.2 or 96 kHz), so it stays silent",
+  "{id}: INMP441에는 3.3 V가 필요한데 {v} V입니다": "{id}: an INMP441 takes 3.3 V, not {v} V",
+  "{id}: INMP441은 한 프레임에 클럭 64개가 필요합니다. 데이터 형식을 24비트나 32비트(또는 32비트 확장 16비트)로 설정하세요": "{id}: an INMP441 needs 64 clocks per frame: set the data format to 24 or 32 bits (or 16 bits in 32)",
   "USB: {id}의 D+와 D-가 서로 바뀌었습니다": "USB: D+ and D- are swapped on {id}",
   "USB: {id}의 GND가 보드의 GND에 연결되지 않았습니다": "USB: GND of {id} is not connected to the board",
 };

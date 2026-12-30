@@ -74,7 +74,7 @@ export function stateWords(kind: string, v: VisualState | undefined, props: Reco
     out.push(n ? t("{all}개 가운데 {n}개 켜짐", { n, all: v.leds.length }) : t("모두 꺼짐"));
   } else if (kind === "servo") out.push(t("각도 {n}°", { n: Math.round(v?.angle ?? 0) }));
   else if (kind === "relay") out.push((v?.closed ?? (v?.on ?? 0) > ON) ? t("붙음 (켜짐)") : t("떨어짐 (꺼짐)"));
-  else if (kind.startsWith("buzzer")) out.push((v?.on ?? 0) > ON ? (v?.freq ? t("울림 {n} Hz", { n: Math.round(v.freq) }) : t("울림")) : t("조용함"));
+  else if (kind.startsWith("buzzer") || kind === "i2s-amp") out.push((v?.on ?? 0) > ON ? (v?.freq ? t("울림 {n} Hz", { n: Math.round(v.freq) }) : t("울림")) : t("조용함"));
   else if (LEVELS.has(kind)) {
     const level = levelOf(kind, v && { ...v, brightness: v.channels });
     out.push(level > ON ? (LAMPS.has(kind) && !aloud ? t("켜짐, 밝기 {n}%", { n: pct(level) }) : t("켜짐")) : t("꺼짐"));
